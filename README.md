@@ -1,6 +1,6 @@
 # Void 1.0
 
-[![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
+[![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/targets-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Web-purple.svg)](docs/PLATFORMS.md)

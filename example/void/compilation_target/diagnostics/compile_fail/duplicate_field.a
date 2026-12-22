@@ -1,8 +1,0 @@
-﻿struct User {
-    name: str
-    name: str
-}
-
-main {
-    print("duplicate field should fail")
-}

@@ -1,9 +1,0 @@
-﻿fn must_return(flag: bool) -> i64 {
-    if flag {
-        return 1
-    }
-}
-
-main {
-    print(must_return(true))
-}

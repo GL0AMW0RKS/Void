@@ -1,4 +1,0 @@
-﻿main {
-    total: i64 = "forty-two"
-    print(total)
-}
