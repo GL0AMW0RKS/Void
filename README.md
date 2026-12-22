@@ -1,4 +1,4 @@
-# Void 1.0
+# Void 1.1
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
