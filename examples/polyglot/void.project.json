@@ -1,0 +1,13 @@
+{
+  "name": "polyglot",
+  "native": {
+    "sources": ["app/main.swift"],
+    "depends": ["api"],
+    "modules": {
+      "api": {"sources": ["core/api.void"], "depends": ["bridge"]},
+      "bridge": {"sources": ["bridge/score.cpp"], "depends": ["rust", "base"]},
+      "rust": {"sources": ["math/score.rs"], "depends": ["base"]},
+      "base": {"sources": ["math/score.c"]}
+    }
+  }
+}

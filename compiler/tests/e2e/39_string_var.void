@@ -1,0 +1,2 @@
+s = "hello, void"
+print(s)

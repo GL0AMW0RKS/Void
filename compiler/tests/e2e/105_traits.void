@@ -1,0 +1,24 @@
+trait Shape {
+    fn area(self) -> int
+    fn label(self) -> string
+}
+
+struct Sq { s: int }
+struct Rect { w: int, h: int }
+
+impl Shape for Sq {
+    fn area(self) -> int { return self.s * self.s }
+    fn label(self) -> string { return "square" }
+}
+
+impl Shape for Rect {
+    fn area(self) -> int { return self.w * self.h }
+    fn label(self) -> string { return "rect" }
+}
+
+a: Sq = Sq { s: 3 }
+b: Rect = Rect { w: 2, h: 5 }
+print(a.area())
+print(b.area())
+print(a.label())
+print(b.label())

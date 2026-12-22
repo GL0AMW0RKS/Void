@@ -1,0 +1,23 @@
+import std.maps
+
+// string-keyed map: 1024 slots, count at offset 0, key 0 = empty
+sm: {string: int} = map()
+sm["a"] = 10
+sm["b"] = 20
+print(smap_len(sm as int))
+skeys: vec = smap_keys(sm as int)
+svals: vec = smap_values(sm as int)
+print(len(skeys))
+first: string = skeys[0]
+print(first)
+print(len(first))
+print(svals[0] + svals[1])
+
+// int-keyed map: 64 slots, count at offset 8, key -1 = empty
+im: {int: string} = map()
+im[5] = "five"
+im[7] = "seven"
+print(imap_len(im as int))
+ikeys: vec = imap_keys(im as int)
+print(len(ikeys))
+print(ikeys[0] + ikeys[1])

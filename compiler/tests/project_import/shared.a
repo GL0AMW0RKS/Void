@@ -1,0 +1,7 @@
+﻿fn shared_entry() {
+    print("import ok")
+}
+
+fn shared_value() -> i64 {
+    return 7
+}

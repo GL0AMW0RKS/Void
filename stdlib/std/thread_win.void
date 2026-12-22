@@ -1,0 +1,60 @@
+/// Windows x64 fork/join adapter. Each worker owns a private 256 KiB
+/// region and 4 MiB slab until join. Captures are borrowed and read-only.
+extern fn VirtualAlloc(base: int, bytes: int, flags: int, protection: int) -> int
+extern fn VirtualFree(base: int, bytes: int, flags: int) -> int
+extern fn CreateThread(sa: int, stack: int, entry: int, arg: int, flags: int, tid: int) -> int
+extern fn WaitForSingleObject(handle: int, timeout: int) -> u32
+extern fn CloseHandle(handle: int) -> int
+extern fn ExitProcess(code: int)
+extern fn win_worker_address() -> int
+extern fn vos_root() -> int
+pub extern fn atomic_load(p: int) -> int
+pub extern fn atomic_store(p: int, value: int) -> int
+pub extern fn atomic_add(p: int, delta: int) -> int
+pub extern fn atomic_cas(p: int, expected: int, replacement: int) -> int
+
+pub fn thread_start(cb: fn(int) -> int, arg: int) -> int {
+    ctx: int = VirtualAlloc(0, 256+262144+4194304, 12288, 4)
+    if ctx == 0 { return 0 }
+    unsafe {
+        mem.write(ctx+168,cb)
+        mem.write(ctx+176,arg)
+    }
+    handle: int = CreateThread(0,0,win_worker_address(),ctx,0,0)
+    if handle == 0 {
+        VirtualFree(ctx,0,32768)
+        return 0
+    }
+    unsafe { mem.write(ctx+160,handle) }
+    return ctx
+}
+pub fn thread_finish(ctx: int, cb: fn(int) -> int, arg: int) -> int {
+    if ctx == 0 { return cb(arg) }
+    handle: int = 0
+    result: int = 0
+    unsafe { handle = mem.read(ctx+160,8) }
+    if WaitForSingleObject(handle,4294967295) != 0 { ExitProcess(126) }
+    unsafe { result = mem.read(ctx+184,8) }
+    CloseHandle(handle)
+    VirtualFree(ctx,0,32768)
+    return result
+}
+/// Visit each shard exactly once. The caller executes shard zero.
+/// Failed OS launches run serially. Sum in ascending shard order.
+pub fn parallel_sum(shards: int, cb: fn(int) -> int) -> int {
+    if shards <= 0 { return 0 }
+    if shards == 1 { return cb(0) }
+    total: int = 0
+    start: int = 0
+    while start < shards {
+        size: int = shards-start
+        if size > 32 { size = 32 }
+        pending: list = list(size)
+        for i in 1..size { push(pending,thread_start(cb,start+i)) }
+        total += cb(start)
+        for j in 1..size { total += thread_finish(pending[j-1],cb,start+j) }
+        free(pending)
+        start += size
+    }
+    return total
+}

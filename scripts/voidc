@@ -1,0 +1,310 @@
+#!/usr/bin/env bash
+# Bootstrap launcher. Void parses project data, lowers checked IR and emits
+# bindings. This script only arranges files and invokes external toolchains.
+set -eo pipefail
+root=$(cd "$(dirname "$0")/.." && pwd)
+fail() { echo "voidc: $*" >&2; exit 2; }
+case $(uname -s) in
+ Darwin) host=mac; compiler="$root/build/native/voidc-macos";;
+ Linux) host=linux; compiler="$root/build/native/voidc-linux";;
+ *) fail "requires a Unix host";;
+esac
+cpu=$(uname -m)
+[[ $cpu != aarch64 ]] || cpu=arm64
+lower="$root/build/native/void-lower"
+if [[ -f $root/scripts/build_unix.sh ]] && { [[ ! -x $compiler ]] || [[ -n $(find "$root/compiler" -type f \( -name '*.asm' -o -name '*.inc' \) -newer "$compiler" -print -quit) ]]; }; then
+    bash "$root/scripts/build_unix.sh" >&2
+fi
+if [[ -f $root/scripts/build_lower.sh ]] && { [[ ! -x $lower || $compiler -nt $lower ]] || [[ -n $(find "$root/compiler/unix/lower" -type f -newer "$lower" -print -quit) ]]; }; then
+    bash "$root/scripts/build_lower.sh" >&2
+fi
+infer_flags=()
+compile_void() { (cd "$root" && "$compiler" "${infer_flags[@]}" "$@"); }
+cmd=$1
+shift
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+source "$root/scripts/cli_commands.sh"
+target= arch= kind= out= proofs= paths=() exports=() runargs=()
+while (( $# )); do
+    case "$1" in
+        --) [[ $cmd == run ]] || fail 'arguments require run'; shift; runargs=("$@"); break;;
+        --allow-infer) infer_flags=(--allow-infer);;
+        --target=*) target=${1#*=};;
+        --arch=*) arch=${1#*=};;
+        --emit=*) kind=${1#*=};;
+        --proofs=*) proofs=${1#*=};;
+        --target|--arch|--emit|--proofs|-o|--output|--export)
+            (( $# >= 2 )) || fail "missing option value"
+            case "$1" in
+              --target) target=$2;; --arch) arch=$2;; --emit) kind=$2;;
+              --proofs) proofs=$2;; --export) exports+=("$2");; *) out=$2;;
+            esac
+            shift;;
+        -*) fail "unknown option $1";;
+        *) paths+=("$1");;
+    esac
+    shift
+done
+(( ${#paths[@]} )) || paths=(.)
+base=$PWD
+name=$(basename "${paths[0]}")
+name=${name%.*}
+if [[ -d ${paths[0]} ]]; then
+    (( ${#paths[@]} == 1 )) || fail 'expected one project'
+    base=$(cd "${paths[0]}" && pwd)
+    name=$(basename "$base")
+    if [[ $target == web ]]; then
+        : > "$tmp/plan"
+        for cand in "$base"/*.void "$base"/src/*.void; do
+            [[ -f "$cand" ]] || continue
+            if grep -Eq '^[[:space:]]*component[[:space:]]+[A-Za-z_]' "$cand"; then
+                printf 's%s\0' "$cand" >> "$tmp/plan"
+            fi
+        done
+        [[ -s "$tmp/plan" ]] || fail "no web component (.void with 'component ...') found in $base"
+    elif [[ -f "$base/void.project.json" ]]; then
+        "$lower" p < "$base/void.project.json" > "$tmp/plan" || fail 'invalid project, dependency cycle or missing module'
+    elif [[ -f "$base/src/main.void" ]]; then
+        printf 'ssrc/main.void\0' > "$tmp/plan"
+    elif [[ -f "$base/main.void" ]]; then
+        printf 'smain.void\0' > "$tmp/plan"
+    else
+        mains=() all_void=()
+        for cand in "$base"/*.void "$base"/src/*.void; do
+            [[ -f "$cand" ]] || continue
+            all_void+=("$cand")
+            if grep -Eq '^[[:space:]]*(pub[[:space:]]+)?fn[[:space:]]+main[[:space:]]*\(' "$cand"; then
+                mains+=("$cand")
+            fi
+        done
+        if (( ${#mains[@]} == 1 )); then
+            printf 's%s\0' "${mains[0]}" > "$tmp/plan"
+        elif (( ${#mains[@]} > 1 )); then
+            fail "multiple entry files define fn main() in $base (${mains[*]}); specify a file or add void.project.json"
+        elif (( ${#all_void[@]} == 1 )); then
+            printf 's%s\0' "${all_void[0]}" > "$tmp/plan"
+        else
+            fail "no entry .void file found in $base; add main.void, a file with fn main(), or void.project.json"
+        fi
+    fi
+else
+    printf 's%s\0' "${paths[@]}" > "$tmp/plan"
+fi
+sources=() inc=() va=() libs=() dirs=() entry= free= anyfree=
+while IFS= read -r -d '' item; do
+    v=${item:1}
+    file=$v
+    [[ $v = /* ]] || file="$base/$v"
+    case ${item:0:1} in
+      t) target=${target:-$v};; a) arch=${arch:-$v};; e) kind=${kind:-$v};;
+      E) exports+=("$v");;
+      -) inc=(); va=(); free=;;
+      F) free=1; anyfree=1;;
+      I) inc+=("-I$file");; L) dirs+=("-L$file");;
+      l) [[ $v =~ ^[A-Za-z0-9_+.-]+$ ]] || fail 'bad library name'; libs=("-l$v" "${libs[@]}");;
+      V) vaname=$v;; n) va+=("$vaname=$v");;
+      s)
+        [[ -f "$file" ]] || fail "missing source $file"
+        case ${file##*.} in
+            py|rb|ts|js|cjs|java|lua|dart|php|kt|scala)
+                [[ -z $entry ]] || fail 'more than one hosted entry'
+                entry=$file; continue;;
+        esac
+        for f in "${sources[@]}"; do [[ $f != "$file" ]] || fail "duplicate source $file"; done
+        i=${#sources[@]}
+        sources+=("$file")
+        : > "$tmp/inc$i"; : > "$tmp/va$i"
+        [[ -z $free ]] || : > "$tmp/free$i"
+        for opt in "${inc[@]}"; do printf '%s\0' "$opt" >> "$tmp/inc$i"; done
+        for opt in "${va[@]}"; do printf '%s\0' "$opt" >> "$tmp/va$i"; done;;
+    esac
+done < "$tmp/plan"
+if [[ $target == web ]]; then
+    [[ $cmd == build && ${#sources[@]} -ge 1 ]] || fail "web requires at least one component file"
+    out=${out:-"$base/build/web"}
+    mkdir -p "$out"
+    for wsrc in "${sources[@]}"; do
+        rm -rf "$tmp/web"
+        mkdir -p "$tmp/web"
+        native_cli web "$wsrc" "$tmp/web" || fail "invalid component: $wsrc"
+        cp "$tmp/web/"* "$out/"
+    done
+    exit 0
+fi
+target=${target:-$host}
+[[ $target != mixed ]] || target=$host
+arch=${arch:-$cpu}
+kind=${kind:-exe}
+count=${#sources[@]}
+(( count > 0 )) || fail "no native inputs"
+if [[ $cmd == run ]]; then
+    [[ $target == "$host" && $kind == exe ]] || fail 'run requires a host executable'
+    out="$tmp/program"
+    if [[ $entry ]]; then
+        [[ $arch == "$cpu" ]] || fail 'hosted entry requires native architecture'
+        kind=shared
+        out="$tmp/libvoid_api.so"
+        [[ $host != mac ]] || out="$tmp/libvoid_api.dylib"
+    fi
+elif [[ $entry ]]; then fail 'use run for a hosted entry'; fi
+case $kind in
+ exe) suffix=;;
+ object) suffix=.o; (( count == 1 )) || fail 'one source per object';;
+ shared) suffix=.so; [[ $target != mac ]] || suffix=.dylib;;
+ static) suffix=.a;;
+ *) fail 'unknown output kind';;
+esac
+if [[ $cmd == bindings ]]; then [[ $out ]] || fail 'bindings requires -o directory'
+else
+    out=${out:-"$base/build/$name$suffix"}
+    mkdir -p "$(dirname "$out")"
+    for f in "${sources[@]}"; do [[ ! "$out" -ef "$f" ]] || fail 'output aliases input'; done
+fi
+case $arch in arm64) mode=a; triple=aarch64;; x86_64) mode=x; triple=x86_64;; *) fail 'invalid architecture';; esac
+cc=${CC:-cc}; cxx=${CXX:-c++}; flags=(); cross=
+case $target in
+    mac) flags=(-arch "$arch"); triple=$triple-apple-darwin; swift=$arch-apple-macosx11.0;;
+    linux) triple=$triple-unknown-linux-gnu; swift=$triple; [[ $arch != x86_64 ]] || flags=(-m64);;
+    win) [[ $count == 1 && $kind == exe && $cmd == build ]] || fail 'PE requires one Void source'
+         [[ $out == /* ]] || out="$PWD/$out"
+         compile_void --target=win "${sources[0]}" "$out"; exit;;
+    *) fail "unsupported target $target";;
+esac
+if [[ $target != "$host" || ( $host == linux && $arch != "$cpu" ) ]]; then
+    cross=1; cc=clang; flags=(--target="$triple")
+    [[ $target != linux || $arch != arm64 ]] || mode=l
+fi
+if [[ $arch == x86_64 && $count == 1 && $cmd != bindings && -z $proofs && ( $kind == exe || $kind == object ) ]] &&
+   { [[ $cross && $kind == exe ]] || [[ $anyfree ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "${sources[0]}"; }; then
+    compile_void "--target=$target" "${sources[0]}" "$tmp/image$suffix" >&2
+    cp "$tmp/image$suffix" "$out"
+    if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
+    exit
+fi
+[[ ! $cross || $kind == object ]] || fail 'foreign target requires object output'
+lower_source() {
+    compile_void "$1" "$2.vir" >"$tmp/log" || { cat "$tmp/log" >&2; fail "compile failed: $1"; }
+    "$lower" "$mode" "${va[@]}" < "$2.vir" >"$2.S" || fail "unsupported native IR: $1"
+    "$cc" "${flags[@]}" -I"$root/compiler/unix/lower" -c "$2.S" -o "$2.o"
+}
+objects=() archives=() irs=() cpp= swiftlink= runtime= threaded=
+for ((i=0;i<count;i++)); do
+    src=${sources[i]}; stem=$tmp/unit$i; obj=$stem.o
+    inc=(); va=()
+    while IFS= read -r -d '' opt; do inc+=("$opt"); done < "$tmp/inc$i"
+    while IFS= read -r -d '' opt; do va+=("$opt"); done < "$tmp/va$i"
+    case ${src##*.} in
+        void|v|vd|vo)
+            if [[ $cmd == bindings ]]; then
+                compile_void "$src" "$stem.vir" >"$tmp/log" || fail "bad source $src"
+            elif [[ $arch == x86_64 ]] && { [[ -e "$tmp/free$i" ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "$src"; }; then
+                compile_void "--target=$target" "$src" "$obj" >&2
+                objects+=("$obj"); continue
+            else
+                lower_source "$src" "$stem"
+                if [[ $proofs ]]; then
+                    "$lower" q < "$stem.vir" > "$stem.proof"
+                fi
+                if grep -Eq '^Vcall voidrt_|^Vcall vos_|^Vinitargs' "$stem.S"; then runtime=1; fi
+                if [[ $host == linux ]] && grep -q '^Vcall dlopen,' "$stem.S"; then libs+=(-ldl); fi
+                if grep -q "^Vcall vos_launch," "$stem.S"; then threaded=1; runtime=1; fi
+            fi
+            irs+=("$stem.vir");;
+        c|m|s|S|cpp|cc|cxx|mm|f90|f95|f)
+            driver=$cc
+            case ${src##*.} in
+              cc|cpp|cxx|mm) driver=$cxx; cpp=1;;
+              f90|f95|f) driver=${FC:-gfortran};;
+            esac
+            "$driver" "${flags[@]}" "${inc[@]}" -O2 -fPIC -c "$src" -o "$obj";;
+        swift) swiftlink=1; swiftc -target "$swift" -O -c "${inc[@]}" "$src" -o "$obj";;
+        rs) obj=$stem.a; rustc --edition=2021 --target "$triple" --crate-type=staticlib -O "$src" -o "$obj";;
+        go) [[ $cpu == "$arch" ]] || fail 'Go needs native CPU'; obj=$stem.a; go build -buildmode=c-archive -o "$obj" "$src";;
+        zig) [[ $cpu == "$arch" ]] || fail 'Zig needs native CPU'; zig build-obj "$src" -O ReleaseFast -fPIC "-femit-bin=$obj";;
+        o|a|so|dylib) obj=$src;;
+        *) fail "unknown input: $src";;
+    esac
+    if [[ $obj == *.o ]]; then objects+=("$obj"); else archives=("$obj" "${archives[@]}"); fi
+done
+if [[ $proofs ]]; then
+    mkdir -p "$(dirname "$proofs")"
+    {
+        printf '{\n'
+        first_p=1
+        for ((i=0;i<count;i++)); do
+            if [[ -f "$tmp/unit$i.proof" ]]; then
+                (( first_p )) || printf ',\n'
+                first_p=0
+                printf '  "%s": %s' "${sources[i]}" "$(tr -d '\n' < "$tmp/unit$i.proof")"
+            fi
+        done
+        printf '\n}\n'
+    } > "$proofs"
+fi
+if [[ $cmd == bindings || $entry ]]; then
+    (( ${#irs[@]} > 0 )) || fail 'bindings require Void sources'
+    bind=$tmp/api
+    mkdir "$bind"
+    cat "${irs[@]}" > "$tmp/all"
+    for pair in C:void_api.h P:void_api.py B:void_api.rb R:void_api.rs S:VoidAPI.swift J:VoidAPI.java I:jni.c M:VoidAPI.cs Z:void_api.zig T:void_api.d.ts N:node.c L:lua.c D:void_api.dart F:void_api.f90 H:void_api.php G:void_api.go; do
+        "$lower" "${pair%%:*}" "${exports[@]}" < "$tmp/all" > "$bind/${pair#*:}" || fail 'unsupported export type or missing symbol (supported: int, float, string, handle)'
+    done
+    echo "module.exports = require('./void_api.node');" > "$bind/void_api.js"
+    if [[ $cmd == bindings ]]; then mkdir -p "$out"; cp "$bind"/* "$out/"; exit; fi
+fi
+if [[ $runtime && $kind != object ]]; then
+    va=()
+    lower_source "$root/compiler/unix/runtime.void" "$tmp/runtime"
+    if [[ $threaded ]]; then flags+=(-DVOID_THREADS); if [[ $host == linux ]]; then libs+=(-lpthread); fi; fi
+    "$cc" "${flags[@]}" -c "$root/compiler/unix/syscalls.S" -o "$tmp/syscalls.o"
+    objects+=("$tmp/runtime.o" "$tmp/syscalls.o")
+fi
+case $kind in
+    object) [[ ${#objects[@]} == 1 ]] || fail 'expected one object'; cp "${objects[0]}" "$out";;
+    static) (( ${#archives[@]} == 0 )) || fail 'cannot nest libraries'; ar rcs "$tmp/new.a" "${objects[@]}"; cp "$tmp/new.a" "$out";;
+    *)
+        driver=$cc
+        [[ ! $cpp ]] || driver=$cxx
+        if [[ $swiftlink ]]; then
+            driver=swiftc; flags=(-target "$swift")
+            if [[ $cpp ]]; then
+                if [[ $host == mac ]]; then libs+=(-lc++); else libs+=(-lstdc++); fi
+            fi
+        fi
+        if [[ $kind == shared ]]; then
+            if [[ $swiftlink ]]; then flags+=(-emit-library)
+            elif [[ $host == mac ]]; then flags+=(-dynamiclib)
+            else flags+=(-shared -Wl,-z,defs); fi
+        fi
+        "$driver" "${flags[@]}" "${objects[@]}" "${archives[@]}" "${dirs[@]}" "${libs[@]}" -o "$out";;
+esac
+if [[ $cmd == run ]]; then
+    if [[ $entry ]]; then
+        source "$root/scripts/host_entry.sh"
+    else
+        proc_dir="${VOIDC_PROC_DIR:-/tmp/voidc-procs}"
+        mkdir -p "$proc_dir"
+        "$out" "${runargs[@]}" &
+        child_pid=$!
+        proc_file="$proc_dir/${child_pid}.proc"
+        {
+            printf 'pid=%s\n' "$child_pid"
+            printf 'name=%s\n' "$name"
+            printf 'source=%s\n' "${paths[0]}"
+            printf 'started=%s\n' "$(date '+%Y-%m-%d %H:%M:%S')"
+        } > "$proc_file"
+        cleanup_run() {
+            rm -f "$proc_file"
+            rm -rf "$tmp"
+        }
+        forward_sig() {
+            kill -TERM "$child_pid" 2>/dev/null || true
+        }
+        trap 'forward_sig' INT TERM
+        trap 'cleanup_run' EXIT
+        rc=0
+        wait "$child_pid" || rc=$?
+        exit "$rc"
+    fi
+fi

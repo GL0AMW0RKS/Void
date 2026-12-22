@@ -1,0 +1,15 @@
+// @void03
+/// Raw byte table: BYTE_TABLE[i] is the single byte with value i+1.
+/// The literal is byte-exact (1..255, no NUL) because Void text has no `\x`
+/// escape and strings are byte strings; this is the only way to address
+/// arbitrary byte values until a `chr()` builtin exists.
+const BYTE_TABLE = "\t\n\r !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ ¡¢£¤¥¦§¨©ª«¬­®¯°±²³´µ¶·¸¹º»¼½¾¿ÀÁÂÃÄÅÆÇÈÉÊËÌÍÎÏÐÑÒÓÔÕÖ×ØÙÚÛÜÝÞßàáâãäåæçèéêëìíîïðñòóôõö÷øùúûüýþÿ"
+
+pub fn byte_char(c: int) -> string {
+    if c <= 0 || c > 255 { return "" }
+    return BYTE_TABLE[c - 1..c]
+}
+
+pub fn byte_at(s: string, i: int) -> int {
+    return char_at(s, i)
+}

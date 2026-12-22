@@ -1,0 +1,22 @@
+﻿import "./src/contracts.a" as contracts
+import "./src/foundations.a" as foundations
+import "./src/data_models.a" as data_models
+import "./src/resilience.a" as resilience
+import "./src/system_io.a" as system_io
+import "./src/showcase.a" as showcase
+
+main {
+    report = contracts.new_report("Air Folder Compilation Target")
+
+    print("=== Air Folder Compilation Target ===")
+    print("root = example/air/compilation_target")
+
+    foundations.run(report)
+    data_models.run(report)
+    resilience.run(report)
+    system_io.run(report)
+    showcase.run(report)
+
+    contracts.print_summary(report)
+    print("=== AIR TARGET COMPLETE ===")
+}

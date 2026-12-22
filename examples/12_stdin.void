@@ -1,0 +1,19 @@
+// read_line reads stdin. A blank line or EOF ends this example.
+lines: int = 0
+words: int = 0
+loop {
+    line: string = read_line()
+    if len(line) == 0 { break }
+    lines += 1
+    inside: int = 0
+    for i in 0..len(line) {
+        if char_at(line, i) <= 32 {
+            inside = 0
+        } elif inside == 0 {
+            words += 1
+            inside = 1
+        }
+    }
+}
+print(lines)
+print(words)

@@ -1,0 +1,9 @@
+// Loop bounds and the body may use arbitrary expressions.
+lo = 2
+hi = 6
+scale = 3
+total = 0
+for i in lo + 1..hi - 1 {
+    total = total + i * scale
+}
+print(total)

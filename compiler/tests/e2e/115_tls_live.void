@@ -1,0 +1,27 @@
+// @requires-env: VOID_E2E_TLS
+// @void03
+import std.tls_client
+import std.net
+import std.crypto
+
+sock = tcp_connect("127.0.0.1", 4433)
+h = tls_hello(sock, "localhost", 42)
+print(len(h) > 96)
+fin = tls_server_finish(sock, h)
+print(len(fin) > 96)
+st = tls_client_finish(sock, fin)
+print(len(st))
+msg = vec(10)
+push(msg, 72)
+push(msg, 101)
+push(msg, 108)
+push(msg, 108)
+push(msg, 111)
+push(msg, 32)
+push(msg, 84)
+push(msg, 76)
+push(msg, 83)
+push(msg, 10)
+tls_app_send(sock, st, msg)
+tcp_close(sock)
+print("TLS_OK")

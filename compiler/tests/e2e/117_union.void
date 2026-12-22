@@ -1,0 +1,23 @@
+union Value {
+    i: int,
+    f: float,
+    s: string
+}
+
+print(sizeof(Value))
+
+u: Value = Value { i: 42 }
+print(u.i)
+u.i = 99
+print(u.i)
+
+// Overwrite overlapping slot with string
+u.s = "void"
+print(u.s)
+
+// Copy creates an independent union value
+u.i = 123
+v: Value = copy(u)
+v.i = 456
+print(u.i)
+print(v.i)

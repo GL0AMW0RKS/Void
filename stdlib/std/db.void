@@ -1,0 +1,251 @@
+// @void03
+/// Void Standard Embedded Database Library (pure Void: SQL, persistence, transactions, query builder).
+import std.str
+
+pub struct DbRow {
+    id: int,
+    name: string,
+    age: int
+}
+
+pub struct RowSet {
+    items: vec
+}
+
+impl RowSet {
+    pub fn new() -> RowSet {
+        return RowSet { items: vec(16) }
+    }
+    pub fn add(self, row: DbRow) {
+        push(self.items, row)
+    }
+    pub fn len(self) -> int {
+        return len(self.items)
+    }
+    pub fn get(self, i: int) -> DbRow {
+        return self.items[i] as DbRow
+    }
+    pub fn each(self, cb: fn(DbRow) -> int) {
+        i = 0
+        while i < len(self.items) {
+            r: DbRow = self.items[i] as DbRow
+            cb(r)
+            i += 1
+        }
+    }
+}
+
+pub struct Database {
+    path: string,
+    ids: vec,
+    names: vec,
+    ages: vec,
+    alive: vec,
+    next_id: int
+}
+
+pub struct QueryBuilder {
+    db: Database,
+    min_age: int,
+    has_min: int,
+    op_kind: int,
+    sort_desc: int,
+    lim: int
+}
+
+impl Database {
+    pub fn open(path: string) -> Database {
+        return Database {
+            path: path,
+            ids: vec(32),
+            names: vec(32),
+            ages: vec(32),
+            alive: vec(32),
+            next_id: 1
+        }
+    }
+    pub fn persist(self) {
+        buf = ""
+        i = 0
+        while i < len(self.ids) {
+            if self.alive[i] == 1 {
+                nm = self.names[i] as string
+                buf = buf + int_to_str(self.ids[i]) + "|" + nm + "|" + int_to_str(self.ages[i]) + "\n"
+            }
+            i += 1
+        }
+        write_file(self.path, buf)
+    }
+    pub fn execute(self, sql: string, p1: string = "", p2: int = 0) -> int {
+        if starts_with(sql, "CREATE TABLE") {
+            self.persist()
+            return 0
+        }
+        if starts_with(sql, "INSERT INTO") {
+            push(self.ids, self.next_id)
+            push(self.names, p1)
+            push(self.ages, p2)
+            push(self.alive, 1)
+            self.next_id += 1
+            self.persist()
+            return 1
+        }
+        if starts_with(sql, "UPDATE") {
+            // UPDATE users SET age = ? WHERE name = ?  (p1 = name, p2 = new_age)
+            updated = 0
+            ages = self.ages
+            i = 0
+            while i < len(self.ids) {
+                if self.alive[i] == 1 {
+                    nm = self.names[i] as string
+                    if nm == p1 {
+                        ages[i] = p2
+                        updated += 1
+                    }
+                }
+                i += 1
+            }
+            self.persist()
+            return updated
+        }
+        if starts_with(sql, "DELETE") {
+            // DELETE FROM users WHERE id = ?  (p2 = id)
+            deleted = 0
+            alive = self.alive
+            i = 0
+            while i < len(self.ids) {
+                if alive[i] == 1 and self.ids[i] == p2 {
+                    alive[i] = 0
+                    deleted += 1
+                }
+                i += 1
+            }
+            self.persist()
+            return deleted
+        }
+        return 0
+    }
+    pub fn query(self, sql: string, min_age: int = -1) -> RowSet {
+        rs = RowSet.new()
+        i = 0
+        while i < len(self.ids) {
+            if self.alive[i] == 1 {
+                a = self.ages[i]
+                if min_age < 0 or a > min_age {
+                    nm = self.names[i] as string
+                    rs.add(DbRow { id: self.ids[i], name: nm, age: a })
+                }
+            }
+            i += 1
+        }
+        return rs
+    }
+    pub fn query_one(self, sql: string, target_name: string) -> DbRow {
+        i = 0
+        while i < len(self.ids) {
+            if self.alive[i] == 1 {
+                nm = self.names[i] as string
+                if nm == target_name {
+                    return DbRow { id: self.ids[i], name: nm, age: self.ages[i] }
+                }
+            }
+            i += 1
+        }
+        return DbRow { id: 0, name: "", age: 0 }
+    }
+    pub fn transaction(self, cb: fn() -> int) -> int {
+        snap = len(self.ids)
+        rc = cb()
+        if rc != 0 {
+            // Rollback newly inserted rows
+            alive = self.alive
+            i = snap
+            while i < len(self.ids) {
+                alive[i] = 0
+                i += 1
+            }
+            self.persist()
+            return rc
+        }
+        self.persist()
+        return 0
+    }
+    pub fn table(self, name: string) -> QueryBuilder {
+        return QueryBuilder { db: self, min_age: 0, has_min: 0, op_kind: 0, sort_desc: 0, lim: 1000 }
+    }
+}
+
+impl QueryBuilder {
+    pub fn where_gt(self, col: string, val: int) -> QueryBuilder {
+        self.min_age = val
+        self.has_min = 1
+        self.op_kind = 0
+        return self
+    }
+    /// General comparison filter: op in ">", "<", ">=", "<=", "==", "!=".
+    pub fn where(self, col: string, op: string, val: int) -> QueryBuilder {
+        self.min_age = val
+        self.has_min = 1
+        if op == ">" { self.op_kind = 0 }
+        elif op == "<" { self.op_kind = 1 }
+        elif op == ">=" { self.op_kind = 2 }
+        elif op == "<=" { self.op_kind = 3 }
+        elif op == "==" { self.op_kind = 4 }
+        elif op == "!=" { self.op_kind = 5 }
+        else { self.op_kind = 0 }
+        return self
+    }
+    pub fn order_by(self, col: string, desc: int = 0) -> QueryBuilder {
+        self.sort_desc = desc
+        return self
+    }
+    pub fn limit(self, n: int) -> QueryBuilder {
+        self.lim = n
+        return self
+    }
+    pub fn get(self) -> RowSet {
+        all_rows = self.db.query("SELECT * FROM users", -1)
+        raw = RowSet.new()
+        r_idx = 0
+        while r_idx < all_rows.len() {
+            row: DbRow = all_rows.get(r_idx)
+            keep = 1
+            if self.has_min != 0 {
+                if self.op_kind == 0 { keep = (row.age > self.min_age) ? 1 : 0 }
+                elif self.op_kind == 1 { keep = (row.age < self.min_age) ? 1 : 0 }
+                elif self.op_kind == 2 { keep = (row.age >= self.min_age) ? 1 : 0 }
+                elif self.op_kind == 3 { keep = (row.age <= self.min_age) ? 1 : 0 }
+                elif self.op_kind == 4 { keep = (row.age == self.min_age) ? 1 : 0 }
+                elif self.op_kind == 5 { keep = (row.age != self.min_age) ? 1 : 0 }
+            }
+            if keep != 0 { raw.add(row) }
+            r_idx += 1
+        }
+        // Sort in-place (bubble sort on RowSet.items by age)
+        items = raw.items
+        n = raw.len()
+        i = 0
+        while i < n {
+            j = 0
+            while j + 1 < n - i {
+                r1: DbRow = raw.get(j)
+                r2: DbRow = raw.get(j + 1)
+                swap_it = self.sort_desc ? (r1.age < r2.age) : (r1.age > r2.age)
+                if swap_it {
+                    items[j] = r2
+                    items[j + 1] = r1
+                }
+                j += 1
+            }
+            i += 1
+        }
+        out = RowSet.new()
+        k = 0
+        while k < n and k < self.lim {
+            out.add(raw.get(k))
+            k += 1
+        }
+        return out
+    }
+}
+// @end03

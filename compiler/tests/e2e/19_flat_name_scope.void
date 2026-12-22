@@ -1,0 +1,12 @@
+// Name resolution is flat: there is no shadowing yet, so an assignment inside a
+// function to a name that already exists writes that same symbol (the global).
+total = 100
+
+fn reset_and_sum() {
+    total = 0
+    total = total + 7
+    return total
+}
+
+print(reset_and_sum())
+print(total)

@@ -1,0 +1,33 @@
+triangles 0 fragments 0 SHA256 fb1d66906ccbd87c801548768f618513b94e3f017c36a1b6be75669acd09f20a
+empty trace ms {'branch': 0.005542, 'select': 0.005417, 'unroll': 0.0052705, 'Void': 0.027229, 'material': 0.032208, 'reuse': 0.007416}
+triangles 16 fragments 4825 SHA256 683c08f5b244c07470e54b24fa7b4e38ba9b0a4e970248ba8c11430f14098a5f
+branch: 0.007458 ms F=0.005542 f=0.257 0.179x, wins 2/120, paired 0.210x bootstrap95 [0.194,0.234]
+select: 0.007208 ms F=0.005417 f=0.249 0.173x, wins 1/120, paired 0.199x bootstrap95 [0.189,0.211]
+unroll: 0.006625 ms F=0.005271 f=0.204 0.159x, wins 2/120, paired 0.200x bootstrap95 [0.178,0.209]
+Void: 0.041646 ms F=0.027229 f=0.346 
+material: 0.099375 ms F=0.032208 f=0.676 2.386x, wins 116/120, paired 2.479x bootstrap95 [2.378,2.537]
+reuse: 0.009125 ms F=0.007416 f=0.187 0.219x, wins 2/120, paired 0.282x bootstrap95 [0.257,0.294]
+branch/reuse 0.817x, wins 11/120, paired 0.795x bootstrap95 [0.780,0.809]
+select/reuse 0.790x, wins 11/120, paired 0.766x bootstrap95 [0.738,0.797]
+unroll/reuse 0.726x, wins 12/120, paired 0.714x bootstrap95 [0.698,0.757]
+triangles 128 fragments 27483 SHA256 399887a877df8a76e1b3ae80c1e53657568dc457338af31a10d6deee427b8bb4
+branch: 0.018334 ms F=0.005542 f=0.698 0.463x, wins 0/120, paired 0.466x bootstrap95 [0.458,0.474]
+select: 0.018229 ms F=0.005417 f=0.703 0.460x, wins 1/120, paired 0.458x bootstrap95 [0.450,0.464]
+unroll: 0.015958 ms F=0.005271 f=0.670 0.403x, wins 1/120, paired 0.401x bootstrap95 [0.392,0.407]
+Void: 0.039605 ms F=0.027229 f=0.312 
+material: 0.288542 ms F=0.032208 f=0.888 7.286x, wins 120/120, paired 6.999x bootstrap95 [6.838,7.124]
+reuse: 0.016917 ms F=0.007416 f=0.562 0.427x, wins 4/120, paired 0.440x bootstrap95 [0.427,0.450]
+branch/reuse 1.084x, wins 90/120, paired 1.074x bootstrap95 [1.049,1.083]
+select/reuse 1.078x, wins 75/120, paired 1.034x bootstrap95 [1.013,1.060]
+unroll/reuse 0.943x, wins 15/120, paired 0.898x bootstrap95 [0.879,0.925]
+triangles 384 fragments 97935 SHA256 c7388d21a0d4ae1ea7746eb6edcce778d564bd56c0ec3ef028e9b9650812d3ef
+branch: 0.050042 ms F=0.005542 f=0.889 0.774x, wins 19/120, paired 0.778x bootstrap95 [0.770,0.790]
+select: 0.049417 ms F=0.005417 f=0.890 0.764x, wins 15/120, paired 0.776x bootstrap95 [0.768,0.785]
+unroll: 0.042709 ms F=0.005271 f=0.877 0.661x, wins 6/120, paired 0.673x bootstrap95 [0.665,0.682]
+Void: 0.064646 ms F=0.027229 f=0.579 
+material: 0.907687 ms F=0.032208 f=0.965 14.041x, wins 120/120, paired 12.985x bootstrap95 [12.747,13.276]
+reuse: 0.043250 ms F=0.007416 f=0.829 0.669x, wins 7/120, paired 0.668x bootstrap95 [0.663,0.674]
+branch/reuse 1.157x, wins 110/120, paired 1.156x bootstrap95 [1.150,1.166]
+select/reuse 1.143x, wins 105/120, paired 1.152x bootstrap95 [1.145,1.160]
+unroll/reuse 0.987x, wins 50/120, paired 0.993x bootstrap95 [0.987,1.001]
+visibility hand-tuned target missed

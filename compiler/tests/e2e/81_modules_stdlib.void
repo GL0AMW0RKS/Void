@@ -1,0 +1,28 @@
+import std.math
+import std.str
+import std.collections
+
+print(min(12, 7))
+print(max(12, 7))
+print(clamp(25, 0, 10))
+print(pow_int(2, 10))
+print(gcd(48, 18))
+print(lcm(12, 18))
+
+print(str_contains("hello void", "void"))
+print(starts_with("hello void", "hello"))
+print(ends_with("hello void", "void"))
+print(str_repeat("ab", 3))
+
+v = vec(4)
+push(v, 3)
+push(v, 9)
+push(v, 1)
+push(v, 5)
+print(vec_sum(v))
+print(vec_max(v))
+print(vec_min(v))
+print(vec_contains(v, 9))
+print(join_ints(v, ","))
+vec_reverse(v)
+print(join_ints(v, "-"))

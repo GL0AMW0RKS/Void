@@ -1,0 +1,11 @@
+// Arrays: literal, index read/write, len, loop over elements, nested access.
+xs = [5, 10, 15, 20]
+print(len(xs))
+total = 0
+for i in 0..len(xs) {
+    total = total + xs[i]
+}
+print(total)
+xs[0] = xs[3] - 1
+print(xs[0])
+print(xs[1] + xs[2])

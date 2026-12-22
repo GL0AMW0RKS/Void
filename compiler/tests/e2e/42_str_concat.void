@@ -1,0 +1,7 @@
+a = "void"
+b = "lang"
+c = a + b
+print(c)
+print(a + " " + b)
+print(c == "voidlang")
+print(c == "voidlan")

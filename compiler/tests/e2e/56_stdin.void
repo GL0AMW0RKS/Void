@@ -1,0 +1,11 @@
+// stdin: read_line() consumes one line at a time (fixture 56_stdin.stdin).
+first = read_line()
+print(first)
+print(len(first))
+second = read_line()
+print(second)
+total = 0
+while len(read_line()) > 0 {
+    total = total + 1
+}
+print(total)

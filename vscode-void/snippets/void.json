@@ -1,0 +1,72 @@
+{
+  "Function": {
+    "prefix": "fn",
+    "body": [
+      "fn ${1:name}(${2:x: int}) -> ${3:int} {",
+      "    ${0:return 0}",
+      "}"
+    ],
+    "description": "Define a Void function"
+  },
+  "Struct": {
+    "prefix": "struct",
+    "body": [
+      "struct ${1:Name} {",
+      "    ${2:field}: ${3:int}",
+      "}"
+    ],
+    "description": "Define a Void struct"
+  },
+  "Union": {
+    "prefix": "union",
+    "body": [
+      "union ${1:Value} {",
+      "    ${2:i}: int,",
+      "    ${3:s}: string",
+      "}"
+    ],
+    "description": "Define a Void union"
+  },
+  "Trait": {
+    "prefix": "trait",
+    "body": [
+      "trait ${1:Name} {",
+      "    fn ${2:method}(self) -> ${3:int}",
+      "}"
+    ],
+    "description": "Define a Void trait"
+  },
+  "Match": {
+    "prefix": "match",
+    "body": [
+      "match ${1:expr} {",
+      "    ${2:0} => ${3:print(0)},",
+      "    _ => ${0:print(1)}",
+      "}"
+    ],
+    "description": "Void match expression/statement"
+  },
+  "For Range": {
+    "prefix": "for",
+    "body": [
+      "for ${1:i} in ${2:0}..${3:10} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Void range for loop"
+  },
+  "Web Component": {
+    "prefix": "component",
+    "body": [
+      "component ${1:App} {",
+      "    state ${2:count} = ${3:0}",
+      "    template {",
+      "        <div>",
+      "            ${0:<button @click={count += 1}>{count}</button>}",
+      "        </div>",
+      "    }",
+      "}"
+    ],
+    "description": "Void web component"
+  }
+}

@@ -1,0 +1,84 @@
+// 99_three_tier_memory.void — Verifies the 3-Tier Unified Memory Architecture:
+//   Tier 2: Goose-style compiler-managed scoped region stack (O(1) watermark rewind
+//           + sliding/slab return promotion on string & scalar-struct returns).
+//   Tier 3: Size-class slab free-list allocator (1,000,000 slab alloc+free operations,
+//           double-free safety, safe literal no-op, and vec push old-buffer recycling).
+
+struct Pair {
+    a: int,
+    b: int
+}
+
+// Mode 1 (scalar return): allocates string + concat + struct on Tier-2 Region Stack,
+// reclaims 100% in O(1) on every return.
+fn region_work(x: int) -> int {
+    s = "k=" + int_to_str(x)
+    p = Pair { a: len(s), b: x & 7 }
+    return p.a + p.b
+}
+
+// Mode 2 (string return): intermediate strings discarded, returned string slide-promoted
+// into caller's region frame (or evacuated to Tier-3 slab when returning to top-level).
+fn inner_tag(x: int) -> string {
+    t1 = "v" + int_to_str(x)
+    t2 = t1 + "!"
+    return t2
+}
+
+fn outer_check(x: int) -> int {
+    tag = inner_tag(x)
+    return len(tag)
+}
+
+fn make_pair(x: int) -> Pair {
+    tmp = "ignore_" + int_to_str(x)
+    return Pair { a: x + len(tmp), b: x * 3 }
+}
+
+// 1. Tier-2 Region Stack: 25,000 calls x 3 allocs + 15,000 nested slide-promoted string returns
+//    (> 4.5 MiB of logical region churn inside a 256 KiB Tier-2 region without leaking!)
+acc = 0
+i = 0
+while i < 25000 {
+    acc += region_work(i)
+    i += 1
+}
+j = 0
+while j < 15000 {
+    acc += outer_check(j)
+    j += 1
+}
+print(acc > 100000)
+
+// Top-level promoted string & struct returns + safe free()
+top_s = inner_tag(42)
+print(top_s)
+free(top_s)
+free(top_s)       // double-free must be a safe no-op
+free("static")    // static literal free must be a safe no-op
+
+pr = make_pair(10)
+print(pr.a)
+print(pr.b)
+free(pr)
+
+// 2. Tier-3 Slab Free-List: 500,000 vec(8) + free(v) cycles = 1,000,000 slab allocations
+//    and 1,000,000 slab frees (~44 MiB logical churn inside 4 MiB Tier-3 arena!)
+k = 0
+while k < 500000 {
+    v = vec(8)
+    free(v)
+    k += 1
+}
+print(k)
+
+// 3. Automatic old-buffer reclamation during vec dynamic growth
+g = vec(4)
+m = 0
+while m < 10000 {
+    push(g, m)
+    m += 1
+}
+print(len(g))
+print(g[9999])
+free(g)

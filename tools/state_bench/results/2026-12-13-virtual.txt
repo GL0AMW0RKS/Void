@@ -1,0 +1,114 @@
+
+--- single ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 6.026 ms, ratio to auto 1.057x
+C++ ordered: 5.653 ms, ratio to auto 0.992x
+auto: 5.699 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED single
+
+--- pools ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 9.106 ms, ratio to auto 1.138x
+C++ ordered: 8.396 ms, ratio to auto 1.050x
+auto: 8.000 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED pools
+
+--- permuted ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 8.437 ms, ratio to auto 1.073x
+C++ inverse: 7.991 ms, ratio to auto 1.017x
+auto: 7.861 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED permuted
+
+--- irregular ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+untimed fallback probe mode, samples, rounds, winner, uses, misses, rejects 3 12 6 2 5943 0 0 generated uses 1847
+C++ trees: 8.110 ms, ratio to auto 1.055x
+auto: 7.688 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED irregular
+
+--- world ---
+Compiling...
+Debug: Parse OK
+Debug: Codegen OK
+Debug: output OK
+Done!
+C++ hand-tuned: median 11.200 ms, range 9.361..12.892
+  child CPU median 8.965 ms
+Void native: median 9.705 ms, range 8.296..11.401
+  child CPU median 7.526 ms
+Void speedup over hand-tuned C++: 1.154x
+Void faster than hand-tuned C++ in 89/90 paired rounds
+hand-tuned target missed: 1.154x < 10x
+FAILED world
+
+--- phases ---
+untimed JIT probe: mode, samples, rounds, winner, uses, misses, rejects 2 12 4 3 3036 0 0 final costs 834 538 793 82 generated uses 2064 vector candidate 1 dense writes 8
+C++ fixed phase totals in ms, excluding setup/dump (dense, sparse)
+scan 0.711 25.397
+tree 6.336 0.072
+blocks 0.853 0.260
+C++ calibration ms, rows dense, columns sparse: scan tree blocks
+scan 34.131 8.259 8.472
+tree 39.395 14.239 14.310
+blocks 34.102 8.672 8.587
+C++ scan/scan: 38.882 ms
+C++ scan/tree: 9.410 ms
+C++ scan/blocks: 9.664 ms
+C++ tree/scan: 44.705 ms
+C++ tree/tree: 16.557 ms
+C++ tree/blocks: 16.711 ms
+C++ blocks/scan: 38.886 ms
+C++ blocks/tree: 9.668 ms
+C++ blocks/blocks: 9.775 ms
+C++ burst/tree: 9.254 ms
+C++ burst/blocks: 9.384 ms
+Void auto: 9.025 ms
+Void flat: 11.880 ms
+Void blocks: 9.291 ms
+Void auto without JIT: 9.123 ms
+Void flat without JIT: 40.192 ms
+Void blocks without JIT: 9.453 ms
+Void auto without scatter: 10.019 ms
+Void auto without history: 8.895 ms
+vs fixed ('blocks', 'blocks'): 1.083x, vs phase-aware ('scan', 'tree'): 1.043x
+vs explicitly switched ('scan', 'tree'): 1.043x
+vs fastest C++ burst/tree: 1.025x
+rounds faster than C++ burst/tree: 53/90, median paired ratio 1.020x
+Void auto history vs history disabled: 0.986x
+Void auto scatter vs scalar writes: 1.110x
+Void auto JIT vs same index without JIT: 1.011x
+Void flat JIT vs same index without JIT: 3.383x
+Void blocks JIT vs same index without JIT: 1.018x
+hand-tuned speedup target missed
+FAILED phases
+
+--- shapes ---
+validated min first tie 1 fused 97 switches 6
+validated min first tie 14 fused 97 switches 7
+validated max first tie 1 fused 97 switches 6
+validated max first tie 14 fused 97 switches 7
+untimed progression loops 32 descriptor hits 32
+untimed search rounds 16 misses 0 rejects 0 fused 362 switches 31
+C++ packed: 15.878 ms, ratio to auto 2.444x
+C++ split: 8.936 ms, ratio to auto 1.376x
+C++ sparse: 7.881 ms, ratio to auto 1.213x
+C++ analytic: 6.716 ms, ratio to auto 1.034x
+Void auto: 6.497 ms, ratio to auto 1.000x
+Void without drift: 8.111 ms, ratio to auto 1.249x
+Void without coefficient reuse: 7.098 ms, ratio to auto 1.093x
+Void without drift and OUTLIER: 8.181 ms, ratio to auto 1.259x
+Void without drift and SHAPE_CACHE: 11.865 ms, ratio to auto 1.826x
+Void without drift and STABLE_HORIZON: 8.463 ms, ratio to auto 1.303x
+Void without drift and FUSED_EACH: 8.590 ms, ratio to auto 1.322x
+Void without drift and SCAN_SPAN: 8.474 ms, ratio to auto 1.304x
+Void without drift and PACKED_VECTOR: 10.951 ms, ratio to auto 1.686x
+Void without drift and VECTOR_EACH: 8.108 ms, ratio to auto 1.248x
+Void without drift and TUNE: 15.581 ms, ratio to auto 2.398x
+faster than C++ analytic in 62/90 rounds
+hand-tuned speedup target missed
+FAILED shapes

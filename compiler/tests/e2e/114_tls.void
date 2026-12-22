@@ -1,0 +1,36 @@
+import std.tls
+import std.crypto
+
+host: string = "example.com"
+rnd: vec = vec(32)
+for i in 0..32 { push(rnd, i) }
+sess: vec = vec(32)
+for i in 0..32 { push(sess, 0) }
+share: vec = vec(32)
+push(share, 9)
+for i in 1..32 { push(share, 0) }
+
+ch: vec = client_hello(host, rnd, sess, share)
+print(ch[0])
+print(ch[4])
+print(ch[5])
+print(len(ch) > 100)
+rec: vec = record_plain(22, ch)
+print(rec[0])
+print(rec[1])
+print(rec[2])
+
+k16: vec = vec(16)
+for i in 0..16 { push(k16, i) }
+iv12: vec = vec(12)
+for i in 0..12 { push(iv12, i) }
+pl: vec = vec(5)
+push(pl, 104)
+push(pl, 101)
+push(pl, 108)
+push(pl, 108)
+push(pl, 111)
+enc: vec = record_encrypt(23, pl, k16, iv12, 0)
+print(len(enc))
+pt: vec = record_decrypt(enc, k16, iv12, 0)
+print(hex_bytes(pt))

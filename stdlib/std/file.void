@@ -1,0 +1,72 @@
+/// Buffered text file. Positions count bytes. One writer owns each path
+/// until close. This interface is for text without embedded NUL bytes.
+pub struct File {
+    path: string,
+    data: string,
+    pos: int,
+    mode: int,
+    dirty: int
+}
+
+/// r reads a snapshot, w truncates on flush, a always appends, r+ edits.
+/// An unsupported mode creates an inactive handle. The low-level read_file
+/// primitive currently returns the empty string for both absent and empty files.
+pub fn open(path: string, mode: string = "r") -> File {
+    flags: int = 0
+    if mode == "r" { flags = 1 }
+    if mode == "w" { flags = 2 }
+    if mode == "a" { flags = 3 }
+    if mode == "r+" { flags = 4 }
+    contents: string = ""
+    if flags != 0 && flags != 2 { contents = read_file(path) }
+    offset: int = 0
+    if flags == 3 { offset = len(contents) }
+    return File { path: path, data: contents, pos: offset, mode: flags, dirty: flags == 2 }
+}
+
+impl File {
+    pub fn open(path: string, mode: string) -> File { return open(path, mode) }
+    pub fn active(self) -> int { return self.mode != 0 }
+    pub fn tell(self) -> int { return self.pos }
+    pub fn seek(self, offset: int) -> int {
+        if self.mode == 0 || offset < 0 || offset > len(self.data) { return 0 }
+        self.pos = offset
+        return 1
+    }
+    pub fn read(self) -> string {
+        if self.mode != 1 && self.mode != 4 { return "" }
+        text: string = self.data
+        start: int = self.pos
+        self.pos = len(text)
+        return text[start..len(text)]
+    }
+    /// Overwrite bytes at the cursor. Preserve the suffix beyond the write.
+    pub fn put(self, text: string) -> int {
+        if self.mode < 2 { return -1 }
+        buf: string = self.data
+        start: int = self.pos
+        if self.mode == 3 { start = len(buf) }
+        after: int = start + len(text)
+        tail: string = ""
+        if after < len(buf) { tail = buf[after..len(buf)] }
+        self.data = buf[0..start] + text + tail
+        self.pos = after
+        self.dirty = 1
+        return len(text)
+    }
+    pub fn writeln(self, text: string) -> int { return self.put(text + "\n") }
+    pub fn flush(self) -> int {
+        if self.mode == 0 { return 0 }
+        if self.dirty {
+            write_file(self.path,self.data)
+            if read_file(self.path) != self.data { return 0 }
+            self.dirty = 0
+        }
+        return 1
+    }
+    pub fn close(self) -> int {
+        if self.flush() == 0 { return 0 }
+        self.mode = 0
+        return 1
+    }
+}

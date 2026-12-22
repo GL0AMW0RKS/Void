@@ -1,0 +1,46 @@
+// ============================================================
+// 01 Types and Annotation
+// Void is a strongly typed language: every variable declaration must specify a type (no type inference).
+// ============================================================
+
+n: int = 42                      // 64-bit signed integer (the default int type).
+u: u64 = 18446744073709551615    // Unsigned 64-bit integer, printed as unsigned.
+f: float = 3.5
+s: string = "Void"
+c: char = 'V'                    // Character literals use single quotes.
+flag: bool = true
+
+// Fixed-width integers: assignment truncated to width
+b8: i8 = 300                     // 300 & 0xFF = 44
+h32: i32 = 70000
+w8: u8 = 256                     // 0
+
+print(n)
+print(u)
+print(f)
+print(s)
+print(c)
+print(flag)
+print(b8)
+print(h32)
+print(w8)
+
+// sizeof / alignof evaluated at compile time
+struct Pair { a: int, b: int }
+print(sizeof(i8))
+print(sizeof(i32))
+print(sizeof(u64))
+print(sizeof(Pair))
+print(alignof(Pair))
+
+// const constant
+const LIMIT: int = 1024
+print(LIMIT)
+
+// as explicit conversion
+print(f as int)
+print(n as float)
+
+// Explicit annotation takes precedence over literal inference: the same bit pattern is interpreted as signed
+bigint: int = 18446744073709551615
+print(bigint)

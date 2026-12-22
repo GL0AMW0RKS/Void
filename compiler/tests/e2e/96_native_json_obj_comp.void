@@ -1,0 +1,29 @@
+// 1. Struct array element field access: a[0].x
+struct P {
+    x: int,
+    y: int
+}
+a = [P { x: 7, y: 8 }, P { x: 9, y: 10 }]
+print(a[0].x)
+print(a[1].y)
+
+// 2. String array literal
+tags = ["simple", "fast", "modern"]
+print(tags[0])
+print(tags[2])
+
+// 3. Anonymous object literal { k: v }
+user = { name: "Alice", age: 20 }
+print(user.name)
+print(user.age)
+
+// 4. Native json { ... } literal
+s = json { status: "ok", code: 200 }
+print(s)
+
+// 5. Native component / state / template / mount in parser.asm (zero Python)
+component Counter {
+    state count = 0
+    template { <button @click={count += 1}>Count: {count}</button> }
+}
+mount(Counter, "#app")

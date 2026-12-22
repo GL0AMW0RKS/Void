@@ -1,0 +1,5 @@
+content = read_file("/test.txt")
+print(len(content))
+print(content)
+missing = read_file("/nope.txt")
+print(len(missing))

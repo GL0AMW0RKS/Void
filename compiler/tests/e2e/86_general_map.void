@@ -1,0 +1,26 @@
+m: {string: int} = map()
+m["a"] = 1
+m["b"] = 20
+print(m["a"])
+print(m["b"])
+print(has(m, "a"))
+print(has(m, "missing"))
+
+keys = vec(1000)
+i = 0
+while i < 1000 {
+    k = int_to_str(i)
+    push(keys, k)
+    m[k] = i * 3 + 7
+    i = i + 1
+}
+print(len(m))
+ok_count = 0
+j = 0
+while j < 1000 {
+    if m[keys[j]] == j * 3 + 7 {
+        ok_count = ok_count + 1
+    }
+    j = j + 1
+}
+print(ok_count)

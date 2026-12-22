@@ -1,0 +1,17 @@
+fn integrate(n: int) -> int {
+    value: int = 1
+    for step in 0..n {
+        value = (value * 13 + step) % 100003
+    }
+    return value
+}
+
+fn transform(n: int) -> int => integrate(n) + 7
+
+fn sample(count: int, period: int) -> int {
+    total: int = 0
+    for i in 0..count {
+        total = total + transform(2000 + i / period)
+    }
+    return total
+}

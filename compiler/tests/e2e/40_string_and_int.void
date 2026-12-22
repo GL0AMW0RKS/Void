@@ -1,0 +1,5 @@
+first = "alpha"
+second = "beta"
+print(first)
+print(second)
+print(42)

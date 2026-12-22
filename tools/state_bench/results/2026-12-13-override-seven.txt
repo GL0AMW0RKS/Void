@@ -1,0 +1,1335 @@
+compiler/parser.asm:7546: error: label `resolve_call_types' inconsistently redefined
+compiler/parser.asm:7262: info: label `resolve_call_types' originally defined here
+compiler/parser.asm:7551: error: label `resolve_call_types.loop' inconsistently redefined
+compiler/parser.asm:7267: info: label `resolve_call_types.loop' originally defined here
+compiler/parser.asm:7571: error: label `resolve_call_types.next' inconsistently redefined
+compiler/parser.asm:7287: info: label `resolve_call_types.next' originally defined here
+compiler/parser.asm:7574: error: label `resolve_call_types.done' inconsistently redefined
+compiler/parser.asm:7290: info: label `resolve_call_types.done' originally defined here
+compiler/parser.asm:7577: error: label `resolve_call_types.check_loop' inconsistently redefined
+compiler/parser.asm:7293: info: label `resolve_call_types.check_loop' originally defined here
+compiler/parser.asm:7593: error: label `resolve_call_types.check_next' inconsistently redefined
+compiler/parser.asm:7309: info: label `resolve_call_types.check_next' originally defined here
+compiler/parser.asm:7596: error: label `resolve_call_types.check_done' inconsistently redefined
+compiler/parser.asm:7312: info: label `resolve_call_types.check_done' originally defined here
+compiler/parser.asm:7602: error: label `resolve_assign_types' inconsistently redefined
+compiler/parser.asm:7318: info: label `resolve_assign_types' originally defined here
+compiler/parser.asm:7608: error: label `resolve_assign_types.loop' inconsistently redefined
+compiler/parser.asm:7324: info: label `resolve_assign_types.loop' originally defined here
+compiler/parser.asm:7628: error: label `resolve_assign_types.next' inconsistently redefined
+compiler/parser.asm:7344: info: label `resolve_assign_types.next' originally defined here
+compiler/parser.asm:7631: error: label `resolve_assign_types.done' inconsistently redefined
+compiler/parser.asm:7347: info: label `resolve_assign_types.done' originally defined here
+compiler/parser.asm:7637: error: label `execute_program' inconsistently redefined
+compiler/parser.asm:7353: info: label `execute_program' originally defined here
+compiler/parser.asm:7654: error: label `execute_program.fail' inconsistently redefined
+compiler/parser.asm:7370: info: label `execute_program.fail' originally defined here
+compiler/parser.asm:7659: error: label `execute_function_by_index' inconsistently redefined
+compiler/parser.asm:7375: info: label `execute_function_by_index' originally defined here
+compiler/parser.asm:7683: error: label `execute_function_by_index.error' inconsistently redefined
+compiler/parser.asm:7399: info: label `execute_function_by_index.error' originally defined here
+compiler/parser.asm:7685: error: label `execute_function_by_index.fail' inconsistently redefined
+compiler/parser.asm:7401: info: label `execute_function_by_index.fail' originally defined here
+compiler/parser.asm:7694: error: label `parse' inconsistently redefined
+compiler/parser.asm:7410: info: label `parse' originally defined here
+compiler/parser.asm:7718: error: label `parse.state' inconsistently redefined
+compiler/parser.asm:7434: info: label `parse.state' originally defined here
+compiler/parser.asm:7723: error: label `parse.core' inconsistently redefined
+compiler/parser.asm:7439: info: label `parse.core' originally defined here
+compiler/parser.asm:7735: error: label `parse.fail' inconsistently redefined
+compiler/parser.asm:7451: info: label `parse.fail' originally defined here
+compiler/parser.asm:7743: error: label `read_radix_number' inconsistently redefined
+compiler/parser.asm:7459: info: label `read_radix_number' originally defined here
+compiler/parser.asm:7760: error: label `read_radix_number.have_base' inconsistently redefined
+compiler/parser.asm:7476: info: label `read_radix_number.have_base' originally defined here
+compiler/parser.asm:7764: error: label `read_radix_number.loop' inconsistently redefined
+compiler/parser.asm:7480: info: label `read_radix_number.loop' originally defined here
+compiler/parser.asm:7777: error: label `read_radix_number.upper' inconsistently redefined
+compiler/parser.asm:7493: info: label `read_radix_number.upper' originally defined here
+compiler/parser.asm:7785: error: label `read_radix_number.digit' inconsistently redefined
+compiler/parser.asm:7501: info: label `read_radix_number.digit' originally defined here
+compiler/parser.asm:7787: error: label `read_radix_number.take' inconsistently redefined
+compiler/parser.asm:7503: info: label `read_radix_number.take' originally defined here
+compiler/parser.asm:7799: error: label `read_radix_number.done' inconsistently redefined
+compiler/parser.asm:7515: info: label `read_radix_number.done' originally defined here
+compiler/state/native_parser.inc:5: error: label `ns_kw_state' inconsistently redefined
+compiler/state/native_parser.inc:5: info: label `ns_kw_state' originally defined here
+compiler/state/native_parser.inc:6: error: label `ns_kw_plan' inconsistently redefined
+compiler/state/native_parser.inc:6: info: label `ns_kw_plan' originally defined here
+compiler/state/native_parser.inc:7: error: label `ns_kw_flat' inconsistently redefined
+compiler/state/native_parser.inc:7: info: label `ns_kw_flat' originally defined here
+compiler/state/native_parser.inc:8: error: label `ns_kw_blocks' inconsistently redefined
+compiler/state/native_parser.inc:8: info: label `ns_kw_blocks' originally defined here
+compiler/state/native_parser.inc:9: error: label `ns_kw_query' inconsistently redefined
+compiler/state/native_parser.inc:9: info: label `ns_kw_query' originally defined here
+compiler/state/native_parser.inc:10: error: label `ns_kw_min' inconsistently redefined
+compiler/state/native_parser.inc:10: info: label `ns_kw_min' originally defined here
+compiler/state/native_parser.inc:11: error: label `ns_kw_max' inconsistently redefined
+compiler/state/native_parser.inc:11: info: label `ns_kw_max' originally defined here
+compiler/state/native_parser.inc:12: error: label `ns_kw_by' inconsistently redefined
+compiler/state/native_parser.inc:12: info: label `ns_kw_by' originally defined here
+compiler/state/native_parser.inc:13: error: label `ns_kw_tie' inconsistently redefined
+compiler/state/native_parser.inc:13: info: label `ns_kw_tie' originally defined here
+compiler/state/native_parser.inc:14: error: label `ns_kw_seed' inconsistently redefined
+compiler/state/native_parser.inc:14: info: label `ns_kw_seed' originally defined here
+compiler/state/native_parser.inc:15: error: label `ns_kw_rand' inconsistently redefined
+compiler/state/native_parser.inc:15: info: label `ns_kw_rand' originally defined here
+compiler/state/native_parser.inc:16: error: label `ns_kw_put' inconsistently redefined
+compiler/state/native_parser.inc:16: info: label `ns_kw_put' originally defined here
+compiler/state/native_parser.inc:17: error: label `ns_kw_del' inconsistently redefined
+compiler/state/native_parser.inc:17: info: label `ns_kw_del' originally defined here
+compiler/state/native_parser.inc:18: error: label `ns_kw_each' inconsistently redefined
+compiler/state/native_parser.inc:18: info: label `ns_kw_each' originally defined here
+compiler/state/native_parser.inc:19: error: label `ns_kw_batch' inconsistently redefined
+compiler/state/native_parser.inc:19: info: label `ns_kw_batch' originally defined here
+compiler/state/native_parser.inc:20: error: label `ns_kw_dump' inconsistently redefined
+compiler/state/native_parser.inc:20: info: label `ns_kw_dump' originally defined here
+compiler/state/native_parser.inc:23: error: label `ns_group_bytes' inconsistently redefined
+compiler/state/native_parser.inc:23: info: label `ns_group_bytes' originally defined here
+compiler/state/native_parser.inc:24: error: label `ns_marker' inconsistently redefined
+compiler/state/native_parser.inc:24: info: label `ns_marker' originally defined here
+compiler/state/native_parser.inc:25: error: label `ns_saved_sp' inconsistently redefined
+compiler/state/native_parser.inc:25: info: label `ns_saved_sp' originally defined here
+compiler/state/native_parser.inc:26: error: label `ns_meta' inconsistently redefined
+compiler/state/native_parser.inc:26: info: label `ns_meta' originally defined here
+compiler/state/native_parser.inc:27: error: label `ns_deletes' inconsistently redefined
+compiler/state/native_parser.inc:27: info: label `ns_deletes' originally defined here
+compiler/state/native_parser.inc:28: error: label `ns_written' inconsistently redefined
+compiler/state/native_parser.inc:28: info: label `ns_written' originally defined here
+compiler/state/native_parser.inc:29: error: label `ns_has_long' inconsistently redefined
+compiler/state/native_parser.inc:29: info: label `ns_has_long' originally defined here
+compiler/state/native_parser.inc:31: error: label `ns_write_slot' inconsistently redefined
+compiler/state/native_parser.inc:31: info: label `ns_write_slot' originally defined here
+compiler/state/native_parser.inc:32: error: label `ns_root_count' inconsistently redefined
+compiler/state/native_parser.inc:32: info: label `ns_root_count' originally defined here
+compiler/state/native_parser.inc:33: error: label `ns_sources' inconsistently redefined
+compiler/state/native_parser.inc:33: info: label `ns_sources' originally defined here
+compiler/state/native_parser.inc:34: error: label `ns_rejected' inconsistently redefined
+compiler/state/native_parser.inc:34: info: label `ns_rejected' originally defined here
+compiler/state/native_parser.inc:35: error: label `ns_nbulk' inconsistently redefined
+compiler/state/native_parser.inc:35: info: label `ns_nbulk' originally defined here
+compiler/state/native_parser.inc:36: error: label `ns_ndrift' inconsistently redefined
+compiler/state/native_parser.inc:36: info: label `ns_ndrift' originally defined here
+compiler/state/native_parser.inc:37: error: label `ns_reads' inconsistently redefined
+compiler/state/native_parser.inc:37: info: label `ns_reads' originally defined here
+compiler/state/native_parser.inc:38: error: label `ns_dump_site' inconsistently redefined
+compiler/state/native_parser.inc:38: info: label `ns_dump_site' originally defined here
+compiler/state/native_parser.inc:39: error: label `ns_drift_begin' inconsistently redefined
+compiler/state/native_parser.inc:39: info: label `ns_drift_begin' originally defined here
+compiler/state/native_parser.inc:40: error: label `ns_drift_print' inconsistently redefined
+compiler/state/native_parser.inc:40: info: label `ns_drift_print' originally defined here
+compiler/state/native_parser.inc:41: error: label `ns_drift_end' inconsistently redefined
+compiler/state/native_parser.inc:41: info: label `ns_drift_end' originally defined here
+compiler/state/native_parser.inc:42: error: label `ns_bulk_site' inconsistently redefined
+compiler/state/native_parser.inc:42: info: label `ns_bulk_site' originally defined here
+compiler/state/native_parser.inc:43: error: label `ns_bulk_field' inconsistently redefined
+compiler/state/native_parser.inc:43: info: label `ns_bulk_field' originally defined here
+compiler/state/native_parser.inc:44: error: label `ns_names' inconsistently redefined
+compiler/state/native_parser.inc:44: info: label `ns_names' originally defined here
+compiler/state/native_parser.inc:45: error: label `ns_nvar' inconsistently redefined
+compiler/state/native_parser.inc:45: info: label `ns_nvar' originally defined here
+compiler/state/native_parser.inc:46: error: label `ns_nesting' inconsistently redefined
+compiler/state/native_parser.inc:46: info: label `ns_nesting' originally defined here
+compiler/state/native_parser.inc:47: error: label `ns_expr_depth' inconsistently redefined
+compiler/state/native_parser.inc:47: info: label `ns_expr_depth' originally defined here
+compiler/state/native_parser.inc:48: error: label `ns_saved_index' inconsistently redefined
+compiler/state/native_parser.inc:48: info: label `ns_saved_index' originally defined here
+compiler/state/native_parser.inc:49: error: label `ns_last_store' inconsistently redefined
+compiler/state/native_parser.inc:49: info: label `ns_last_store' originally defined here
+compiler/state/native_parser.inc:50: error: label `ns_last_var' inconsistently redefined
+compiler/state/native_parser.inc:50: info: label `ns_last_var' originally defined here
+compiler/state/native_parser.inc:51: error: label `ns_var_used' inconsistently redefined
+compiler/state/native_parser.inc:51: info: label `ns_var_used' originally defined here
+compiler/state/native_parser.inc:52: error: label `ns_r9_barriers' inconsistently redefined
+compiler/state/native_parser.inc:52: info: label `ns_r9_barriers' originally defined here
+compiler/state/native_parser.inc:65: error: label `ns_addend' inconsistently redefined
+compiler/state/native_parser.inc:65: info: label `ns_addend' originally defined here
+compiler/state/native_parser.inc:66: error: label `ns_factor' inconsistently redefined
+compiler/state/native_parser.inc:66: info: label `ns_factor' originally defined here
+compiler/state/native_parser.inc:67: error: label `ns_form' inconsistently redefined
+compiler/state/native_parser.inc:67: info: label `ns_form' originally defined here
+compiler/state/native_parser.inc:68: error: label `ns_mask' inconsistently redefined
+compiler/state/native_parser.inc:68: info: label `ns_mask' originally defined here
+compiler/state/native_parser.inc:69: error: label `ns_lookup_query' inconsistently redefined
+compiler/state/native_parser.inc:69: info: label `ns_lookup_query' originally defined here
+compiler/state/native_parser.inc:70: error: label `ns_upper' inconsistently redefined
+compiler/state/native_parser.inc:70: info: label `ns_upper' originally defined here
+compiler/state/native_parser.inc:71: error: label `ns_field_upper' inconsistently redefined
+compiler/state/native_parser.inc:71: info: label `ns_field_upper' originally defined here
+compiler/state/native_parser.inc:72: error: label `ns_length' inconsistently redefined
+compiler/state/native_parser.inc:72: info: label `ns_length' originally defined here
+compiler/state/native_parser.inc:73: error: label `ns_body' inconsistently redefined
+compiler/state/native_parser.inc:73: info: label `ns_body' originally defined here
+compiler/state/native_parser.inc:74: error: label `ns_blob' inconsistently redefined
+compiler/state/native_parser.inc:74: info: label `ns_blob' originally defined here
+compiler/state/native_runtime.inc:4: error: label `ns_rt' inconsistently redefined
+compiler/state/native_runtime.inc:4: info: label `ns_rt' originally defined here
+compiler/state/native_runtime.inc:5: error: label `ns_rt_metadata' inconsistently redefined
+compiler/state/native_runtime.inc:5: info: label `ns_rt_metadata' originally defined here
+compiler/state/native_runtime.inc:6: error: label `ns_rt_seed' inconsistently redefined
+compiler/state/native_runtime.inc:6: info: label `ns_rt_seed' originally defined here
+compiler/state/native_runtime.inc:9: error: label `ns_rt_seed.loop' inconsistently redefined
+compiler/state/native_runtime.inc:9: info: label `ns_rt_seed.loop' originally defined here
+compiler/state/native_runtime.inc:21: error: label `ns_rt_refill' inconsistently redefined
+compiler/state/native_runtime.inc:21: info: label `ns_rt_refill' originally defined here
+compiler/state/native_runtime.inc:67: error: label `ns_rt_refill.tail_first' inconsistently redefined
+compiler/state/native_runtime.inc:67: info: label `ns_rt_refill.tail_first' originally defined here
+compiler/state/native_runtime.inc:81: error: label `ns_rt_refill.temper' inconsistently redefined
+compiler/state/native_runtime.inc:81: info: label `ns_rt_refill.temper' originally defined here
+compiler/state/native_runtime.inc:104: error: label `ns_rt_key' inconsistently redefined
+compiler/state/native_runtime.inc:104: info: label `ns_rt_key' originally defined here
+compiler/state/native_runtime.inc:132: error: label `ns_rt_init_plans' inconsistently redefined
+compiler/state/native_runtime.inc:132: info: label `ns_rt_init_plans' originally defined here
+compiler/state/native_runtime.inc:139: error: label `ns_rt_init_plans.normal' inconsistently redefined
+compiler/state/native_runtime.inc:139: info: label `ns_rt_init_plans.normal' originally defined here
+compiler/state/native_runtime.inc:146: error: label `ns_rt_init_plans.next' inconsistently redefined
+compiler/state/native_runtime.inc:146: info: label `ns_rt_init_plans.next' originally defined here
+compiler/state/native_runtime.inc:156: error: label `ns_rt_init_plans.done' inconsistently redefined
+compiler/state/native_runtime.inc:156: info: label `ns_rt_init_plans.done' originally defined here
+compiler/state/native_runtime.inc:160: error: label `ns_rt_invalidate' inconsistently redefined
+compiler/state/native_runtime.inc:160: info: label `ns_rt_invalidate' originally defined here
+compiler/state/native_runtime.inc:183: error: label `ns_rt_invalidate.queue' inconsistently redefined
+compiler/state/native_runtime.inc:183: info: label `ns_rt_invalidate.queue' originally defined here
+compiler/state/native_runtime.inc:192: error: label `ns_rt_invalidate.done' inconsistently redefined
+compiler/state/native_runtime.inc:192: info: label `ns_rt_invalidate.done' originally defined here
+compiler/state/native_runtime.inc:193: error: label `ns_rt_remove' inconsistently redefined
+compiler/state/native_runtime.inc:193: info: label `ns_rt_remove' originally defined here
+compiler/state/native_runtime.inc:199: error: label `ns_rt_remove.loop' inconsistently redefined
+compiler/state/native_runtime.inc:199: info: label `ns_rt_remove.loop' originally defined here
+compiler/state/native_runtime.inc:209: error: label `ns_rt_remove.tracked' inconsistently redefined
+compiler/state/native_runtime.inc:209: info: label `ns_rt_remove.tracked' originally defined here
+compiler/state/native_runtime.inc:210: error: label `ns_remove_hook' inconsistently redefined
+compiler/state/native_runtime.inc:210: info: label `ns_remove_hook' originally defined here
+compiler/state/native_runtime.inc:215: error: label `ns_rt_remove.next' inconsistently redefined
+compiler/state/native_runtime.inc:215: info: label `ns_rt_remove.next' originally defined here
+compiler/state/native_runtime.inc:222: error: label `ns_rt_add' inconsistently redefined
+compiler/state/native_runtime.inc:222: info: label `ns_rt_add' originally defined here
+compiler/state/native_runtime.inc:229: error: label `ns_rt_add.indices' inconsistently redefined
+compiler/state/native_runtime.inc:229: info: label `ns_rt_add.indices' originally defined here
+compiler/state/native_runtime.inc:231: error: label `ns_rt_add.loop' inconsistently redefined
+compiler/state/native_runtime.inc:231: info: label `ns_rt_add.loop' originally defined here
+compiler/state/native_runtime.inc:244: error: label `ns_rt_add.compare' inconsistently redefined
+compiler/state/native_runtime.inc:244: info: label `ns_rt_add.compare' originally defined here
+compiler/state/native_runtime.inc:249: error: label `ns_rt_add.tracked' inconsistently redefined
+compiler/state/native_runtime.inc:249: info: label `ns_rt_add.tracked' originally defined here
+compiler/state/native_runtime.inc:250: error: label `ns_add_hook' inconsistently redefined
+compiler/state/native_runtime.inc:250: info: label `ns_add_hook' originally defined here
+compiler/state/native_runtime.inc:255: error: label `ns_rt_add.next' inconsistently redefined
+compiler/state/native_runtime.inc:255: info: label `ns_rt_add.next' originally defined here
+compiler/state/native_runtime.inc:260: error: label `ns_rt_put' inconsistently redefined
+compiler/state/native_runtime.inc:260: info: label `ns_rt_put' originally defined here
+compiler/state/native_runtime.inc:265: error: label `ns_rt_store_payload' inconsistently redefined
+compiler/state/native_runtime.inc:265: info: label `ns_rt_store_payload' originally defined here
+compiler/state/native_runtime.inc:276: error: label `ns_rt_score' inconsistently redefined
+compiler/state/native_runtime.inc:276: info: label `ns_rt_score' originally defined here
+compiler/state/native_runtime.inc:282: error: label `ns_rt_score.load' inconsistently redefined
+compiler/state/native_runtime.inc:282: info: label `ns_rt_score.load' originally defined here
+compiler/state/native_runtime.inc:284: error: label `ns_rt_score.store' inconsistently redefined
+compiler/state/native_runtime.inc:284: info: label `ns_rt_score.store' originally defined here
+compiler/state/native_runtime.inc:307: error: label `ns_rt_score.ordered_max' inconsistently redefined
+compiler/state/native_runtime.inc:307: info: label `ns_rt_score.ordered_max' originally defined here
+compiler/state/native_runtime.inc:317: error: label `ns_rt_score.drop' inconsistently redefined
+compiler/state/native_runtime.inc:317: info: label `ns_rt_score.drop' originally defined here
+compiler/state/native_runtime.inc:319: error: label `ns_rt_score.normal' inconsistently redefined
+compiler/state/native_runtime.inc:319: info: label `ns_rt_score.normal' originally defined here
+compiler/state/native_runtime.inc:321: error: label `ns_rt_score.tie' inconsistently redefined
+compiler/state/native_runtime.inc:321: info: label `ns_rt_score.tie' originally defined here
+compiler/state/native_runtime.inc:329: error: label `ns_rt_score.candidate' inconsistently redefined
+compiler/state/native_runtime.inc:329: info: label `ns_rt_score.candidate' originally defined here
+compiler/state/native_runtime.inc:336: error: label `ns_rt_score.dirty' inconsistently redefined
+compiler/state/native_runtime.inc:336: info: label `ns_rt_score.dirty' originally defined here
+compiler/state/native_runtime.inc:353: error: label `ns_rt_score.count' inconsistently redefined
+compiler/state/native_runtime.inc:353: info: label `ns_rt_score.count' originally defined here
+compiler/state/native_runtime.inc:355: error: label `ns_rt_score.done' inconsistently redefined
+compiler/state/native_runtime.inc:355: info: label `ns_rt_score.done' originally defined here
+compiler/state/native_runtime.inc:357: error: label `ns_rt_score.queue' inconsistently redefined
+compiler/state/native_runtime.inc:357: info: label `ns_rt_score.queue' originally defined here
+compiler/state/native_runtime.inc:361: error: label `ns_rt_update' inconsistently redefined
+compiler/state/native_runtime.inc:361: info: label `ns_rt_update' originally defined here
+compiler/state/native_runtime.inc:372: error: label `ns_rt_update.xor' inconsistently redefined
+compiler/state/native_runtime.inc:372: info: label `ns_rt_update.xor' originally defined here
+compiler/state/native_runtime.inc:377: error: label `ns_rt_update.ordinary' inconsistently redefined
+compiler/state/native_runtime.inc:377: info: label `ns_rt_update.ordinary' originally defined here
+compiler/state/native_runtime.inc:387: error: label `ns_rt_get' inconsistently redefined
+compiler/state/native_runtime.inc:387: info: label `ns_rt_get' originally defined here
+compiler/state/native_runtime.inc:417: error: label `ns_rt_get.promote' inconsistently redefined
+compiler/state/native_runtime.inc:417: info: label `ns_rt_get.promote' originally defined here
+compiler/state/native_runtime.inc:428: error: label `ns_rt_get.full_group_scan' inconsistently redefined
+compiler/state/native_runtime.inc:428: info: label `ns_rt_get.full_group_scan' originally defined here
+compiler/state/native_runtime.inc:432: error: label `ns_rt_get.reset_group' inconsistently redefined
+compiler/state/native_runtime.inc:432: info: label `ns_rt_get.reset_group' originally defined here
+compiler/state/native_runtime.inc:438: error: label `ns_rt_get.group' inconsistently redefined
+compiler/state/native_runtime.inc:438: info: label `ns_rt_get.group' originally defined here
+compiler/state/native_runtime.inc:451: error: label `ns_rt_get.materialize' inconsistently redefined
+compiler/state/native_runtime.inc:451: info: label `ns_rt_get.materialize' originally defined here
+compiler/state/native_runtime.inc:458: error: label `ns_rt_get.install' inconsistently redefined
+compiler/state/native_runtime.inc:458: info: label `ns_rt_get.install' originally defined here
+compiler/state/native_runtime.inc:463: error: label `ns_rt_get.bitmap' inconsistently redefined
+compiler/state/native_runtime.inc:463: info: label `ns_rt_get.bitmap' originally defined here
+compiler/state/native_runtime.inc:467: error: label `ns_rt_get.repaired' inconsistently redefined
+compiler/state/native_runtime.inc:467: info: label `ns_rt_get.repaired' originally defined here
+compiler/state/native_runtime.inc:473: error: label `ns_rt_get.unchanged' inconsistently redefined
+compiler/state/native_runtime.inc:473: info: label `ns_rt_get.unchanged' originally defined here
+compiler/state/native_runtime.inc:476: error: label `ns_rt_get.ordinary' inconsistently redefined
+compiler/state/native_runtime.inc:476: info: label `ns_rt_get.ordinary' originally defined here
+compiler/state/native_runtime.inc:499: error: label `ns_rt_get.bulk' inconsistently redefined
+compiler/state/native_runtime.inc:499: info: label `ns_rt_get.bulk' originally defined here
+compiler/state/native_runtime.inc:515: error: label `ns_rt_get.flat' inconsistently redefined
+compiler/state/native_runtime.inc:515: info: label `ns_rt_get.flat' originally defined here
+compiler/state/native_runtime.inc:531: error: label `ns_rt_get.scan' inconsistently redefined
+compiler/state/native_runtime.inc:531: info: label `ns_rt_get.scan' originally defined here
+compiler/state/native_runtime.inc:540: error: label `ns_rt_get.next' inconsistently redefined
+compiler/state/native_runtime.inc:540: info: label `ns_rt_get.next' originally defined here
+compiler/state/native_runtime.inc:545: error: label `ns_rt_get.blocks' inconsistently redefined
+compiler/state/native_runtime.inc:545: info: label `ns_rt_get.blocks' originally defined here
+compiler/state/native_runtime.inc:555: error: label `ns_rt_get.rebuild' inconsistently redefined
+compiler/state/native_runtime.inc:555: info: label `ns_rt_get.rebuild' originally defined here
+compiler/state/native_runtime.inc:562: error: label `ns_rt_get.all_blocks' inconsistently redefined
+compiler/state/native_runtime.inc:562: info: label `ns_rt_get.all_blocks' originally defined here
+compiler/state/native_runtime.inc:568: error: label `ns_rt_get.pending' inconsistently redefined
+compiler/state/native_runtime.inc:568: info: label `ns_rt_get.pending' originally defined here
+compiler/state/native_runtime.inc:585: error: label `ns_rt_get.generic' inconsistently redefined
+compiler/state/native_runtime.inc:585: info: label `ns_rt_get.generic' originally defined here
+compiler/state/native_runtime.inc:587: error: label `ns_rt_get.row' inconsistently redefined
+compiler/state/native_runtime.inc:587: info: label `ns_rt_get.row' originally defined here
+compiler/state/native_runtime.inc:594: error: label `ns_rt_get.advance_row' inconsistently redefined
+compiler/state/native_runtime.inc:594: info: label `ns_rt_get.advance_row' originally defined here
+compiler/state/native_runtime.inc:598: error: label `ns_rt_get.parent' inconsistently redefined
+compiler/state/native_runtime.inc:598: info: label `ns_rt_get.parent' originally defined here
+compiler/state/native_runtime.inc:612: error: label `ns_rt_get.root' inconsistently redefined
+compiler/state/native_runtime.inc:612: info: label `ns_rt_get.root' originally defined here
+compiler/state/native_runtime.inc:616: error: label `ns_rt_get.clean' inconsistently redefined
+compiler/state/native_runtime.inc:616: info: label `ns_rt_get.clean' originally defined here
+compiler/state/native_runtime.inc:618: error: label `ns_rt_get.answer' inconsistently redefined
+compiler/state/native_runtime.inc:618: info: label `ns_rt_get.answer' originally defined here
+compiler/state/native_runtime.inc:628: error: label `ns_rt_batch' inconsistently redefined
+compiler/state/native_runtime.inc:628: info: label `ns_rt_batch' originally defined here
+compiler/state/native_runtime.inc:633: error: label `ns_rt_batch.loop' inconsistently redefined
+compiler/state/native_runtime.inc:633: info: label `ns_rt_batch.loop' originally defined here
+compiler/state/native_runtime.inc:663: error: label `ns_rt_batch.scalar' inconsistently redefined
+compiler/state/native_runtime.inc:663: info: label `ns_rt_batch.scalar' originally defined here
+compiler/state/native_runtime.inc:667: error: label `ns_rt_batch.ready' inconsistently redefined
+compiler/state/native_runtime.inc:667: info: label `ns_rt_batch.ready' originally defined here
+compiler/state/native_runtime.inc:675: error: label `ns_rt_batch.done' inconsistently redefined
+compiler/state/native_runtime.inc:675: info: label `ns_rt_batch.done' originally defined here
+compiler/state/native_runtime.inc:678: error: label `ns_rt_step' inconsistently redefined
+compiler/state/native_runtime.inc:678: info: label `ns_rt_step' originally defined here
+compiler/state/native_runtime.inc:681: error: label `ns_rt_each' inconsistently redefined
+compiler/state/native_runtime.inc:681: info: label `ns_rt_each' originally defined here
+compiler/state/native_runtime.inc:694: error: label `ns_rt_each.vector' inconsistently redefined
+compiler/state/native_runtime.inc:694: info: label `ns_rt_each.vector' originally defined here
+compiler/state/native_runtime.inc:708: error: label `ns_rt_each.loop' inconsistently redefined
+compiler/state/native_runtime.inc:708: info: label `ns_rt_each.loop' originally defined here
+compiler/state/native_runtime.inc:715: error: label `ns_rt_each.done' inconsistently redefined
+compiler/state/native_runtime.inc:715: info: label `ns_rt_each.done' originally defined here
+compiler/state/native_runtime.inc:719: error: label `ns_rt_min_range' inconsistently redefined
+compiler/state/native_runtime.inc:719: info: label `ns_rt_min_range' originally defined here
+compiler/state/native_runtime.inc:723: error: label `ns_rt_min_range.loop' inconsistently redefined
+compiler/state/native_runtime.inc:723: info: label `ns_rt_min_range.loop' originally defined here
+compiler/state/native_runtime.inc:727: error: label `ns_rt_min_range.score' inconsistently redefined
+compiler/state/native_runtime.inc:727: info: label `ns_rt_min_range.score' originally defined here
+compiler/state/native_runtime.inc:731: error: label `ns_rt_min_range.tie' inconsistently redefined
+compiler/state/native_runtime.inc:731: info: label `ns_rt_min_range.tie' originally defined here
+compiler/state/native_runtime.inc:735: error: label `ns_rt_min_range.next' inconsistently redefined
+compiler/state/native_runtime.inc:735: info: label `ns_rt_min_range.next' originally defined here
+compiler/state/native_runtime.inc:739: error: label `ns_rt_min_range.done' inconsistently redefined
+compiler/state/native_runtime.inc:739: info: label `ns_rt_min_range.done' originally defined here
+compiler/state/native_runtime.inc:742: error: label `ns_rt_shifted_keys' inconsistently redefined
+compiler/state/native_runtime.inc:742: info: label `ns_rt_shifted_keys' originally defined here
+compiler/state/native_runtime.inc:752: error: label `ns_rt_shifted_keys.live' inconsistently redefined
+compiler/state/native_runtime.inc:752: info: label `ns_rt_shifted_keys.live' originally defined here
+compiler/state/native_runtime.inc:760: error: label `ns_rt_initial_keys' inconsistently redefined
+compiler/state/native_runtime.inc:760: info: label `ns_rt_initial_keys' originally defined here
+compiler/state/native_runtime.inc:765: error: label `ns_rt_initial_keys.ordinary' inconsistently redefined
+compiler/state/native_runtime.inc:765: info: label `ns_rt_initial_keys.ordinary' originally defined here
+compiler/state/native_runtime.inc:771: error: label `ns_rt_initial_keys.live' inconsistently redefined
+compiler/state/native_runtime.inc:771: info: label `ns_rt_initial_keys.live' originally defined here
+compiler/state/native_runtime.inc:778: error: label `ns_rt_initial_keys.loop' inconsistently redefined
+compiler/state/native_runtime.inc:778: info: label `ns_rt_initial_keys.loop' originally defined here
+compiler/state/native_runtime.inc:783: error: label `ns_rt_initial_keys.next' inconsistently redefined
+compiler/state/native_runtime.inc:783: info: label `ns_rt_initial_keys.next' originally defined here
+compiler/state/native_runtime.inc:789: error: label `ns_rt_fail' inconsistently redefined
+compiler/state/native_runtime.inc:789: info: label `ns_rt_fail' originally defined here
+compiler/state/native_scatter_runtime.inc:4: error: label `ns_rt_scatter' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:4: info: label `ns_rt_scatter' originally defined here
+compiler/state/native_scatter_runtime.inc:24: error: label `ns_rt_scatter.payload' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:24: info: label `ns_rt_scatter.payload' originally defined here
+compiler/state/native_scatter_runtime.inc:28: error: label `ns_rt_scatter.dense' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:28: info: label `ns_rt_scatter.dense' originally defined here
+compiler/state/native_scatter_runtime.inc:30: error: label `ns_rt_scatter.next' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:30: info: label `ns_rt_scatter.next' originally defined here
+compiler/state/native_scatter_runtime.inc:34: error: label `ns_rt_scatter.available' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:34: info: label `ns_rt_scatter.available' originally defined here
+compiler/state/native_scatter_runtime.inc:55: error: label `ns_rt_scatter.tail' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:55: info: label `ns_rt_scatter.tail' originally defined here
+compiler/state/native_scatter_runtime.inc:61: error: label `ns_rt_scatter.checked' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:61: info: label `ns_rt_scatter.checked' originally defined here
+compiler/state/native_scatter_runtime.inc:69: error: label `ns_rt_scatter.store' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:69: info: label `ns_rt_scatter.store' originally defined here
+compiler/state/native_scatter_runtime.inc:72: error: label `ns_rt_scatter.advance' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:72: info: label `ns_rt_scatter.advance' originally defined here
+compiler/state/native_scatter_runtime.inc:76: error: label `ns_rt_scatter.pair' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:76: info: label `ns_rt_scatter.pair' originally defined here
+compiler/state/native_scatter_runtime.inc:80: error: label `ns_rt_scatter.index' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:80: info: label `ns_rt_scatter.index' originally defined here
+compiler/state/native_scatter_runtime.inc:87: error: label `ns_rt_scatter.value' inconsistently redefined
+compiler/state/native_scatter_runtime.inc:87: info: label `ns_rt_scatter.value' originally defined here
+compiler/state/native_group.inc:3: error: label `ns_group_enabled' inconsistently redefined
+compiler/state/native_group.inc:3: info: label `ns_group_enabled' originally defined here
+compiler/state/native_group.inc:4: error: label `ns_group_touch_stride' inconsistently redefined
+compiler/state/native_group.inc:4: info: label `ns_group_touch_stride' originally defined here
+compiler/state/native_group.inc:10: error: label `ns_group_remove' inconsistently redefined
+compiler/state/native_group.inc:10: info: label `ns_group_remove' originally defined here
+compiler/state/native_group.inc:20: error: label `ns_group_remove.clear' inconsistently redefined
+compiler/state/native_group.inc:20: info: label `ns_group_remove.clear' originally defined here
+compiler/state/native_group.inc:34: error: label `ns_group_remove.linear' inconsistently redefined
+compiler/state/native_group.inc:34: info: label `ns_group_remove.linear' originally defined here
+compiler/state/native_group.inc:37: error: label `ns_group_remove.drop' inconsistently redefined
+compiler/state/native_group.inc:37: info: label `ns_group_remove.drop' originally defined here
+compiler/state/native_group.inc:39: error: label `ns_group_remove.touch' inconsistently redefined
+compiler/state/native_group.inc:39: info: label `ns_group_remove.touch' originally defined here
+compiler/state/native_group.inc:47: error: label `ns_group_remove.done' inconsistently redefined
+compiler/state/native_group.inc:47: info: label `ns_group_remove.done' originally defined here
+compiler/state/native_group.inc:49: error: label `ns_group_add' inconsistently redefined
+compiler/state/native_group.inc:49: info: label `ns_group_add' originally defined here
+compiler/state/native_group.inc:67: error: label `ns_group_add.ordered' inconsistently redefined
+compiler/state/native_group.inc:67: info: label `ns_group_add.ordered' originally defined here
+compiler/state/native_group.inc:75: error: label `ns_group_add.limit' inconsistently redefined
+compiler/state/native_group.inc:75: info: label `ns_group_add.limit' originally defined here
+compiler/state/native_group.inc:78: error: label `ns_group_add.drop' inconsistently redefined
+compiler/state/native_group.inc:78: info: label `ns_group_add.drop' originally defined here
+compiler/state/native_group.inc:80: error: label `ns_group_add.insert' inconsistently redefined
+compiler/state/native_group.inc:80: info: label `ns_group_add.insert' originally defined here
+compiler/state/native_group.inc:88: error: label `ns_group_add.done' inconsistently redefined
+compiler/state/native_group.inc:88: info: label `ns_group_add.done' originally defined here
+compiler/state/native_group.inc:93: error: label `ns_group_initial_cycle' inconsistently redefined
+compiler/state/native_group.inc:93: info: label `ns_group_initial_cycle' originally defined here
+compiler/state/native_group.inc:109: error: label `ns_group_initial_cycle.forward' inconsistently redefined
+compiler/state/native_group.inc:109: info: label `ns_group_initial_cycle.forward' originally defined here
+compiler/state/native_group.inc:112: error: label `ns_group_initial_cycle.lane' inconsistently redefined
+compiler/state/native_group.inc:112: info: label `ns_group_initial_cycle.lane' originally defined here
+compiler/state/native_group.inc:121: error: label `ns_group_initial_cycle.publish' inconsistently redefined
+compiler/state/native_group.inc:121: info: label `ns_group_initial_cycle.publish' originally defined here
+compiler/state/native_group.inc:151: error: label `ns_group_initial_order' inconsistently redefined
+compiler/state/native_group.inc:151: info: label `ns_group_initial_order' originally defined here
+compiler/state/native_group.inc:157: error: label `ns_group_initial_order.lane' inconsistently redefined
+compiler/state/native_group.inc:157: info: label `ns_group_initial_order.lane' originally defined here
+compiler/state/native_group.inc:186: error: label `ns_group_dense' inconsistently redefined
+compiler/state/native_group.inc:186: info: label `ns_group_dense' originally defined here
+compiler/state/native_group.inc:199: error: label `ns_group_dense.lane' inconsistently redefined
+compiler/state/native_group.inc:199: info: label `ns_group_dense.lane' originally defined here
+compiler/state/native_group.inc:204: error: label `ns_group_dense.slot' inconsistently redefined
+compiler/state/native_group.inc:204: info: label `ns_group_dense.slot' originally defined here
+compiler/state/native_group.inc:220: error: label `ns_group_dense.first' inconsistently redefined
+compiler/state/native_group.inc:220: info: label `ns_group_dense.first' originally defined here
+compiler/state/native_group.inc:222: error: label `ns_group_dense.root' inconsistently redefined
+compiler/state/native_group.inc:222: info: label `ns_group_dense.root' originally defined here
+compiler/state/native_group.inc:224: error: label `ns_group_dense.next' inconsistently redefined
+compiler/state/native_group.inc:224: info: label `ns_group_dense.next' originally defined here
+compiler/state/native_group.inc:233: error: label `ns_group_dense.sorted' inconsistently redefined
+compiler/state/native_group.inc:233: info: label `ns_group_dense.sorted' originally defined here
+compiler/state/native_group.inc:249: error: label `ns_group_dense.fail' inconsistently redefined
+compiler/state/native_group.inc:249: info: label `ns_group_dense.fail' originally defined here
+compiler/state/native_group.inc:257: error: label `ns_group_cyclic' inconsistently redefined
+compiler/state/native_group.inc:257: info: label `ns_group_cyclic' originally defined here
+compiler/state/native_group.inc:273: error: label `ns_group_cyclic.lane' inconsistently redefined
+compiler/state/native_group.inc:273: info: label `ns_group_cyclic.lane' originally defined here
+compiler/state/native_group.inc:278: error: label `ns_group_cyclic.find' inconsistently redefined
+compiler/state/native_group.inc:278: info: label `ns_group_cyclic.find' originally defined here
+compiler/state/native_group.inc:292: error: label `ns_group_cyclic.advance' inconsistently redefined
+compiler/state/native_group.inc:292: info: label `ns_group_cyclic.advance' originally defined here
+compiler/state/native_group.inc:303: error: label `ns_group_cyclic.verify' inconsistently redefined
+compiler/state/native_group.inc:303: info: label `ns_group_cyclic.verify' originally defined here
+compiler/state/native_group.inc:314: error: label `ns_group_cyclic.certified' inconsistently redefined
+compiler/state/native_group.inc:314: info: label `ns_group_cyclic.certified' originally defined here
+compiler/state/native_group.inc:328: error: label `ns_group_cyclic.fail' inconsistently redefined
+compiler/state/native_group.inc:328: info: label `ns_group_cyclic.fail' originally defined here
+compiler/state/native_group.inc:332: error: label `ns_group_build' inconsistently redefined
+compiler/state/native_group.inc:332: info: label `ns_group_build' originally defined here
+compiler/state/native_group.inc:337: error: label `ns_group_build.loop' inconsistently redefined
+compiler/state/native_group.inc:337: info: label `ns_group_build.loop' originally defined here
+compiler/state/native_group.inc:343: error: label `ns_group_build.next' inconsistently redefined
+compiler/state/native_group.inc:343: info: label `ns_group_build.next' originally defined here
+compiler/state/native_group.inc:353: error: label `ns_group_try_order' inconsistently redefined
+compiler/state/native_group.inc:353: info: label `ns_group_try_order' originally defined here
+compiler/state/native_group.inc:362: error: label `ns_group_try_order.word' inconsistently redefined
+compiler/state/native_group.inc:362: info: label `ns_group_try_order.word' originally defined here
+compiler/state/native_group.inc:367: error: label `ns_group_try_order.bit' inconsistently redefined
+compiler/state/native_group.inc:367: info: label `ns_group_try_order.bit' originally defined here
+compiler/state/native_group.inc:387: error: label `ns_group_try_order.first' inconsistently redefined
+compiler/state/native_group.inc:387: info: label `ns_group_try_order.first' originally defined here
+compiler/state/native_group.inc:392: error: label `ns_group_try_order.record' inconsistently redefined
+compiler/state/native_group.inc:392: info: label `ns_group_try_order.record' originally defined here
+compiler/state/native_group.inc:396: error: label `ns_group_try_order.next' inconsistently redefined
+compiler/state/native_group.inc:396: info: label `ns_group_try_order.next' originally defined here
+compiler/state/native_group.inc:406: error: label `ns_group_try_order.valid' inconsistently redefined
+compiler/state/native_group.inc:406: info: label `ns_group_try_order.valid' originally defined here
+compiler/state/native_group.inc:411: error: label `ns_group_try_order.done' inconsistently redefined
+compiler/state/native_group.inc:411: info: label `ns_group_try_order.done' originally defined here
+compiler/state/native_group.inc:413: error: label `ns_group_slot_key' inconsistently redefined
+compiler/state/native_group.inc:413: info: label `ns_group_slot_key' originally defined here
+compiler/state/native_group.inc:429: error: label `ns_group_repair' inconsistently redefined
+compiler/state/native_group.inc:429: info: label `ns_group_repair' originally defined here
+compiler/state/native_group.inc:446: error: label `ns_group_repair.checked' inconsistently redefined
+compiler/state/native_group.inc:446: info: label `ns_group_repair.checked' originally defined here
+compiler/state/native_group.inc:451: error: label `ns_group_repair.unordered' inconsistently redefined
+compiler/state/native_group.inc:451: info: label `ns_group_repair.unordered' originally defined here
+compiler/state/native_group.inc:453: error: label `ns_group_repair.unordered_stride' inconsistently redefined
+compiler/state/native_group.inc:453: info: label `ns_group_repair.unordered_stride' originally defined here
+compiler/state/native_group.inc:473: error: label `ns_group_repair.reuse' inconsistently redefined
+compiler/state/native_group.inc:473: info: label `ns_group_repair.reuse' originally defined here
+compiler/state/native_group.inc:475: error: label `ns_group_repair.begin' inconsistently redefined
+compiler/state/native_group.inc:475: info: label `ns_group_repair.begin' originally defined here
+compiler/state/native_group.inc:477: error: label `ns_group_repair.loop' inconsistently redefined
+compiler/state/native_group.inc:477: info: label `ns_group_repair.loop' originally defined here
+compiler/state/native_group.inc:498: error: label `ns_group_repair.reduce' inconsistently redefined
+compiler/state/native_group.inc:498: info: label `ns_group_repair.reduce' originally defined here
+compiler/state/native_group.inc:506: error: label `ns_group_repair.next' inconsistently redefined
+compiler/state/native_group.inc:506: info: label `ns_group_repair.next' originally defined here
+compiler/state/native_group.inc:512: error: label `ns_group_repair.done' inconsistently redefined
+compiler/state/native_group.inc:512: info: label `ns_group_repair.done' originally defined here
+compiler/state/native_group.inc:514: error: label `ns_group_repair.whole' inconsistently redefined
+compiler/state/native_group.inc:514: info: label `ns_group_repair.whole' originally defined here
+compiler/state/native_group.inc:523: error: label `ns_group_stride' inconsistently redefined
+compiler/state/native_group.inc:523: info: label `ns_group_stride' originally defined here
+compiler/state/native_group.inc:536: error: label `ns_group_stride.loop' inconsistently redefined
+compiler/state/native_group.inc:536: info: label `ns_group_stride.loop' originally defined here
+compiler/state/native_group.inc:546: error: label `ns_group_stride.next' inconsistently redefined
+compiler/state/native_group.inc:546: info: label `ns_group_stride.next' originally defined here
+compiler/state/native_group.inc:550: error: label `ns_group_stride.done' inconsistently redefined
+compiler/state/native_group.inc:550: info: label `ns_group_stride.done' originally defined here
+compiler/state/native_group.inc:553: error: label `ns_group_query' inconsistently redefined
+compiler/state/native_group.inc:553: info: label `ns_group_query' originally defined here
+compiler/state/native_group.inc:569: error: label `ns_group_reference' inconsistently redefined
+compiler/state/native_group.inc:569: info: label `ns_group_reference' originally defined here
+compiler/state/native_group.inc:578: error: label `ns_group_reference.word' inconsistently redefined
+compiler/state/native_group.inc:578: info: label `ns_group_reference.word' originally defined here
+compiler/state/native_group.inc:583: error: label `ns_group_reference.bit' inconsistently redefined
+compiler/state/native_group.inc:583: info: label `ns_group_reference.bit' originally defined here
+compiler/state/native_group.inc:600: error: label `ns_group_reference.next' inconsistently redefined
+compiler/state/native_group.inc:600: info: label `ns_group_reference.next' originally defined here
+compiler/state/native_group.inc:663: error: label `gm_start1' inconsistently redefined
+compiler/state/native_group.inc:610: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:663: info: label `gm_start1' originally defined here
+compiler/state/native_group.inc:663: error: label `gm_score1' inconsistently redefined
+compiler/state/native_group.inc:634: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:663: info: label `gm_score1' originally defined here
+compiler/state/native_group.inc:663: error: label `gm_direction1' inconsistently redefined
+compiler/state/native_group.inc:636: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:663: info: label `gm_direction1' originally defined here
+compiler/state/native_group.inc:663: error: label `gm_tie1' inconsistently redefined
+compiler/state/native_group.inc:645: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:663: info: label `gm_tie1' originally defined here
+compiler/state/native_group.inc:664: error: label `gm_start2' inconsistently redefined
+compiler/state/native_group.inc:610: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:664: info: label `gm_start2' originally defined here
+compiler/state/native_group.inc:664: error: label `gm_score2' inconsistently redefined
+compiler/state/native_group.inc:634: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:664: info: label `gm_score2' originally defined here
+compiler/state/native_group.inc:664: error: label `gm_direction2' inconsistently redefined
+compiler/state/native_group.inc:636: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:664: info: label `gm_direction2' originally defined here
+compiler/state/native_group.inc:664: error: label `gm_tie2' inconsistently redefined
+compiler/state/native_group.inc:645: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:664: info: label `gm_tie2' originally defined here
+compiler/state/native_group.inc:665: error: label `gm_start3' inconsistently redefined
+compiler/state/native_group.inc:610: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:665: info: label `gm_start3' originally defined here
+compiler/state/native_group.inc:665: error: label `gm_score3' inconsistently redefined
+compiler/state/native_group.inc:634: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:665: info: label `gm_score3' originally defined here
+compiler/state/native_group.inc:665: error: label `gm_direction3' inconsistently redefined
+compiler/state/native_group.inc:636: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:665: info: label `gm_direction3' originally defined here
+compiler/state/native_group.inc:665: error: label `gm_tie3' inconsistently redefined
+compiler/state/native_group.inc:645: ... from macro `gm_kernel' defined here
+compiler/state/native_group.inc:665: info: label `gm_tie3' originally defined here
+compiler/state/native_group.inc:666: error: label `gm_end' inconsistently redefined
+compiler/state/native_group.inc:666: info: label `gm_end' originally defined here
+compiler/state/native_group.inc:672: error: label `ns_group_emit' inconsistently redefined
+compiler/state/native_group.inc:672: info: label `ns_group_emit' originally defined here
+compiler/state/native_tune.inc:9: error: label `ns_tune_all' inconsistently redefined
+compiler/state/native_tune.inc:9: info: label `ns_tune_all' originally defined here
+compiler/state/native_tune.inc:15: error: label `ns_tune_all.loop' inconsistently redefined
+compiler/state/native_tune.inc:15: info: label `ns_tune_all.loop' originally defined here
+compiler/state/native_tune.inc:68: error: label `ns_tune_all.tail' inconsistently redefined
+compiler/state/native_tune.inc:68: info: label `ns_tune_all.tail' originally defined here
+compiler/state/native_tune.inc:74: error: label `ns_tune_range' inconsistently redefined
+compiler/state/native_tune.inc:74: info: label `ns_tune_range' originally defined here
+compiler/state/native_tune.inc:97: error: label `ns_tune_range.dense' inconsistently redefined
+compiler/state/native_tune.inc:97: info: label `ns_tune_range.dense' originally defined here
+compiler/state/native_tune.inc:112: error: label `ns_tune_range.packed' inconsistently redefined
+compiler/state/native_tune.inc:112: info: label `ns_tune_range.packed' originally defined here
+compiler/state/native_tune.inc:115: error: label `ns_tune_range.switch' inconsistently redefined
+compiler/state/native_tune.inc:115: info: label `ns_tune_range.switch' originally defined here
+compiler/state/native_tune.inc:125: error: label `ns_tune_range.ready' inconsistently redefined
+compiler/state/native_tune.inc:125: info: label `ns_tune_range.ready' originally defined here
+compiler/state/native_tune.inc:130: error: label `ns_tune_range.dispatch' inconsistently redefined
+compiler/state/native_tune.inc:130: info: label `ns_tune_range.dispatch' originally defined here
+compiler/state/native_tune.inc:136: error: label `ns_tune_range.generated' inconsistently redefined
+compiler/state/native_tune.inc:136: info: label `ns_tune_range.generated' originally defined here
+compiler/state/native_tune.inc:139: error: label `ns_tune_range.miss' inconsistently redefined
+compiler/state/native_tune.inc:139: info: label `ns_tune_range.miss' originally defined here
+compiler/state/native_tune.inc:142: error: label `ns_tune_range.cold' inconsistently redefined
+compiler/state/native_tune.inc:142: info: label `ns_tune_range.cold' originally defined here
+compiler/state/native_tune.inc:158: error: label `ns_tune_range.resample' inconsistently redefined
+compiler/state/native_tune.inc:158: info: label `ns_tune_range.resample' originally defined here
+compiler/state/native_tune.inc:166: error: label `ns_tune_sample' inconsistently redefined
+compiler/state/native_tune.inc:166: info: label `ns_tune_sample' originally defined here
+compiler/state/native_tune.inc:175: error: label `ns_tune_sample.probe' inconsistently redefined
+compiler/state/native_tune.inc:175: info: label `ns_tune_sample.probe' originally defined here
+compiler/state/native_tune.inc:202: error: label `ns_tune_sample.choose' inconsistently redefined
+compiler/state/native_tune.inc:202: info: label `ns_tune_sample.choose' originally defined here
+compiler/state/native_tune.inc:231: error: label `ns_tune_sample.publish' inconsistently redefined
+compiler/state/native_tune.inc:231: info: label `ns_tune_sample.publish' originally defined here
+compiler/state/native_tune.inc:235: error: label `ns_tune_sample.reject' inconsistently redefined
+compiler/state/native_tune.inc:235: info: label `ns_tune_sample.reject' originally defined here
+compiler/state/native_tune.inc:238: error: label `ns_tune_sample.result' inconsistently redefined
+compiler/state/native_tune.inc:238: info: label `ns_tune_sample.result' originally defined here
+compiler/state/native_tune.inc:248: error: label `ns_tune_build' inconsistently redefined
+compiler/state/native_tune.inc:248: info: label `ns_tune_build' originally defined here
+compiler/state/native_tune.inc:256: error: label `ns_tune_build.map' inconsistently redefined
+compiler/state/native_tune.inc:256: info: label `ns_tune_build.map' originally defined here
+compiler/state/native_tune.inc:275: error: label `ns_tune_build.dense' inconsistently redefined
+compiler/state/native_tune.inc:275: info: label `ns_tune_build.dense' originally defined here
+compiler/state/native_tune.inc:285: error: label `ns_tune_build.packed' inconsistently redefined
+compiler/state/native_tune.inc:285: info: label `ns_tune_build.packed' originally defined here
+compiler/state/native_tune.inc:328: error: label `ns_tune_build.family' inconsistently redefined
+compiler/state/native_tune.inc:307: ... from macro `jt_family' defined here
+compiler/state/native_tune.inc:328: info: label `ns_tune_build.family' originally defined here
+compiler/state/native_tune.inc:330: error: label `ns_tune_build.alternate' inconsistently redefined
+compiler/state/native_tune.inc:307: ... from macro `jt_family' defined here
+compiler/state/native_tune.inc:330: info: label `ns_tune_build.alternate' originally defined here
+compiler/state/native_tune.inc:333: error: label `ns_tune_build.protect' inconsistently redefined
+compiler/state/native_tune.inc:333: info: label `ns_tune_build.protect' originally defined here
+compiler/state/native_tune.inc:341: error: label `ns_tune_build.seal' inconsistently redefined
+compiler/state/native_tune.inc:341: info: label `ns_tune_build.seal' originally defined here
+compiler/state/native_tune.inc:349: error: label `ns_tune_build.done' inconsistently redefined
+compiler/state/native_tune.inc:349: info: label `ns_tune_build.done' originally defined here
+compiler/state/native_tune.inc:351: error: label `ns_tune_build.discard' inconsistently redefined
+compiler/state/native_tune.inc:351: info: label `ns_tune_build.discard' originally defined here
+compiler/state/native_tune.inc:356: error: label `ns_tune_build.free' inconsistently redefined
+compiler/state/native_tune.inc:356: info: label `ns_tune_build.free' originally defined here
+compiler/state/native_tune.inc:371: error: label `ns_tune_emit' inconsistently redefined
+compiler/state/native_tune.inc:371: info: label `ns_tune_emit' originally defined here
+compiler/state/native_tune.inc:375: error: label `ns_tune_emit.lane' inconsistently redefined
+compiler/state/native_tune.inc:375: info: label `ns_tune_emit.lane' originally defined here
+compiler/state/native_tune.inc:383: error: label `ns_tune_emit.key' inconsistently redefined
+compiler/state/native_tune.inc:383: info: label `ns_tune_emit.key' originally defined here
+compiler/state/native_tune.inc:395: error: label `ns_tune_emit.branch' inconsistently redefined
+compiler/state/native_tune.inc:395: info: label `ns_tune_emit.branch' originally defined here
+compiler/state/native_tune.inc:398: error: label `ns_tune_emit.affine' inconsistently redefined
+compiler/state/native_tune.inc:398: info: label `ns_tune_emit.affine' originally defined here
+compiler/state/native_tune.inc:405: error: label `ns_tune_emit.skip' inconsistently redefined
+compiler/state/native_tune.inc:405: info: label `ns_tune_emit.skip' originally defined here
+compiler/state/native_tune.inc:410: error: label `ns_tune_emit.next' inconsistently redefined
+compiler/state/native_tune.inc:410: info: label `ns_tune_emit.next' originally defined here
+compiler/state/native_tune.inc:422: error: label `ns_tune_emit.ret' inconsistently redefined
+compiler/state/native_tune.inc:422: info: label `ns_tune_emit.ret' originally defined here
+compiler/state/native_tune.inc:427: error: label `jt_start' inconsistently redefined
+compiler/state/native_tune.inc:427: info: label `jt_start' originally defined here
+compiler/state/native_tune.inc:429: error: label `jt_load' inconsistently redefined
+compiler/state/native_tune.inc:429: info: label `jt_load' originally defined here
+compiler/state/native_tune.inc:431: error: label `jt_invert' inconsistently redefined
+compiler/state/native_tune.inc:431: info: label `jt_invert' originally defined here
+compiler/state/native_tune.inc:433: error: label `jt_pair' inconsistently redefined
+compiler/state/native_tune.inc:433: info: label `jt_pair' originally defined here
+compiler/state/native_tune.inc:436: error: label `jt_merge' inconsistently redefined
+compiler/state/native_tune.inc:436: info: label `jt_merge' originally defined here
+compiler/state/native_tune.inc:438: error: label `jt_select' inconsistently redefined
+compiler/state/native_tune.inc:438: info: label `jt_select' originally defined here
+compiler/state/native_tune.inc:441: error: label `jt_branch' inconsistently redefined
+compiler/state/native_tune.inc:441: info: label `jt_branch' originally defined here
+compiler/state/native_tune.inc:445: error: label `jt_affine' inconsistently redefined
+compiler/state/native_tune.inc:445: info: label `jt_affine' originally defined here
+compiler/state/native_tune.inc:450: error: label `jt_cmov' inconsistently redefined
+compiler/state/native_tune.inc:450: info: label `jt_cmov' originally defined here
+compiler/state/native_tune.inc:452: error: label `jt_cmov_disp' inconsistently redefined
+compiler/state/native_tune.inc:452: info: label `jt_cmov_disp' originally defined here
+compiler/state/native_tune.inc:456: error: label `jt_advance' inconsistently redefined
+compiler/state/native_tune.inc:456: info: label `jt_advance' originally defined here
+compiler/state/native_tune.inc:458: error: label `jt_stride' inconsistently redefined
+compiler/state/native_tune.inc:458: info: label `jt_stride' originally defined here
+compiler/state/native_tune.inc:461: error: label `jt_finish' inconsistently redefined
+compiler/state/native_tune.inc:461: info: label `jt_finish' originally defined here
+compiler/state/native_tune.inc:464: error: label `jt_return' inconsistently redefined
+compiler/state/native_tune.inc:464: info: label `jt_return' originally defined here
+compiler/state/native_tune.inc:471: error: label `ns_tune_emit_vector' inconsistently redefined
+compiler/state/native_tune.inc:471: info: label `ns_tune_emit_vector' originally defined here
+compiler/state/native_tune.inc:480: error: label `ns_tune_emit_vector.packed' inconsistently redefined
+compiler/state/native_tune.inc:480: info: label `ns_tune_emit_vector.packed' originally defined here
+compiler/state/native_tune.inc:484: error: label `ns_tune_emit_vector.common' inconsistently redefined
+compiler/state/native_tune.inc:484: info: label `ns_tune_emit_vector.common' originally defined here
+compiler/state/native_tune.inc:498: error: label `ns_tune_emit_vector.done' inconsistently redefined
+compiler/state/native_tune.inc:498: info: label `ns_tune_emit_vector.done' originally defined here
+compiler/state/native_tune.inc:505: error: label `jt_vec' inconsistently redefined
+compiler/state/native_tune.inc:505: info: label `jt_vec' originally defined here
+compiler/state/native_tune.inc:509: error: label `jt_vec_col' inconsistently redefined
+compiler/state/native_tune.inc:509: info: label `jt_vec_col' originally defined here
+compiler/state/native_tune.inc:515: error: label `jt_vec_fold' inconsistently redefined
+compiler/state/native_tune.inc:515: info: label `jt_vec_fold' originally defined here
+compiler/state/native_tune.inc:517: error: label `jt_vec_op0' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:517: info: label `jt_vec_op0' originally defined here
+compiler/state/native_tune.inc:519: error: label `jt_vec_op1' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:519: info: label `jt_vec_op1' originally defined here
+compiler/state/native_tune.inc:521: error: label `jt_vec_op2' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:521: info: label `jt_vec_op2' originally defined here
+compiler/state/native_tune.inc:523: error: label `jt_vec_op3' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:523: info: label `jt_vec_op3' originally defined here
+compiler/state/native_tune.inc:527: error: label `jt_vec_reduce' inconsistently redefined
+compiler/state/native_tune.inc:527: info: label `jt_vec_reduce' originally defined here
+compiler/state/native_tune.inc:528: error: label `jt_vec_op4' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:528: info: label `jt_vec_op4' originally defined here
+compiler/state/native_tune.inc:529: error: label `jt_vec_op5' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:529: info: label `jt_vec_op5' originally defined here
+compiler/state/native_tune.inc:530: error: label `jt_vec_op6' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:530: info: label `jt_vec_op6' originally defined here
+compiler/state/native_tune.inc:532: error: label `jt_vec_op7' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:532: info: label `jt_vec_op7' originally defined here
+compiler/state/native_tune.inc:534: error: label `jt_vec_op8' inconsistently redefined
+compiler/state/native_tune.inc:503: ... from macro `jt_min' defined here
+compiler/state/native_tune.inc:534: info: label `jt_vec_op8' originally defined here
+compiler/state/native_tune.inc:537: error: label `jt_vec_xor' inconsistently redefined
+compiler/state/native_tune.inc:537: info: label `jt_vec_xor' originally defined here
+compiler/state/native_tune.inc:540: error: label `jt_vec_seek' inconsistently redefined
+compiler/state/native_tune.inc:540: info: label `jt_vec_seek' originally defined here
+compiler/state/native_tune.inc:544: error: label `jt_vec_seek.seek' inconsistently redefined
+compiler/state/native_tune.inc:544: info: label `jt_vec_seek.seek' originally defined here
+compiler/state/native_tune.inc:566: error: label `jt_vec_found' inconsistently redefined
+compiler/state/native_tune.inc:566: info: label `jt_vec_found' originally defined here
+compiler/state/native_tune.inc:571: error: label `jt_vec_bias' inconsistently redefined
+compiler/state/native_tune.inc:571: info: label `jt_vec_bias' originally defined here
+compiler/state/native_tune.inc:574: error: label `jt_vec_end' inconsistently redefined
+compiler/state/native_tune.inc:574: info: label `jt_vec_end' originally defined here
+compiler/state/native_tune.inc:577: error: label `jt_ties' inconsistently redefined
+compiler/state/native_tune.inc:577: info: label `jt_ties' originally defined here
+compiler/state/native_tune.inc:579: error: label `jt_tie_col' inconsistently redefined
+compiler/state/native_tune.inc:579: info: label `jt_tie_col' originally defined here
+compiler/state/native_tune.inc:601: error: label `jt_ties.first' inconsistently redefined
+compiler/state/native_tune.inc:601: info: label `jt_ties.first' originally defined here
+compiler/state/native_tune.inc:603: error: label `jt_ties.seek' inconsistently redefined
+compiler/state/native_tune.inc:603: info: label `jt_ties.seek' originally defined here
+compiler/state/native_tune.inc:614: error: label `jt_ties.found' inconsistently redefined
+compiler/state/native_tune.inc:614: info: label `jt_ties.found' originally defined here
+compiler/state/native_tune.inc:619: error: label `jt_ties.all' inconsistently redefined
+compiler/state/native_tune.inc:619: info: label `jt_ties.all' originally defined here
+compiler/state/native_tune.inc:625: error: label `jt_ties.scan' inconsistently redefined
+compiler/state/native_tune.inc:625: info: label `jt_ties.scan' originally defined here
+compiler/state/native_tune.inc:630: error: label `jt_ties.match' inconsistently redefined
+compiler/state/native_tune.inc:630: info: label `jt_ties.match' originally defined here
+compiler/state/native_tune.inc:638: error: label `jt_ties.next' inconsistently redefined
+compiler/state/native_tune.inc:638: info: label `jt_ties.next' originally defined here
+compiler/state/native_tune.inc:648: error: label `jt_ties_end' inconsistently redefined
+compiler/state/native_tune.inc:648: info: label `jt_ties_end' originally defined here
+compiler/state/native_tune.inc:658: error: label `ns_rt_each_score' inconsistently redefined
+compiler/state/native_tune.inc:658: info: label `ns_rt_each_score' originally defined here
+compiler/state/native_tune.inc:677: error: label `ns_rt_each_score.shape' inconsistently redefined
+compiler/state/native_tune.inc:677: info: label `ns_rt_each_score.shape' originally defined here
+compiler/state/native_tune.inc:682: error: label `ns_rt_each_score.selected' inconsistently redefined
+compiler/state/native_tune.inc:682: info: label `ns_rt_each_score.selected' originally defined here
+compiler/state/native_tune.inc:733: error: label `ns_rt_each_score.max' inconsistently redefined
+compiler/state/native_tune.inc:733: info: label `ns_rt_each_score.max' originally defined here
+compiler/state/native_tune.inc:737: error: label `ns_rt_each_score.finish' inconsistently redefined
+compiler/state/native_tune.inc:737: info: label `ns_rt_each_score.finish' originally defined here
+compiler/state/native_tune.inc:746: error: label `ns_rt_each_score.ordinary' inconsistently redefined
+compiler/state/native_tune.inc:746: info: label `ns_rt_each_score.ordinary' originally defined here
+compiler/state/native_tune.inc:751: error: label `ns_swap_family' inconsistently redefined
+compiler/state/native_tune.inc:751: info: label `ns_swap_family' originally defined here
+compiler/state/native_drift.inc:5: error: label `ns_rt_drift' inconsistently redefined
+compiler/state/native_drift.inc:5: info: label `ns_rt_drift' originally defined here
+compiler/state/native_drift.inc:11: error: label `ns_rt_drift.cache_flag' inconsistently redefined
+compiler/state/native_drift.inc:11: info: label `ns_rt_drift.cache_flag' originally defined here
+compiler/state/native_drift.inc:20: error: label `ns_rt_drift.check_columns' inconsistently redefined
+compiler/state/native_drift.inc:20: info: label `ns_rt_drift.check_columns' originally defined here
+compiler/state/native_drift.inc:47: error: label `ns_rt_drift.verify' inconsistently redefined
+compiler/state/native_drift.inc:47: info: label `ns_rt_drift.verify' originally defined here
+compiler/state/native_drift.inc:57: error: label `ns_rt_drift.verified' inconsistently redefined
+compiler/state/native_drift.inc:57: info: label `ns_rt_drift.verified' originally defined here
+compiler/state/native_drift.inc:61: error: label `ns_rt_drift.step' inconsistently redefined
+compiler/state/native_drift.inc:61: info: label `ns_rt_drift.step' originally defined here
+compiler/state/native_drift.inc:72: error: label `ns_rt_drift.min' inconsistently redefined
+compiler/state/native_drift.inc:72: info: label `ns_rt_drift.min' originally defined here
+compiler/state/native_drift.inc:89: error: label `ns_rt_drift.materialize' inconsistently redefined
+compiler/state/native_drift.inc:89: info: label `ns_rt_drift.materialize' originally defined here
+compiler/state/native_drift.inc:94: error: label `ns_rt_drift.done' inconsistently redefined
+compiler/state/native_drift.inc:94: info: label `ns_rt_drift.done' originally defined here
+compiler/state/native_drift.inc:99: error: label `ns_rt_drift.ordinary' inconsistently redefined
+compiler/state/native_drift.inc:99: info: label `ns_rt_drift.ordinary' originally defined here
+compiler/state/native_drift.inc:101: error: label `ns_rt_drift.fallback' inconsistently redefined
+compiler/state/native_drift.inc:101: info: label `ns_rt_drift.fallback' originally defined here
+compiler/state/native_drift.inc:114: error: label `ns_drift_flush' inconsistently redefined
+compiler/state/native_drift.inc:114: info: label `ns_drift_flush' originally defined here
+compiler/state/native_drift.inc:124: error: label `ns_drift_flush.return' inconsistently redefined
+compiler/state/native_drift.inc:124: info: label `ns_drift_flush.return' originally defined here
+compiler/state/native_drift.inc:127: error: label `ns_drift_write' inconsistently redefined
+compiler/state/native_drift.inc:127: info: label `ns_drift_write' originally defined here
+compiler/state/native_drift.inc:133: error: label `ns_drift_write.store' inconsistently redefined
+compiler/state/native_drift.inc:133: info: label `ns_drift_write.store' originally defined here
+compiler/state/native_drift.inc:139: error: label `ns_drift_write.tail' inconsistently redefined
+compiler/state/native_drift.inc:139: info: label `ns_drift_write.tail' originally defined here
+compiler/state/native_drift.inc:146: error: label `ns_drift_write.return' inconsistently redefined
+compiler/state/native_drift.inc:146: info: label `ns_drift_write.return' originally defined here
+compiler/state/native_drift.inc:150: error: label `ns_drift_lanes' inconsistently redefined
+compiler/state/native_drift.inc:150: info: label `ns_drift_lanes' originally defined here
+compiler/state/native_drift.inc:167: error: label `ns_drift_check' inconsistently redefined
+compiler/state/native_drift.inc:167: info: label `ns_drift_check' originally defined here
+compiler/state/native_drift.inc:176: error: label `ns_drift_check.check' inconsistently redefined
+compiler/state/native_drift.inc:176: info: label `ns_drift_check.check' originally defined here
+compiler/state/native_drift.inc:186: error: label `ns_drift_check.tail' inconsistently redefined
+compiler/state/native_drift.inc:186: info: label `ns_drift_check.tail' originally defined here
+compiler/state/native_drift.inc:195: error: label `ns_drift_check.yes' inconsistently redefined
+compiler/state/native_drift.inc:195: info: label `ns_drift_check.yes' originally defined here
+compiler/state/native_drift.inc:198: error: label `ns_drift_check.no' inconsistently redefined
+compiler/state/native_drift.inc:198: info: label `ns_drift_check.no' originally defined here
+compiler/state/native_drift.inc:207: error: label `ns_drift_argmin' inconsistently redefined
+compiler/state/native_drift.inc:207: info: label `ns_drift_argmin' originally defined here
+compiler/state/native_drift.inc:215: error: label `ns_drift_argmin.level' inconsistently redefined
+compiler/state/native_drift.inc:215: info: label `ns_drift_argmin.level' originally defined here
+compiler/state/native_drift.inc:227: error: label `ns_drift_argmin.ascending' inconsistently redefined
+compiler/state/native_drift.inc:227: info: label `ns_drift_argmin.ascending' originally defined here
+compiler/state/native_drift.inc:249: error: label `ns_drift_argmin.slope' inconsistently redefined
+compiler/state/native_drift.inc:249: info: label `ns_drift_argmin.slope' originally defined here
+compiler/state/native_drift.inc:260: error: label `ns_drift_argmin.recover' inconsistently redefined
+compiler/state/native_drift.inc:260: info: label `ns_drift_argmin.recover' originally defined here
+compiler/state/native_drift.inc:285: error: label `ns_drift_argmin.constant' inconsistently redefined
+compiler/state/native_drift.inc:285: info: label `ns_drift_argmin.constant' originally defined here
+compiler/state/native_drift.inc:288: error: label `ns_drift_argmin.ties' inconsistently redefined
+compiler/state/native_drift.inc:288: info: label `ns_drift_argmin.ties' originally defined here
+compiler/state/native_drift.inc:307: error: label `ns_drift_argmin.first_changed' inconsistently redefined
+compiler/state/native_drift.inc:307: info: label `ns_drift_argmin.first_changed' originally defined here
+compiler/state/native_drift.inc:317: error: label `ns_drift_argmin.physical' inconsistently redefined
+compiler/state/native_drift.inc:317: info: label `ns_drift_argmin.physical' originally defined here
+compiler/state/native_drift.inc:322: error: label `ns_drift_argmin.next' inconsistently redefined
+compiler/state/native_drift.inc:322: info: label `ns_drift_argmin.next' originally defined here
+compiler/state/native_drift.inc:331: error: label `ns_drift_argmin.compare' inconsistently redefined
+compiler/state/native_drift.inc:331: info: label `ns_drift_argmin.compare' originally defined here
+compiler/state/native_drift.inc:336: error: label `ns_drift_argmin.return' inconsistently redefined
+compiler/state/native_drift.inc:336: info: label `ns_drift_argmin.return' originally defined here
+compiler/state/native_drift.inc:340: error: label `ns_virtual_descriptor' inconsistently redefined
+compiler/state/native_drift.inc:340: info: label `ns_virtual_descriptor' originally defined here
+compiler/state/native_drift.inc:341: error: label `ns_override_slot' inconsistently redefined
+compiler/state/native_drift.inc:341: info: label `ns_override_slot' originally defined here
+compiler/state/native_drift.inc:342: error: label `ns_virtual_tie' inconsistently redefined
+compiler/state/native_drift.inc:342: info: label `ns_virtual_tie' originally defined here
+compiler/state/native_runtime.inc:795: error: label `ns_rt_end' inconsistently redefined
+compiler/state/native_runtime.inc:795: info: label `ns_rt_end' originally defined here
+compiler/state/native_parser.inc:124: error: label `ns_room' inconsistently redefined
+compiler/state/native_parser.inc:124: info: label `ns_room' originally defined here
+compiler/state/native_parser.inc:129: error: label `ns_emit_call' inconsistently redefined
+compiler/state/native_parser.inc:129: info: label `ns_emit_call' originally defined here
+compiler/state/native_parser.inc:141: error: label `ns_word_is' inconsistently redefined
+compiler/state/native_parser.inc:141: info: label `ns_word_is' originally defined here
+compiler/state/native_parser.inc:149: error: label `ns_word_is.no' inconsistently redefined
+compiler/state/native_parser.inc:149: info: label `ns_word_is.no' originally defined here
+compiler/state/native_parser.inc:151: error: label `ns_next' inconsistently redefined
+compiler/state/native_parser.inc:151: info: label `ns_next' originally defined here
+compiler/state/native_parser.inc:158: error: label `ns_name' inconsistently redefined
+compiler/state/native_parser.inc:158: info: label `ns_name' originally defined here
+compiler/state/native_parser.inc:173: error: label `ns_lookup' inconsistently redefined
+compiler/state/native_parser.inc:173: info: label `ns_lookup' originally defined here
+compiler/state/native_parser.inc:176: error: label `ns_lookup.loop' inconsistently redefined
+compiler/state/native_parser.inc:176: info: label `ns_lookup.loop' originally defined here
+compiler/state/native_parser.inc:187: error: label `ns_lookup.found' inconsistently redefined
+compiler/state/native_parser.inc:187: info: label `ns_lookup.found' originally defined here
+compiler/state/native_parser.inc:191: error: label `ns_lookup.missing' inconsistently redefined
+compiler/state/native_parser.inc:191: info: label `ns_lookup.missing' originally defined here
+compiler/state/native_parser.inc:195: error: label `ns_field' inconsistently redefined
+compiler/state/native_parser.inc:195: info: label `ns_field' originally defined here
+compiler/state/native_parser.inc:207: error: label `ns_var' inconsistently redefined
+compiler/state/native_parser.inc:207: info: label `ns_var' originally defined here
+compiler/state/native_parser.inc:214: error: label `ns_var.done' inconsistently redefined
+compiler/state/native_parser.inc:214: info: label `ns_var.done' originally defined here
+compiler/state/native_parser.inc:216: error: label `ns_newvar' inconsistently redefined
+compiler/state/native_parser.inc:216: info: label `ns_newvar' originally defined here
+compiler/state/native_parser.inc:231: error: label `ns_literal' inconsistently redefined
+compiler/state/native_parser.inc:231: info: label `ns_literal' originally defined here
+compiler/state/native_parser.inc:244: error: label `ns_store_name' inconsistently redefined
+compiler/state/native_parser.inc:244: info: label `ns_store_name' originally defined here
+compiler/state/native_parser.inc:250: error: label `ns_parse' inconsistently redefined
+compiler/state/native_parser.inc:250: info: label `ns_parse' originally defined here
+compiler/state/native_parser.inc:307: error: label `ns_parse.fields' inconsistently redefined
+compiler/state/native_parser.inc:307: info: label `ns_parse.fields' originally defined here
+compiler/state/native_parser.inc:325: error: label `ns_parse.endfields' inconsistently redefined
+compiler/state/native_parser.inc:325: info: label `ns_parse.endfields' originally defined here
+compiler/state/native_parser.inc:327: error: label `ns_parse.queries' inconsistently redefined
+compiler/state/native_parser.inc:327: info: label `ns_parse.queries' originally defined here
+compiler/state/native_parser.inc:334: error: label `ns_parse.init_tables' inconsistently redefined
+compiler/state/native_parser.inc:334: info: label `ns_parse.init_tables' originally defined here
+compiler/state/native_parser.inc:357: error: label `ns_parse.choose' inconsistently redefined
+compiler/state/native_parser.inc:357: info: label `ns_parse.choose' originally defined here
+compiler/state/native_parser.inc:370: error: label `ns_parse.use_blocks' inconsistently redefined
+compiler/state/native_parser.inc:370: info: label `ns_parse.use_blocks' originally defined here
+compiler/state/native_parser.inc:372: error: label `ns_parse.next_plan' inconsistently redefined
+compiler/state/native_parser.inc:372: info: label `ns_parse.next_plan' originally defined here
+compiler/state/native_parser.inc:395: error: label `ns_parse.flat_only' inconsistently redefined
+compiler/state/native_parser.inc:395: info: label `ns_parse.flat_only' originally defined here
+compiler/state/native_parser.inc:401: error: label `ns_parse.has_blocks' inconsistently redefined
+compiler/state/native_parser.inc:401: info: label `ns_parse.has_blocks' originally defined here
+compiler/state/native_parser.inc:405: error: label `ns_parse.prove' inconsistently redefined
+compiler/state/native_parser.inc:405: info: label `ns_parse.prove' originally defined here
+compiler/state/native_parser.inc:418: error: label `ns_parse.reject' inconsistently redefined
+compiler/state/native_parser.inc:418: info: label `ns_parse.reject' originally defined here
+compiler/state/native_parser.inc:421: error: label `ns_parse.next_proof' inconsistently redefined
+compiler/state/native_parser.inc:421: info: label `ns_parse.next_proof' originally defined here
+compiler/state/native_parser.inc:426: error: label `ns_parse.clear' inconsistently redefined
+compiler/state/native_parser.inc:426: info: label `ns_parse.clear' originally defined here
+compiler/state/native_parser.inc:430: error: label `ns_parse.keep' inconsistently redefined
+compiler/state/native_parser.inc:430: info: label `ns_parse.keep' originally defined here
+compiler/state/native_parser.inc:435: error: label `ns_parse.patch' inconsistently redefined
+compiler/state/native_parser.inc:435: info: label `ns_parse.patch' originally defined here
+compiler/state/native_parser.inc:447: error: label `ns_parse.skip_patch' inconsistently redefined
+compiler/state/native_parser.inc:447: info: label `ns_parse.skip_patch' originally defined here
+compiler/state/native_parser.inc:450: error: label `ns_parse.patched' inconsistently redefined
+compiler/state/native_parser.inc:450: info: label `ns_parse.patched' originally defined here
+compiler/state/native_parser.inc:464: error: label `ns_parse.dump_ready' inconsistently redefined
+compiler/state/native_parser.inc:464: info: label `ns_parse.dump_ready' originally defined here
+compiler/state/native_parser.inc:490: error: label `ns_parse.dense_dump' inconsistently redefined
+compiler/state/native_parser.inc:490: info: label `ns_parse.dense_dump' originally defined here
+compiler/state/native_parser.inc:510: error: label `ns_parse.dump_field' inconsistently redefined
+compiler/state/native_parser.inc:510: info: label `ns_parse.dump_field' originally defined here
+compiler/state/native_parser.inc:519: error: label `ns_parse.virtual_value' inconsistently redefined
+compiler/state/native_parser.inc:519: info: label `ns_parse.virtual_value' originally defined here
+compiler/state/native_parser.inc:523: error: label `ns_parse.pair_ok' inconsistently redefined
+compiler/state/native_parser.inc:523: info: label `ns_parse.pair_ok' originally defined here
+compiler/state/native_parser.inc:528: error: label `ns_parse.physical' inconsistently redefined
+compiler/state/native_parser.inc:528: info: label `ns_parse.physical' originally defined here
+compiler/state/native_parser.inc:543: error: label `ns_parse.emit_line' inconsistently redefined
+compiler/state/native_parser.inc:543: info: label `ns_parse.emit_line' originally defined here
+compiler/state/native_parser.inc:566: error: label `ns_parse.medium' inconsistently redefined
+compiler/state/native_parser.inc:566: info: label `ns_parse.medium' originally defined here
+compiler/state/native_parser.inc:572: error: label `ns_parse.full_line' inconsistently redefined
+compiler/state/native_parser.inc:572: info: label `ns_parse.full_line' originally defined here
+compiler/state/native_parser.inc:576: error: label `ns_parse.single_digit' inconsistently redefined
+compiler/state/native_parser.inc:576: info: label `ns_parse.single_digit' originally defined here
+compiler/state/native_parser.inc:580: error: label `ns_parse.single_triplet' inconsistently redefined
+compiler/state/native_parser.inc:580: info: label `ns_parse.single_triplet' originally defined here
+compiler/state/native_parser.inc:584: error: label `ns_parse.next_line' inconsistently redefined
+compiler/state/native_parser.inc:584: info: label `ns_parse.next_line' originally defined here
+compiler/state/native_parser.inc:599: error: label `ns_parse.dense_next' inconsistently redefined
+compiler/state/native_parser.inc:599: info: label `ns_parse.dense_next' originally defined here
+compiler/state/native_parser.inc:615: error: label `ns_parse.finish' inconsistently redefined
+compiler/state/native_parser.inc:615: info: label `ns_parse.finish' originally defined here
+compiler/state/native_parser.inc:632: error: label `ns_parse.no_cache' inconsistently redefined
+compiler/state/native_parser.inc:632: info: label `ns_parse.no_cache' originally defined here
+compiler/state/native_parser.inc:648: error: label `ns_parse.store_field' inconsistently redefined
+compiler/state/native_parser.inc:648: info: label `ns_parse.store_field' originally defined here
+compiler/state/native_parser.inc:665: error: label `ns_parse.store_value' inconsistently redefined
+compiler/state/native_parser.inc:665: info: label `ns_parse.store_value' originally defined here
+compiler/state/native_parser.inc:680: error: label `ns_parse.query' inconsistently redefined
+compiler/state/native_parser.inc:680: info: label `ns_parse.query' originally defined here
+compiler/state/native_parser.inc:702: error: label `ns_parse.max' inconsistently redefined
+compiler/state/native_parser.inc:702: info: label `ns_parse.max' originally defined here
+compiler/state/native_parser.inc:703: error: label `ns_parse.order' inconsistently redefined
+compiler/state/native_parser.inc:703: info: label `ns_parse.order' originally defined here
+compiler/state/native_parser.inc:712: error: label `ns_parse.by' inconsistently redefined
+compiler/state/native_parser.inc:712: info: label `ns_parse.by' originally defined here
+compiler/state/native_parser.inc:727: error: label `ns_parse.tie' inconsistently redefined
+compiler/state/native_parser.inc:727: info: label `ns_parse.tie' originally defined here
+compiler/state/native_parser.inc:736: error: label `ns_parse.plan' inconsistently redefined
+compiler/state/native_parser.inc:736: info: label `ns_parse.plan' originally defined here
+compiler/state/native_parser.inc:741: error: label `ns_parse.blocks' inconsistently redefined
+compiler/state/native_parser.inc:741: info: label `ns_parse.blocks' originally defined here
+compiler/state/native_parser.inc:747: error: label `ns_parse.flat' inconsistently redefined
+compiler/state/native_parser.inc:747: info: label `ns_parse.flat' originally defined here
+compiler/state/native_parser.inc:753: error: label `ns_abort' inconsistently redefined
+compiler/state/native_parser.inc:753: info: label `ns_abort' originally defined here
+compiler/state/native_parser.inc:757: error: label `ns_return' inconsistently redefined
+compiler/state/native_parser.inc:757: info: label `ns_return' originally defined here
+compiler/state/native_parser.inc:767: error: label `ns_expr' inconsistently redefined
+compiler/state/native_parser.inc:767: info: label `ns_expr' originally defined here
+compiler/state/native_parser.inc:772: error: label `ns_expr.loop' inconsistently redefined
+compiler/state/native_parser.inc:772: info: label `ns_expr.loop' originally defined here
+compiler/state/native_parser.inc:778: error: label `ns_expr.op' inconsistently redefined
+compiler/state/native_parser.inc:778: info: label `ns_expr.op' originally defined here
+compiler/state/native_parser.inc:806: error: label `ns_expr.rhs' inconsistently redefined
+compiler/state/native_parser.inc:806: info: label `ns_expr.rhs' originally defined here
+compiler/state/native_parser.inc:810: error: label `ns_expr.linear' inconsistently redefined
+compiler/state/native_parser.inc:810: info: label `ns_expr.linear' originally defined here
+compiler/state/native_parser.inc:816: error: label `ns_expr.record' inconsistently redefined
+compiler/state/native_parser.inc:816: info: label `ns_expr.record' originally defined here
+compiler/state/native_parser.inc:820: error: label `ns_expr.add' inconsistently redefined
+compiler/state/native_parser.inc:820: info: label `ns_expr.add' originally defined here
+compiler/state/native_parser.inc:823: error: label `ns_expr.sub' inconsistently redefined
+compiler/state/native_parser.inc:823: info: label `ns_expr.sub' originally defined here
+compiler/state/native_parser.inc:826: error: label `ns_expr.done' inconsistently redefined
+compiler/state/native_parser.inc:826: info: label `ns_expr.done' originally defined here
+compiler/state/native_parser.inc:829: error: label `ns_term' inconsistently redefined
+compiler/state/native_parser.inc:829: info: label `ns_term' originally defined here
+compiler/state/native_parser.inc:831: error: label `ns_term.loop' inconsistently redefined
+compiler/state/native_parser.inc:831: info: label `ns_term.loop' originally defined here
+compiler/state/native_parser.inc:837: error: label `ns_term.op' inconsistently redefined
+compiler/state/native_parser.inc:837: info: label `ns_term.op' originally defined here
+compiler/state/native_parser.inc:858: error: label `ns_term.plain_mask' inconsistently redefined
+compiler/state/native_parser.inc:858: info: label `ns_term.plain_mask' originally defined here
+compiler/state/native_parser.inc:863: error: label `ns_term.draw_mask' inconsistently redefined
+compiler/state/native_parser.inc:863: info: label `ns_term.draw_mask' originally defined here
+compiler/state/native_parser.inc:868: error: label `ns_term.emit_mask' inconsistently redefined
+compiler/state/native_parser.inc:868: info: label `ns_term.emit_mask' originally defined here
+compiler/state/native_parser.inc:874: error: label `ns_term.reciprocal' inconsistently redefined
+compiler/state/native_parser.inc:874: info: label `ns_term.reciprocal' originally defined here
+compiler/state/native_parser.inc:880: error: label `ns_term.search_scale' inconsistently redefined
+compiler/state/native_parser.inc:880: info: label `ns_term.search_scale' originally defined here
+compiler/state/native_parser.inc:899: error: label `ns_term.wide' inconsistently redefined
+compiler/state/native_parser.inc:899: info: label `ns_term.wide' originally defined here
+compiler/state/native_parser.inc:917: error: label `ns_term.narrow' inconsistently redefined
+compiler/state/native_parser.inc:917: info: label `ns_term.narrow' originally defined here
+compiler/state/native_parser.inc:927: error: label `ns_term.remainder' inconsistently redefined
+compiler/state/native_parser.inc:927: info: label `ns_term.remainder' originally defined here
+compiler/state/native_parser.inc:933: error: label `ns_term.use_div' inconsistently redefined
+compiler/state/native_parser.inc:933: info: label `ns_term.use_div' originally defined here
+compiler/state/native_parser.inc:939: error: label `ns_term.zero' inconsistently redefined
+compiler/state/native_parser.inc:939: info: label `ns_term.zero' originally defined here
+compiler/state/native_parser.inc:941: error: label `ns_term.constant_done' inconsistently redefined
+compiler/state/native_parser.inc:941: info: label `ns_term.constant_done' originally defined here
+compiler/state/native_parser.inc:944: error: label `ns_term.general' inconsistently redefined
+compiler/state/native_parser.inc:944: info: label `ns_term.general' originally defined here
+compiler/state/native_parser.inc:966: error: label `ns_term.left_literal' inconsistently redefined
+compiler/state/native_parser.inc:966: info: label `ns_term.left_literal' originally defined here
+compiler/state/native_parser.inc:971: error: label `ns_term.scaled' inconsistently redefined
+compiler/state/native_parser.inc:971: info: label `ns_term.scaled' originally defined here
+compiler/state/native_parser.inc:974: error: label `ns_term.multiply' inconsistently redefined
+compiler/state/native_parser.inc:974: info: label `ns_term.multiply' originally defined here
+compiler/state/native_parser.inc:977: error: label `ns_term.mod' inconsistently redefined
+compiler/state/native_parser.inc:977: info: label `ns_term.mod' originally defined here
+compiler/state/native_parser.inc:982: error: label `ns_term.done' inconsistently redefined
+compiler/state/native_parser.inc:982: info: label `ns_term.done' originally defined here
+compiler/state/native_parser.inc:983: error: label `ns_primary' inconsistently redefined
+compiler/state/native_parser.inc:983: info: label `ns_primary' originally defined here
+compiler/state/native_parser.inc:1004: error: label `ns_primary.other_var' inconsistently redefined
+compiler/state/native_parser.inc:1004: info: label `ns_primary.other_var' originally defined here
+compiler/state/native_parser.inc:1010: error: label `ns_primary.load' inconsistently redefined
+compiler/state/native_parser.inc:1010: info: label `ns_primary.load' originally defined here
+compiler/state/native_parser.inc:1017: error: label `ns_primary.number' inconsistently redefined
+compiler/state/native_parser.inc:1017: info: label `ns_primary.number' originally defined here
+compiler/state/native_parser.inc:1026: error: label `ns_primary.paren' inconsistently redefined
+compiler/state/native_parser.inc:1026: info: label `ns_primary.paren' originally defined here
+compiler/state/native_parser.inc:1031: error: label `ns_primary.rand' inconsistently redefined
+compiler/state/native_parser.inc:1031: info: label `ns_primary.rand' originally defined here
+compiler/state/native_parser.inc:1047: error: label `ns_primary.query' inconsistently redefined
+compiler/state/native_parser.inc:1047: info: label `ns_primary.query' originally defined here
+compiler/state/native_parser.inc:1063: error: label `ns_primary.check_mask' inconsistently redefined
+compiler/state/native_parser.inc:1063: info: label `ns_primary.check_mask' originally defined here
+compiler/state/native_parser.inc:1073: error: label `ns_primary.ordinary_lookup' inconsistently redefined
+compiler/state/native_parser.inc:1073: info: label `ns_primary.ordinary_lookup' originally defined here
+compiler/state/native_parser.inc:1080: error: label `ns_primary.lookup' inconsistently redefined
+compiler/state/native_parser.inc:1080: info: label `ns_primary.lookup' originally defined here
+compiler/state/native_parser.inc:1082: error: label `ns_primary.looked_up' inconsistently redefined
+compiler/state/native_parser.inc:1082: info: label `ns_primary.looked_up' originally defined here
+compiler/state/native_parser.inc:1087: error: label `ns_record_upper' inconsistently redefined
+compiler/state/native_parser.inc:1087: info: label `ns_record_upper' originally defined here
+compiler/state/native_parser.inc:1092: error: label `ns_record_upper.done' inconsistently redefined
+compiler/state/native_parser.inc:1092: info: label `ns_record_upper.done' originally defined here
+compiler/state/native_parser.inc:1094: error: label `ns_block' inconsistently redefined
+compiler/state/native_parser.inc:1094: info: label `ns_block' originally defined here
+compiler/state/native_parser.inc:1098: error: label `ns_block.loop' inconsistently redefined
+compiler/state/native_parser.inc:1098: info: label `ns_block.loop' originally defined here
+compiler/state/native_parser.inc:1126: error: label `ns_block.let' inconsistently redefined
+compiler/state/native_parser.inc:1126: info: label `ns_block.let' originally defined here
+compiler/state/native_parser.inc:1138: error: label `ns_block.assign' inconsistently redefined
+compiler/state/native_parser.inc:1138: info: label `ns_block.assign' originally defined here
+compiler/state/native_parser.inc:1141: error: label `ns_block.store_var' inconsistently redefined
+compiler/state/native_parser.inc:1141: info: label `ns_block.store_var' originally defined here
+compiler/state/native_parser.inc:1153: error: label `ns_block.not_masked' inconsistently redefined
+compiler/state/native_parser.inc:1153: info: label `ns_block.not_masked' originally defined here
+compiler/state/native_parser.inc:1156: error: label `ns_block.seed' inconsistently redefined
+compiler/state/native_parser.inc:1156: info: label `ns_block.seed' originally defined here
+compiler/state/native_parser.inc:1161: error: label `ns_block.print' inconsistently redefined
+compiler/state/native_parser.inc:1161: info: label `ns_block.print' originally defined here
+compiler/state/native_parser.inc:1171: error: label `ns_block.put' inconsistently redefined
+compiler/state/native_parser.inc:1171: info: label `ns_block.put' originally defined here
+compiler/state/native_parser.inc:1180: error: label `ns_block.idx_ok' inconsistently redefined
+compiler/state/native_parser.inc:1180: info: label `ns_block.idx_ok' originally defined here
+compiler/state/native_parser.inc:1185: error: label `ns_block.args' inconsistently redefined
+compiler/state/native_parser.inc:1185: info: label `ns_block.args' originally defined here
+compiler/state/native_parser.inc:1207: error: label `ns_block.put_done' inconsistently redefined
+compiler/state/native_parser.inc:1207: info: label `ns_block.put_done' originally defined here
+compiler/state/native_parser.inc:1212: error: label `ns_block.no_calls' inconsistently redefined
+compiler/state/native_parser.inc:1212: info: label `ns_block.no_calls' originally defined here
+compiler/state/native_parser.inc:1219: error: label `ns_block.delete' inconsistently redefined
+compiler/state/native_parser.inc:1219: info: label `ns_block.delete' originally defined here
+compiler/state/native_parser.inc:1226: error: label `ns_block.update' inconsistently redefined
+compiler/state/native_parser.inc:1226: info: label `ns_block.update' originally defined here
+compiler/state/native_parser.inc:1239: error: label `ns_block.multiple' inconsistently redefined
+compiler/state/native_parser.inc:1239: info: label `ns_block.multiple' originally defined here
+compiler/state/native_parser.inc:1241: error: label `ns_block.record_slot' inconsistently redefined
+compiler/state/native_parser.inc:1241: info: label `ns_block.record_slot' originally defined here
+compiler/state/native_parser.inc:1243: error: label `ns_block.slot_done' inconsistently redefined
+compiler/state/native_parser.inc:1243: info: label `ns_block.slot_done' originally defined here
+compiler/state/native_parser.inc:1262: error: label `ns_block.not_scatter' inconsistently redefined
+compiler/state/native_parser.inc:1262: info: label `ns_block.not_scatter' originally defined here
+compiler/state/native_parser.inc:1264: error: label `ns_block.value_ready' inconsistently redefined
+compiler/state/native_parser.inc:1264: info: label `ns_block.value_ready' originally defined here
+compiler/state/native_parser.inc:1297: error: label `ns_block.general_update' inconsistently redefined
+compiler/state/native_parser.inc:1297: info: label `ns_block.general_update' originally defined here
+compiler/state/native_parser.inc:1304: error: label `ns_block.payload_only' inconsistently redefined
+compiler/state/native_parser.inc:1304: info: label `ns_block.payload_only' originally defined here
+compiler/state/native_parser.inc:1313: error: label `ns_block.each' inconsistently redefined
+compiler/state/native_parser.inc:1313: info: label `ns_block.each' originally defined here
+compiler/state/native_parser.inc:1340: error: label `ns_block.set_rate' inconsistently redefined
+compiler/state/native_parser.inc:1340: info: label `ns_block.set_rate' originally defined here
+compiler/state/native_parser.inc:1368: error: label `ns_block.ordinary_each' inconsistently redefined
+compiler/state/native_parser.inc:1368: info: label `ns_block.ordinary_each' originally defined here
+compiler/state/native_parser.inc:1372: error: label `ns_block.dirty' inconsistently redefined
+compiler/state/native_parser.inc:1372: info: label `ns_block.dirty' originally defined here
+compiler/state/native_parser.inc:1388: error: label `ns_block.skip_dirty' inconsistently redefined
+compiler/state/native_parser.inc:1388: info: label `ns_block.skip_dirty' originally defined here
+compiler/state/native_parser.inc:1391: error: label `ns_block.dump' inconsistently redefined
+compiler/state/native_parser.inc:1391: info: label `ns_block.dump' originally defined here
+compiler/state/native_parser.inc:1400: error: label `ns_block.for' inconsistently redefined
+compiler/state/native_parser.inc:1400: info: label `ns_block.for' originally defined here
+compiler/state/native_parser.inc:1413: error: label `ns_block.start' inconsistently redefined
+compiler/state/native_parser.inc:1413: info: label `ns_block.start' originally defined here
+compiler/state/native_parser.inc:1423: error: label `ns_block.reject_start' inconsistently redefined
+compiler/state/native_parser.inc:1423: info: label `ns_block.reject_start' originally defined here
+compiler/state/native_parser.inc:1425: error: label `ns_block.start_ok' inconsistently redefined
+compiler/state/native_parser.inc:1425: info: label `ns_block.start_ok' originally defined here
+compiler/state/native_parser.inc:1440: error: label `ns_block.reject_end' inconsistently redefined
+compiler/state/native_parser.inc:1440: info: label `ns_block.reject_end' originally defined here
+compiler/state/native_parser.inc:1442: error: label `ns_block.end_ok' inconsistently redefined
+compiler/state/native_parser.inc:1442: info: label `ns_block.end_ok' originally defined here
+compiler/state/native_parser.inc:1468: error: label `ns_block.keep_loop' inconsistently redefined
+compiler/state/native_parser.inc:1468: info: label `ns_block.keep_loop' originally defined here
+compiler/state/native_parser.inc:1495: error: label `ns_block.not_drift' inconsistently redefined
+compiler/state/native_parser.inc:1495: info: label `ns_block.not_drift' originally defined here
+compiler/state/native_parser.inc:1528: error: label `ns_block.ordinary_counter' inconsistently redefined
+compiler/state/native_parser.inc:1528: info: label `ns_block.ordinary_counter' originally defined here
+compiler/state/native_parser.inc:1538: error: label `ns_block.patch_for_exit' inconsistently redefined
+compiler/state/native_parser.inc:1538: info: label `ns_block.patch_for_exit' originally defined here
+compiler/state/native_parser.inc:1548: error: label `ns_block.batch' inconsistently redefined
+compiler/state/native_parser.inc:1548: info: label `ns_block.batch' originally defined here
+compiler/state/native_parser.inc:1570: error: label `ns_block.scalar_batch' inconsistently redefined
+compiler/state/native_parser.inc:1570: info: label `ns_block.scalar_batch' originally defined here
+compiler/state/native_parser.inc:1584: error: label `ns_block.done' inconsistently redefined
+compiler/state/native_parser.inc:1584: info: label `ns_block.done' originally defined here
+compiler/state/native_parser.inc:1587: error: label `ns_index' inconsistently redefined
+compiler/state/native_parser.inc:1587: info: label `ns_index' originally defined here
+compiler/state/native_parser.inc:1593: error: label `ns_print' inconsistently redefined
+compiler/state/native_parser.inc:1593: info: label `ns_print' originally defined here
+compiler/state/native_parser.inc:1604: error: label `ns_single_key' inconsistently redefined
+compiler/state/native_parser.inc:1604: info: label `ns_single_key' originally defined here
+compiler/state/native_parser.inc:1606: error: label `ns_single_key.group' inconsistently redefined
+compiler/state/native_parser.inc:1606: info: label `ns_single_key.group' originally defined here
+compiler/state/native_parser.inc:1608: error: label `ns_single_key.limit' inconsistently redefined
+compiler/state/native_parser.inc:1608: info: label `ns_single_key.limit' originally defined here
+compiler/state/native_parser.inc:1612: error: label `ns_single_key.score' inconsistently redefined
+compiler/state/native_parser.inc:1612: info: label `ns_single_key.score' originally defined here
+compiler/state/native_parser.inc:1614: error: label `ns_single_key.direction' inconsistently redefined
+compiler/state/native_parser.inc:1614: info: label `ns_single_key.direction' originally defined here
+compiler/state/native_parser.inc:1617: error: label `ns_single_key.tie' inconsistently redefined
+compiler/state/native_parser.inc:1617: info: label `ns_single_key.tie' originally defined here
+compiler/state/native_parser.inc:1622: error: label `ns_single_key.invalid' inconsistently redefined
+compiler/state/native_parser.inc:1622: info: label `ns_single_key.invalid' originally defined here
+compiler/state/native_parser.inc:1624: error: label `ns_single_key.end' inconsistently redefined
+compiler/state/native_parser.inc:1624: info: label `ns_single_key.end' originally defined here
+compiler/state/native_parser.inc:1628: error: label `ns_bind_key' inconsistently redefined
+compiler/state/native_parser.inc:1628: info: label `ns_bind_key' originally defined here
+compiler/state/native_parser.inc:1659: error: label `ns_dense_store' inconsistently redefined
+compiler/state/native_parser.inc:1659: info: label `ns_dense_store' originally defined here
+compiler/state/native_parser.inc:1667: error: label `ns_dense_store.column' inconsistently redefined
+compiler/state/native_parser.inc:1667: info: label `ns_dense_store.column' originally defined here
+compiler/state/native_parser.inc:1669: error: label `ns_dense_store.slow' inconsistently redefined
+compiler/state/native_parser.inc:1669: info: label `ns_dense_store.slow' originally defined here
+compiler/state/native_parser.inc:1671: error: label `ns_reg_header' inconsistently redefined
+compiler/state/native_parser.inc:1671: info: label `ns_reg_header' originally defined here
+compiler/state/native_parser.inc:1674: error: label `ns_reg_slot' inconsistently redefined
+compiler/state/native_parser.inc:1674: info: label `ns_reg_slot' originally defined here
+compiler/state/native_parser.inc:1676: error: label `ns_reg_header_end' inconsistently redefined
+compiler/state/native_parser.inc:1676: info: label `ns_reg_header_end' originally defined here
+compiler/state/native_init.inc:6: error: label `ni_fused' inconsistently redefined
+compiler/state/native_init.inc:6: info: label `ni_fused' originally defined here
+compiler/state/native_init.inc:8: error: label `ni_bulk' inconsistently redefined
+compiler/state/native_init.inc:8: info: label `ni_bulk' originally defined here
+compiler/state/native_init.inc:9: error: label `ni_puts' inconsistently redefined
+compiler/state/native_init.inc:9: info: label `ni_puts' originally defined here
+compiler/state/native_init.inc:10: error: label `ni_start' inconsistently redefined
+compiler/state/native_init.inc:10: info: label `ni_start' originally defined here
+compiler/state/native_init.inc:11: error: label `ni_begin' inconsistently redefined
+compiler/state/native_init.inc:11: info: label `ni_begin' originally defined here
+compiler/state/native_init.inc:12: error: label `ni_end' inconsistently redefined
+compiler/state/native_init.inc:12: info: label `ni_end' originally defined here
+compiler/state/native_init.inc:13: error: label `ni_var' inconsistently redefined
+compiler/state/native_init.inc:13: info: label `ni_var' originally defined here
+compiler/state/native_init.inc:14: error: label `ni_count' inconsistently redefined
+compiler/state/native_init.inc:14: info: label `ni_count' originally defined here
+compiler/state/native_init.inc:15: error: label `ni_calls' inconsistently redefined
+compiler/state/native_init.inc:15: info: label `ni_calls' originally defined here
+compiler/state/native_init.inc:16: error: label `ni_fields' inconsistently redefined
+compiler/state/native_init.inc:16: info: label `ni_fields' originally defined here
+compiler/state/native_init.inc:17: error: label `ni_size' inconsistently redefined
+compiler/state/native_init.inc:17: info: label `ni_size' originally defined here
+compiler/state/native_init.inc:18: error: label `ni_form' inconsistently redefined
+compiler/state/native_init.inc:18: info: label `ni_form' originally defined here
+compiler/state/native_init.inc:19: error: label `ni_factor' inconsistently redefined
+compiler/state/native_init.inc:19: info: label `ni_factor' originally defined here
+compiler/state/native_init.inc:20: error: label `ni_addend' inconsistently redefined
+compiler/state/native_init.inc:20: info: label `ni_addend' originally defined here
+compiler/state/native_init.inc:21: error: label `ni_upper' inconsistently redefined
+compiler/state/native_init.inc:21: info: label `ni_upper' originally defined here
+compiler/state/native_init.inc:22: error: label `ni_rows' inconsistently redefined
+compiler/state/native_init.inc:22: info: label `ni_rows' originally defined here
+compiler/state/native_init.inc:23: error: label `ni_loop_end' inconsistently redefined
+compiler/state/native_init.inc:23: info: label `ni_loop_end' originally defined here
+compiler/state/native_init.inc:24: error: label `ni_store_pos' inconsistently redefined
+compiler/state/native_init.inc:24: info: label `ni_store_pos' originally defined here
+compiler/state/native_init.inc:25: error: label `ni_store_size' inconsistently redefined
+compiler/state/native_init.inc:25: info: label `ni_store_size' originally defined here
+compiler/state/native_init.inc:26: error: label `ni_copy' inconsistently redefined
+compiler/state/native_init.inc:26: info: label `ni_copy' originally defined here
+compiler/state/native_init.inc:31: error: label `ns_try_init' inconsistently redefined
+compiler/state/native_init.inc:31: info: label `ns_try_init' originally defined here
+compiler/state/native_init.inc:65: error: label `ns_try_init.check_group' inconsistently redefined
+compiler/state/native_init.inc:65: info: label `ns_try_init.check_group' originally defined here
+compiler/state/native_init.inc:86: error: label `ns_try_init.check' inconsistently redefined
+compiler/state/native_init.inc:86: info: label `ns_try_init.check' originally defined here
+compiler/state/native_init.inc:93: error: label `ns_try_init.save' inconsistently redefined
+compiler/state/native_init.inc:93: info: label `ns_try_init.save' originally defined here
+compiler/state/native_init.inc:98: error: label `ns_try_init.field' inconsistently redefined
+compiler/state/native_init.inc:98: info: label `ns_try_init.field' originally defined here
+compiler/state/native_init.inc:116: error: label `ns_try_init.copy' inconsistently redefined
+compiler/state/native_init.inc:116: info: label `ns_try_init.copy' originally defined here
+compiler/state/native_init.inc:128: error: label `ns_try_init.linear' inconsistently redefined
+compiler/state/native_init.inc:128: info: label `ns_try_init.linear' originally defined here
+compiler/state/native_init.inc:135: error: label `ns_try_init.multiply_add' inconsistently redefined
+compiler/state/native_init.inc:135: info: label `ns_try_init.multiply_add' originally defined here
+compiler/state/native_init.inc:143: error: label `ns_try_init.scaled' inconsistently redefined
+compiler/state/native_init.inc:143: info: label `ns_try_init.scaled' originally defined here
+compiler/state/native_init.inc:150: error: label `ns_try_init.masked' inconsistently redefined
+compiler/state/native_init.inc:150: info: label `ns_try_init.masked' originally defined here
+compiler/state/native_init.inc:152: error: label `ns_try_init.mask' inconsistently redefined
+compiler/state/native_init.inc:152: info: label `ns_try_init.mask' originally defined here
+compiler/state/native_init.inc:156: error: label `ns_try_init.value' inconsistently redefined
+compiler/state/native_init.inc:156: info: label `ns_try_init.value' originally defined here
+compiler/state/native_init.inc:159: error: label `ns_try_init.index' inconsistently redefined
+compiler/state/native_init.inc:159: info: label `ns_try_init.index' originally defined here
+compiler/state/native_init.inc:161: error: label `ns_try_init.column' inconsistently redefined
+compiler/state/native_init.inc:161: info: label `ns_try_init.column' originally defined here
+compiler/state/native_init.inc:166: error: label `ns_try_init.next' inconsistently redefined
+compiler/state/native_init.inc:166: info: label `ns_try_init.next' originally defined here
+compiler/state/native_init.inc:200: error: label `ns_try_init.identity' inconsistently redefined
+compiler/state/native_init.inc:200: info: label `ns_try_init.identity' originally defined here
+compiler/state/native_init.inc:228: error: label `ns_try_init.period' inconsistently redefined
+compiler/state/native_init.inc:228: info: label `ns_try_init.period' originally defined here
+compiler/state/native_init.inc:236: error: label `ns_try_init.min' inconsistently redefined
+compiler/state/native_init.inc:236: info: label `ns_try_init.min' originally defined here
+compiler/state/native_init.inc:238: error: label `ns_try_init.keys' inconsistently redefined
+compiler/state/native_init.inc:238: info: label `ns_try_init.keys' originally defined here
+compiler/state/native_init.inc:270: error: label `ns_try_init.skip_stride' inconsistently redefined
+compiler/state/native_init.inc:270: info: label `ns_try_init.skip_stride' originally defined here
+compiler/state/native_init.inc:287: error: label `ns_try_init.multi' inconsistently redefined
+compiler/state/native_init.inc:287: info: label `ns_try_init.multi' originally defined here
+compiler/state/native_init.inc:310: error: label `ns_try_init.done' inconsistently redefined
+compiler/state/native_init.inc:310: info: label `ns_try_init.done' originally defined here
+compiler/state/native_init.inc:314: error: label `ns_try_init.no' inconsistently redefined
+compiler/state/native_init.inc:314: info: label `ns_try_init.no' originally defined here
+compiler/state/native_init.inc:321: error: label `ni_dump_enter' inconsistently redefined
+compiler/state/native_init.inc:321: info: label `ni_dump_enter' originally defined here
+compiler/state/native_init.inc:324: error: label `ni_dump_enter.limit' inconsistently redefined
+compiler/state/native_init.inc:324: info: label `ni_dump_enter.limit' originally defined here
+compiler/state/native_init.inc:329: error: label `ni_dump_enter_end' inconsistently redefined
+compiler/state/native_init.inc:329: info: label `ni_dump_enter_end' originally defined here
+compiler/state/native_init.inc:330: error: label `ni_dump_reserve' inconsistently redefined
+compiler/state/native_init.inc:330: info: label `ni_dump_reserve' originally defined here
+compiler/state/native_init.inc:341: error: label `ni_dump_reserve.ready' inconsistently redefined
+compiler/state/native_init.inc:341: info: label `ni_dump_reserve.ready' originally defined here
+compiler/state/native_init.inc:342: error: label `ni_dump_leave' inconsistently redefined
+compiler/state/native_init.inc:342: info: label `ni_dump_leave' originally defined here
+compiler/state/native_init.inc:348: error: label `ni_dump_end' inconsistently redefined
+compiler/state/native_init.inc:348: info: label `ni_dump_end' originally defined here
+compiler/state/native_init.inc:353: error: label `ni_dump_pair' inconsistently redefined
+compiler/state/native_init.inc:353: info: label `ni_dump_pair' originally defined here
+compiler/state/native_init.inc:355: error: label `ni_dump_pair.offset' inconsistently redefined
+compiler/state/native_init.inc:355: info: label `ni_dump_pair.offset' originally defined here
+compiler/state/native_init.inc:378: error: label `ni_dump_pair.short' inconsistently redefined
+compiler/state/native_init.inc:378: info: label `ni_dump_pair.short' originally defined here
+compiler/state/native_init.inc:385: error: label `ni_dump_pair.changed' inconsistently redefined
+compiler/state/native_init.inc:385: info: label `ni_dump_pair.changed' originally defined here
+compiler/state/native_init.inc:388: error: label `ni_dump_pair.done' inconsistently redefined
+compiler/state/native_init.inc:388: info: label `ni_dump_pair.done' originally defined here
+compiler/state/native_init.inc:389: error: label `ni_dump_pair_end' inconsistently redefined
+compiler/state/native_init.inc:389: info: label `ni_dump_pair_end' originally defined here
+compiler/state/native_init.inc:391: error: label `ns_try_dump_pair' inconsistently redefined
+compiler/state/native_init.inc:391: info: label `ns_try_dump_pair' originally defined here
+compiler/state/native_init.inc:423: error: label `ns_try_dump_pair.no' inconsistently redefined
+compiler/state/native_init.inc:423: info: label `ns_try_dump_pair.no' originally defined here
+compiler/state/native_init.inc:430: error: label `ni_try_cycle' inconsistently redefined
+compiler/state/native_init.inc:430: info: label `ni_try_cycle' originally defined here
+compiler/state/native_init.inc:481: error: label `ni_try_cycle.no' inconsistently redefined
+compiler/state/native_init.inc:481: info: label `ni_try_cycle.no' originally defined here
+compiler/state/native_init.inc:488: error: label `ni_dump_medium' inconsistently redefined
+compiler/state/native_init.inc:488: info: label `ni_dump_medium' originally defined here
+compiler/state/native_init.inc:504: error: label `ni_dump_medium.other' inconsistently redefined
+compiler/state/native_init.inc:504: info: label `ni_dump_medium.other' originally defined here
+compiler/state/native_init.inc:506: error: label `ni_dump_medium.done' inconsistently redefined
+compiler/state/native_init.inc:506: info: label `ni_dump_medium.done' originally defined here
+compiler/state/native_init.inc:513: error: label `ni_dump_long' inconsistently redefined
+compiler/state/native_init.inc:513: info: label `ni_dump_long' originally defined here
+compiler/state/native_init.inc:551: error: label `ni_dump_long_end' inconsistently redefined
+compiler/state/native_init.inc:551: info: label `ni_dump_long_end' originally defined here
+compiler/state/native_scatter.inc:5: error: label `scatter_let' inconsistently redefined
+compiler/state/native_scatter.inc:5: info: label `scatter_let' originally defined here
+compiler/state/native_scatter.inc:6: error: label `scatter_let_mask' inconsistently redefined
+compiler/state/native_scatter.inc:6: info: label `scatter_let_mask' originally defined here
+compiler/state/native_scatter.inc:7: error: label `scatter_start' inconsistently redefined
+compiler/state/native_scatter.inc:7: info: label `scatter_start' originally defined here
+compiler/state/native_scatter.inc:8: error: label `scatter_end' inconsistently redefined
+compiler/state/native_scatter.inc:8: info: label `scatter_end' originally defined here
+compiler/state/native_scatter.inc:9: error: label `scatter_index' inconsistently redefined
+compiler/state/native_scatter.inc:9: info: label `scatter_index' originally defined here
+compiler/state/native_scatter.inc:10: error: label `scatter_value' inconsistently redefined
+compiler/state/native_scatter.inc:10: info: label `scatter_value' originally defined here
+compiler/state/native_scatter.inc:11: error: label `scatter_target' inconsistently redefined
+compiler/state/native_scatter.inc:11: info: label `scatter_target' originally defined here
+compiler/state/native_scatter.inc:17: error: label `ns_scatter_index' inconsistently redefined
+compiler/state/native_scatter.inc:17: info: label `ns_scatter_index' originally defined here
+compiler/state/native_scatter.inc:23: error: label `ns_scatter_index.local' inconsistently redefined
+compiler/state/native_scatter.inc:23: info: label `ns_scatter_index.local' originally defined here
+compiler/state/native_scatter.inc:33: error: label `ns_scatter_index.reject' inconsistently redefined
+compiler/state/native_scatter.inc:33: info: label `ns_scatter_index.reject' originally defined here
+compiler/state/native_scatter.inc:39: error: label `ns_try_scatter' inconsistently redefined
+compiler/state/native_scatter.inc:39: info: label `ns_try_scatter' originally defined here
+compiler/state/native_scatter.inc:60: error: label `ns_try_scatter.no' inconsistently redefined
+compiler/state/native_scatter.inc:60: info: label `ns_try_scatter.no' originally defined here
+compiler/state/native_virtual.inc:4: error: label `ns_plan_drift' inconsistently redefined
+compiler/state/native_virtual.inc:4: info: label `ns_plan_drift' originally defined here
+compiler/state/native_virtual.inc:45: error: label `ns_plan_drift.done' inconsistently redefined
+compiler/state/native_virtual.inc:45: info: label `ns_plan_drift.done' originally defined here
+compiler/state/native_virtual.inc:50: error: label `ns_try_virtual' inconsistently redefined
+compiler/state/native_virtual.inc:50: info: label `ns_try_virtual' originally defined here
+compiler/state/native_virtual.inc:98: error: label `ns_try_virtual.bounded' inconsistently redefined
+compiler/state/native_virtual.inc:98: info: label `ns_try_virtual.bounded' originally defined here
+compiler/state/native_virtual.inc:113: error: label `ns_try_virtual.check' inconsistently redefined
+compiler/state/native_virtual.inc:113: info: label `ns_try_virtual.check' originally defined here
+compiler/state/native_virtual.inc:123: error: label `ns_try_virtual.next' inconsistently redefined
+compiler/state/native_virtual.inc:123: info: label `ns_try_virtual.next' originally defined here
+compiler/state/native_virtual.inc:135: error: label `ns_try_virtual.no' inconsistently redefined
+compiler/state/native_virtual.inc:135: info: label `ns_try_virtual.no' originally defined here
+compiler/state/native_virtual.inc:138: error: label `ns_try_virtual.coefficients' inconsistently redefined
+compiler/state/native_virtual.inc:138: info: label `ns_try_virtual.coefficients' originally defined here
+compiler/state/native_virtual.inc:145: error: label `ns_try_virtual.form' inconsistently redefined
+compiler/state/native_virtual.inc:145: info: label `ns_try_virtual.form' originally defined here
+compiler/state/native_virtual.inc:161: error: label `ns_try_virtual.ok' inconsistently redefined
+compiler/state/native_virtual.inc:161: info: label `ns_try_virtual.ok' originally defined here
+compiler/state/native_virtual.inc:164: error: label `ns_try_virtual.skip' inconsistently redefined
+compiler/state/native_virtual.inc:164: info: label `ns_try_virtual.skip' originally defined here
+compiler/state/native_virtual.inc:172: error: label `ns_try_virtual.empty' inconsistently redefined
+compiler/state/native_virtual.inc:172: info: label `ns_try_virtual.empty' originally defined here
+compiler/state/native_virtual.inc:177: error: label `ns_virtual_dump' inconsistently redefined
+compiler/state/native_virtual.inc:177: info: label `ns_virtual_dump' originally defined here
+compiler/state/native_virtual.inc:189: error: label `ns_virtual_dump.bias' inconsistently redefined
+compiler/state/native_virtual.inc:189: info: label `ns_virtual_dump.bias' originally defined here
+compiler/state/native_virtual.inc:199: error: label `ns_virtual_dump.xor' inconsistently redefined
+compiler/state/native_virtual.inc:199: info: label `ns_virtual_dump.xor' originally defined here
+compiler/state/native_virtual.inc:209: error: label `ns_virtual_dump.progression' inconsistently redefined
+compiler/state/native_virtual.inc:209: info: label `ns_virtual_dump.progression' originally defined here
+compiler/state/native_virtual.inc:216: error: label `ns_virtual_dump.emit' inconsistently redefined
+compiler/state/native_virtual.inc:216: info: label `ns_virtual_dump.emit' originally defined here
+compiler/state/native_virtual.inc:226: error: label `ns_virtual_dump.no' inconsistently redefined
+compiler/state/native_virtual.inc:226: info: label `ns_virtual_dump.no' originally defined here

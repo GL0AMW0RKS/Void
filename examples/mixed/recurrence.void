@@ -1,0 +1,9 @@
+fn paths(n: int) -> int {
+    if n < 2 { return n }
+    return paths(n - 1) + paths(n - 2)
+}
+
+fn weighted(n: int) -> int {
+    if n < 2 { return 3 }
+    return 5 * weighted(n - 1) - weighted(n - 2) * 2
+}

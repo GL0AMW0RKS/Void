@@ -1,0 +1,2 @@
+state Tweet(group, retweets, reverse_index)
+query top = max(retweets) by group[1] tie reverse_index

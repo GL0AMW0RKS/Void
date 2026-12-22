@@ -1,0 +1,78 @@
+﻿import "./contracts.a" as contracts
+
+extern "C" fn malloc(size: i64) -> ptr
+extern "C" fn free(p: ptr)
+extern "C" fn memcpy(dst: ptr, src: ptr, n: i64)
+
+fn run(report: contracts.Report) {
+    suite = "system_io"
+
+    buf: ptr = malloc(64)
+    mem.write(buf, 0, 99)
+    copied: ptr = malloc(64)
+    memcpy(copied, buf, 8)
+    value: i64 = mem.read(copied, 0, 8)
+    contracts.expect_eq_i64(report, suite, "ffi_memory", value, 99)
+    free(buf)
+    free(copied)
+
+    write("./fixtures/data/runtime_note.txt", "Air runtime file")
+    content: str = read("./fixtures/data/runtime_note.txt")
+    contracts.expect_eq_str(report, suite, "file_write_read", content, "Air runtime file")
+
+    append("./fixtures/data/runtime_note.txt", "\nnext line")
+    lines: [str] = read_lines("./fixtures/data/runtime_note.txt", from: 1, to: 2)
+    contracts.expect_eq_str(report, suite, "file_line_1", lines[0], "Air runtime file")
+    contracts.expect_eq_str(report, suite, "file_line_2", lines[1], "next line")
+
+    missing = read_safe("./fixtures/data/missing.txt")
+    match missing {
+        case Ok(v) => contracts.record(report, suite, "file_missing", false, v)
+        case Err(e) => contracts.record(report, suite, "file_missing", true, e)
+    }
+
+    server = HttpServer.new(9100)
+    server.get("/") {
+        return "Air HTTP works"
+    }
+    server.get("/ping") {
+        return "pong"
+    }
+    server.get("/status/:code") { params ->
+        return params.code
+    }
+    server.start_async()
+
+    root = http.get("http://localhost:9100/")
+    ping = http.get("http://localhost:9100/ping")
+    fail = http.get("http://localhost:9100/status/418")
+
+    contracts.expect_eq_str(report, suite, "http_root", root.body, "Air HTTP works")
+    contracts.expect_eq_str(report, suite, "http_ping", ping.body, "pong")
+    contracts.expect_eq_str(report, suite, "http_status_echo", fail.body, "418")
+    server.stop()
+
+    db = Database.open("./fixtures/data/target.db")
+    schema = read("./fixtures/sql/schema.sql")
+    db.execute(schema)
+    db.execute("DELETE FROM users")
+    db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Alice", 25)
+    db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Bob", 30)
+    rows = db.query("SELECT * FROM users ORDER BY name")
+    contracts.expect_eq_i64(report, suite, "db_row_count", rows.len(), 2)
+    first = rows[0]
+    contracts.expect_eq_str(report, suite, "db_first_name", first.name, "Alice")
+    db.close()
+
+    results: [str] = []
+    go {
+        results.append("task A done")
+    }
+    go {
+        results.append("task B done")
+    }
+    wait_all()
+    sorted = results.sort()
+    contracts.expect_eq_str(report, suite, "concurrency_first", sorted[0], "task A done")
+    contracts.expect_eq_str(report, suite, "concurrency_second", sorted[1], "task B done")
+}

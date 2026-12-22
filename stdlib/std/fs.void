@@ -1,0 +1,106 @@
+// @void03
+/// Void Standard File Line-Editing Helpers (Section 11 of Complete Examples).
+
+pub fn append_file(path: string, line: string) {
+    old: string = read_file(path)
+    if len(old) == 0 {
+        write_file(path, line + "\n")
+    } else {
+        write_file(path, old + line + "\n")
+    }
+}
+
+// Split file content by '\n' into a vec of lines.
+pub fn split_lines(text: string) -> vec {
+    out: vec = vec(16)
+    n: int = len(text)
+    start: int = 0
+    i: int = 0
+    while i < n {
+        if char_at(text, i) == 10 {
+            push(out, text[start..i])
+            start = i + 1
+        }
+        i += 1
+    }
+    if start < n {
+        push(out, text[start..n])
+    }
+    return out
+}
+
+pub fn join_lines(lines: vec) -> string {
+    buf: string = ""
+    i: int = 0
+    while i < len(lines) {
+        item: string = lines[i] as string
+        buf = buf + item + "\n"
+        i += 1
+    }
+    return buf
+}
+
+pub fn insert_at(path: string, line: int, content: string) {
+    lines: vec = split_lines(read_file(path))
+    out: vec = vec(len(lines) + 2)
+    i: int = 0
+    inserted: int = 0
+    while i < len(lines) {
+        if i == line {
+            push(out, content)
+            inserted = 1
+        }
+        push(out, lines[i])
+        i += 1
+    }
+    if inserted == 0 {
+        push(out, content)
+    }
+    write_file(path, join_lines(out))
+}
+
+pub fn replace_line(path: string, line: int, content: string) {
+    lines: vec = split_lines(read_file(path))
+    out: vec = vec(len(lines))
+    idx: int = line - 1
+    i: int = 0
+    while i < len(lines) {
+        if i == idx {
+            push(out, content)
+        } else {
+            push(out, lines[i])
+        }
+        i += 1
+    }
+    write_file(path, join_lines(out))
+}
+
+pub fn delete_line(path: string, line: int) {
+    lines: vec = split_lines(read_file(path))
+    out: vec = vec(len(lines))
+    idx: int = line - 1
+    i: int = 0
+    while i < len(lines) {
+        if i != idx {
+            push(out, lines[i])
+        }
+        i += 1
+    }
+    write_file(path, join_lines(out))
+}
+
+/// Reads a 1-based inclusive line range [from..to] from path into a vec of strings.
+pub fn read_lines(path: string, from: int = 1, to: int = 1000000) -> vec {
+    lines: vec = split_lines(read_file(path))
+    out: vec = vec(16)
+    i: int = 0
+    while i < len(lines) {
+        ln: int = i + 1
+        if ln >= from && ln <= to {
+            push(out, lines[i])
+        }
+        i += 1
+    }
+    return out
+}
+// @end03

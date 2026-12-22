@@ -1,0 +1,35 @@
+struct Point {
+    x: int,
+    y: int,
+    label: string
+}
+
+struct Rect {
+    origin: Point,
+    width: int,
+    height: int
+}
+
+fn make_point(a: int, b: int, name: string) -> Point {
+    return Point { y: b, x: a, label: name }
+}
+
+fn area(r: Rect) -> int {
+    return r.width * r.height
+}
+
+p: Point = make_point(3, 4, "origin")
+print(p.x)
+print(p.y)
+print(p.label)
+
+p.x = 10
+print(p.x)
+
+r: Rect = Rect { origin: p, width: 5, height: 6 }
+print(r.origin.x)
+print(area(r))
+
+r.origin.y = 42
+print(r.origin.y)
+print(p.y)

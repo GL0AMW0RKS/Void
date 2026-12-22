@@ -1,0 +1,11 @@
+// A name first assigned inside a function becomes a function-scope slot; it does
+// not join the global table. (Functions must be declared before they are called.)
+missing = 7
+
+fn scratch() {
+    hidden = 42
+    return hidden
+}
+
+print(scratch())
+print(missing)

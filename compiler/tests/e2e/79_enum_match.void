@@ -1,0 +1,43 @@
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+enum ErrKind {
+    NotFound = 10,
+    Denied = 20,
+    Timeout = 30
+}
+
+fn check_access(level: int) -> Result<int, ErrKind> {
+    if level == 0 {
+        return err(ErrKind.NotFound)
+    }
+    if level == 1 {
+        return err(ErrKind.Denied)
+    }
+    return ok(level * 100)
+}
+
+c: Color = Color.Green
+match c {
+    Color.Red => print(1),
+    Color.Green => print(2),
+    Color.Blue => print(3),
+    _ => print(0)
+}
+
+r1 = check_access(0)
+if !is_ok(r1) {
+    match err_code(r1) {
+        ErrKind.NotFound => print(404),
+        ErrKind.Denied => print(403),
+        _ => print(500)
+    }
+}
+
+r2 = check_access(2)
+if is_ok(r2) {
+    print(200)
+}

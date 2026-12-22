@@ -1,0 +1,38 @@
+bits 64
+section .text
+global @R_@Q_add, @R_@Q_remove, @R_@Q_query
+@R_@Q_add:
+    mov r8d, [rdx+@G]
+    cmp r8d, @N
+    jae invalid
+    mov eax, [rdx+@S]
+    @M
+    shl rax, 32
+    mov r9d, [rdx+@T]
+    or rax, r9
+    cmp rax, [rcx+r8*8]
+    jae .done
+    mov [rcx+r8*8], rax
+.done:
+    ret
+@R_@Q_remove:
+    mov r8d, [rdx+@G]
+    cmp r8d, @N
+    jae invalid
+    mov eax, [rdx+@S]
+    @M
+    shl rax, 32
+    mov r9d, [rdx+@T]
+    or rax, r9
+    cmp rax, [rcx+r8*8]
+    sete al
+    movzx eax, al
+    ret
+@R_@Q_query:
+    cmp edx, @N
+    jae invalid
+    mov edx, edx
+    mov eax, [rcx+rdx*8]
+    ret
+invalid:
+    ud2

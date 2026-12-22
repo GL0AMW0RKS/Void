@@ -1,0 +1,9 @@
+// Functions can read globals; the comparison result prints as 1/0.
+limit = 3
+
+fn over(n) {
+    return n > limit
+}
+
+print(over(5))
+print(over(1))

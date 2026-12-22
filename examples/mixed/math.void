@@ -1,0 +1,13 @@
+// @void03
+fn weighted(a,b,c,d,e,f,g,h) => a + b*2 + c*3 + d*4 + e*5 + f*6 + g*7 + h*8
+fn triangular(n) {
+    total = 0
+    for i in 0..n {
+        total = total + i
+    }
+    return total
+}
+
+extern fn score(a,b,c,d,e,f,g,h)
+fn adjusted(n) => n + score(1,2,3,4,5,6,7,n)
+// @end03

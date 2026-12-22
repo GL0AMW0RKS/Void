@@ -1,0 +1,11 @@
+// `let` declares in the current scope, so a function-local can shadow a global.
+let total = 100
+
+fn with_local() {
+    let total = 1
+    total = total + 41
+    return total
+}
+
+print(with_local())
+print(total)

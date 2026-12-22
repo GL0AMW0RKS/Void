@@ -1,0 +1,9 @@
+// @void03
+/// Standalone entry point for the pure-Void x86-64 COFF assembler (voidas).
+/// Reads /in.asm and writes Win64 AMD64 COFF /out.obj.
+import "tools/voidas/voidas.void"
+
+src = read_file("/in.asm")
+sz = voidas_assemble_coff(src, "/out.obj")
+print(sz)
+// @end03

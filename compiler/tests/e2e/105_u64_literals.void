@@ -1,0 +1,18 @@
+// Untyped integer literals above i64::MAX are typed u64 and print unsigned.
+print(18446744073709551615)
+print(9223372036854775808)
+print(0xFFFFFFFFFFFFFFFF)
+
+// i64 range still prints signed, and explicit annotations always win.
+print(9223372036854775807)
+print(-1)
+print(5)
+x: int = 18446744073709551615
+print(x)
+
+// arithmetic keeps the unsigned sense
+print(18446744073709551615 - 1)
+
+// bitwise not stays signed
+print(~0)
+print(~5 & 255)

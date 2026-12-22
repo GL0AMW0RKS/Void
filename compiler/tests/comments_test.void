@@ -1,0 +1,4 @@
+; semicolon comment
+# hash comment
+// slash comment
+print 42

@@ -1,0 +1,80 @@
+// ============================================================
+// 05 Structures
+// Declarations / Nesting / Literals / Field Reading and Writing / impl Methods / Modifying self
+// ============================================================
+
+struct Point {
+    x: int,
+    y: int
+}
+
+// Nested structure
+struct Rect {
+    origin: Point,
+    width: int,
+    height: int
+}
+
+struct Tagged {
+    name: string,
+    score: int
+}
+
+// impl: The method has self and can modify fields
+impl Point {
+    pub fn len2(self) -> int {
+        return self.x * self.x + self.y * self.y
+    }
+    pub fn move_by(self, dx: int, dy: int) {
+        self.x = self.x + dx
+        self.y = self.y + dy
+    }
+}
+
+impl Rect {
+    pub fn area(self) -> int {
+        return self.width * self.height
+    }
+}
+
+// Using structures as parameters and return values
+fn make_point(a: int, b: int) -> Point {
+    return Point { x: a, y: b }
+}
+
+p: Point = make_point(3, 4)
+print(p.x)
+print(p.y)
+print(p.len2())
+
+p.move_by(1, 1)
+print(p.x)
+print(p.y)
+print(p.len2())
+
+// Literal: Field order does not matter
+q: Point = Point { y: 9, x: 7 }
+print(q.x)
+print(q.y)
+
+// Nested Field Access and Assignment
+r: Rect = Rect { origin: p, width: 5, height: 6 }
+print(r.origin.x)
+print(r.origin.y)
+print(r.area())
+
+r.origin.y = 42
+print(r.origin.y)
+print(p.y)          // Structs have reference semantics: modifying a nested field modifies the same object.
+
+// Array of structures: Accessing element fields
+struct Cell { v: int }
+cells: [Cell] = [Cell { v: 10 }, Cell { v: 20 }, Cell { v: 30 }]
+print(cells[0].v)
+print(cells[2].v)
+print(len(cells))
+
+// String field
+t: Tagged = Tagged { name: "void", score: 100 }
+print(t.name)
+print(t.score)

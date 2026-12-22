@@ -1,0 +1,43 @@
+// Logical operators and compound assignment.
+a = 1
+b = 0
+if a && b {
+    print(100)
+} else {
+    print(200)
+}
+if a || b {
+    print(201)
+} else {
+    print(202)
+}
+if !b {
+    print(203)
+}
+if !(a && b) {
+    print(204)
+}
+
+x = 10
+x += 5
+print(x)
+x -= 3
+print(x)
+x *= 2
+print(x)
+x /= 4
+print(x)
+
+count = 0
+for i in 0..5 {
+    if i % 2 == 0 && i > 0 {
+        count += 1
+    }
+}
+print(count)
+
+n = 7
+while n > 1 && n % 2 == 1 {
+    n = n - 2
+}
+print(n)

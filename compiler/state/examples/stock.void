@@ -1,0 +1,13 @@
+// StockPrice public example. An update replaces any previous price at this time.
+state quotes(market, timestamp, price)
+query current = max(timestamp) by market[1] tie price
+query maximum = max(price) by market[1] tie price
+query minimum = min(price) by market[1] tie price
+put quotes[1] = (0, 1, 10)
+put quotes[2] = (0, 2, 5)
+print(current(0))
+print(maximum(0))
+put quotes[1] = (0, 1, 3)
+print(maximum(0))
+put quotes[4] = (0, 4, 2)
+print(minimum(0))

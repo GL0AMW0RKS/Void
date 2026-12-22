@@ -1,0 +1,8 @@
+type Id = int
+type Name = string
+type Dictionary = {string: Name}
+fn identity(n: Id) -> Id { return n }
+print(identity(42))
+words: Dictionary = map()
+words["key"] = "ok"
+print(words["key"])

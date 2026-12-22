@@ -1,0 +1,12 @@
+user32 = DLL.load("user32.dll")
+res = user32.MessageBox(0, "Greetings from Void", "Info", 0)
+print(res)
+
+k32 = DLL.load("kernel32.dll")
+print(k32.GetTickCount())
+
+libc = DLL.load("/lib/x86_64-linux-gnu/libc.so.6")
+pid = libc.getpid()
+if pid > 0 {
+    print("pid_ok")
+}

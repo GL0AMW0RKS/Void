@@ -1,0 +1,9 @@
+// A parameter is function-scope: it shadows a global of the same name.
+value = 9
+
+fn show(value) {
+    return value * 2
+}
+
+print(show(5))
+print(value)

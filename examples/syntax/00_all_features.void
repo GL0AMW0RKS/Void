@@ -1,0 +1,359 @@
+// ============================================================
+// 00 Full Feature Overview: A Single File Covering All Void Syntax
+// Build: voidc build 00_all_features.void
+// Run: ./00_all_features
+// ============================================================
+import std.math
+import std.str
+import std.collections
+
+// ============ 1. Types and Annotations ============
+print("== types ==")
+n: int = 42
+u: u64 = 18446744073709551615
+f: float = 2.5
+s: string = "Void"
+c: char = 'V'
+b: bool = true
+b8: i8 = 300                     // Truncates to 44.
+w8: u8 = 256                     // Truncates to 0.
+print(n)
+print(u)
+print(f)
+print(s)
+print(c)
+print(b)
+print(b8)
+print(w8)
+print(sizeof(i8))
+print(sizeof(i32))
+print(sizeof(u64))
+const LIMIT: int = 1024
+print(LIMIT)
+print(f as int)
+
+// ============ 2. Operators ============
+print("== operators ==")
+print(17 + 5)
+print(17 - 5)
+print(17 * 5)
+print(17 / 5)
+print(17 % 5)
+print(12 & 10)
+print(12 | 3)
+print(12 ^ 10)
+print(1 << 4)
+print(256 >> 3)
+print(~0)
+print(0xFF)
+print(0b1010)
+print(0o17)
+print(3 > 2)
+print(1 == 1 and not false)
+print(n >= 60 ? "big" : "small")
+
+// ============ 3. Control Flow ============
+print("== control ==")
+score: int = 88
+if score >= 90 {
+    print("A")
+} elif score >= 75 {
+    print("B")
+} else {
+    print("C")
+}
+if score >= 60: print("pass")
+
+i: int = 0
+while i < 3 {
+    i = i + 1
+}
+print(i)
+
+acc: int = 0
+for k in 1..5 {
+    acc = acc + k
+}
+print(acc)
+
+cnt: int = 0
+loop 3 {
+    cnt = cnt + 1
+}
+print(cnt)
+
+found: int = 0
+outer: for x in 1..5 {
+    for y in 1..5 {
+        if x * y == 6 {
+            found = x * 10 + y
+            break outer
+        }
+    }
+}
+print(found)
+
+skip: int = 0
+for k in 0..10 {
+    if k == 5 { break }
+    if k % 2 == 0 { continue }
+    skip = skip + k
+}
+print(skip)
+
+// ============ 4. Functions / Generics / Closures ============
+print("== functions ==")
+fn add(a: int, b: int) -> int { return a + b }
+fn sq(x: int) -> int => x * x
+fn scale(x: int, factor: int = 10) -> int { return x * factor }
+fn rect(w: int, h: int) -> int { return w * h }
+fn count_args(first: int, ...) -> int { return first }
+fn identity<T>(x: T) -> T { return x }
+fn make_adder(k: int) -> fn(int) -> int {
+    return fn(x: int) -> int { return x + k }
+}
+fn fact(k: int) -> int {
+    if k <= 1 { return 1 }
+    return k * fact(k - 1)
+}
+
+print(add(3, 4))
+print(sq(5))
+print(scale(3))
+print(scale(3, 2))
+print(rect(h: 3, w: 4))
+print(count_args(1, 2, 3))
+print(identity(7))
+print(identity("text"))
+add7: fn(int) -> int = make_adder(7)
+print(add7(3))
+print(fact(6))
+
+// Generic structure
+struct Box<T> {
+    value: T
+}
+bi: Box<int> = Box<int> { value: 99 }
+bs: Box<string> = Box<string> { value: "boxed" }
+print(bi.value)
+print(bs.value)
+bi.value = 100
+print(bi.value)
+
+// ============ 5. Struct / impl ============
+print("== structs ==")
+struct Point {
+    x: int,
+    y: int
+}
+struct Rect {
+    origin: Point,
+    width: int,
+    height: int
+}
+impl Point {
+    pub fn len2(self) -> int { return self.x * self.x + self.y * self.y }
+    pub fn move_by(self, dx: int, dy: int) {
+        self.x = self.x + dx
+        self.y = self.y + dy
+    }
+}
+impl Rect {
+    pub fn area(self) -> int { return self.width * self.height }
+}
+p: Point = Point { x: 3, y: 4 }
+print(p.x)
+print(p.len2())
+p.move_by(1, 1)
+print(p.x)
+print(p.len2())
+r: Rect = Rect { origin: p, width: 5, height: 6 }
+print(r.origin.x)
+print(r.area())
+
+// Struct Array + Element Field
+struct Cell { v: int }
+cells: [Cell] = [Cell { v: 10 }, Cell { v: 20 }, Cell { v: 30 }]
+print(cells[0].v)
+print(cells[2].v)
+print(len(cells))
+
+// ============ 6. Enum / match ============
+print("== enums ==")
+enum Color { Red, Green, Blue }
+enum ErrKind { NotFound = 404, Denied = 403 }
+enum Shape { Circle(float), Rect(float, float), Empty }
+
+col: Color = Color.Green
+match col {
+    Color.Red => print("red"),
+    Color.Green => print("green"),
+    Color.Blue => print("blue")
+}
+ek: ErrKind = ErrKind.NotFound
+print(ek as int)
+
+sh1: Shape = Shape.Circle(2.0)
+sh2: Shape = Shape.Rect(3.0, 4.0)
+match sh1 {
+    Shape.Circle(rad) => print(rad * rad * 3.0),
+    Shape.Rect(wv, hv) => print(wv * hv),
+    Shape.Empty => print(0.0)
+}
+match sh2 {
+    Shape.Circle(rad) => print(rad * rad * 3.0),
+    Shape.Rect(wv, hv) => print(wv * hv),
+    Shape.Empty => print(0.0)
+}
+
+m: int = 42
+match m {
+    0 => print("zero"),
+    1..10 => print("small"),
+    41..50 => print("answer"),
+    _ => print("other")
+}
+odd: int = 7
+match odd {
+    x if x % 2 == 0 => print("even"),
+    x if x > 5 => print("odd big"),
+    _ => print("odd small")
+}
+label: string = "void"
+match label {
+    "void" => print("matched"),
+    _ => print("other")
+}
+
+// ============ 7. Sets ============
+print("== collections ==")
+nums: [int] = [10, 20, 30, 40]
+print(nums[0])
+print(len(nums))
+part: [int] = nums[1..3]
+print(len(part))
+
+lst: list = list()
+push(lst, 1)
+push(lst, 2)
+push(lst, 3)
+print(len(lst))
+print(pop(lst))
+print(len(lst))
+
+acc2: int = 0
+for v in nums {
+    acc2 = acc2 + v
+}
+print(acc2)
+idx: int = 0
+for pos, val in nums {
+    idx = idx + pos * 100 + val
+}
+print(idx)
+
+ages: {string: int} = map()
+ages["alice"] = 30
+ages["bob"] = 25
+print(ages["alice"])
+print(has(ages, "bob"))
+print(has(ages, "carol"))
+
+t: tuple = (7, 8, 9)
+print(t[0])
+print(t[1])
+print(len(t))
+
+str1: string = "hello world"
+print(str1[0..5])
+print(char_at(str1, 1))
+print(str_find(str1, "world"))
+print(int_to_str(123))
+
+// ============ 8. Error Handling ============
+print("== errors ==")
+enum DbError { NotFound, Denied }
+
+fn load(id: int) -> Result<int, DbError> {
+    if id <= 0 { return err(DbError.NotFound) }
+    if id > 100 { return err(DbError.Denied) }
+    return ok(id * 10)
+}
+fn twice(id: int) -> Result<int, DbError> {
+    v: int = load(id)?
+    return ok(v * 2)
+}
+r1: Result<int, DbError> = load(5)
+print(is_ok(r1))
+print(err_code(r1))
+r2: Result<int, DbError> = load(0)
+print(is_ok(r2))
+print(err_code(r2))
+print(is_ok(twice(3)))
+print(is_ok(twice(0)))
+
+// ============ 9. Pointers and Memory ============
+print("== memory ==")
+fn swap(pa: int, pb: int) {
+    tmp: int = *pa
+    *pa = *pb
+    *pb = tmp
+}
+va: int = 10
+vb: int = 20
+swap(&va, &vb)
+print(va)
+print(vb)
+
+x: int = 5
+px: int = &x
+print(*px)
+*px = 9
+print(x)
+
+slot: int = 0
+unsafe {
+    mem.write(&slot, 0x1234)
+    print(mem.read(&slot, 4))
+    print(mem.read(&slot, 1))
+}
+struct Pair { a: int, b: int }
+print(sizeof(Pair))
+print(alignof(Pair))
+
+// ============ 10. File ============
+print("== files ==")
+write_file("/tmp/void_all.txt", "alpha\nbeta\n")
+content: string = read_file("/tmp/void_all.txt")
+print(len(content))
+
+import std.file
+fw: File = File.open("/tmp/void_all_obj.txt", "w")
+fw.put("hello")
+fw.flush()
+print(fw.tell())
+fw.close()
+fr: File = File.open("/tmp/void_all_obj.txt", "r")
+back: string = fr.read()
+print(back)
+fr.close()
+
+// ============ 11. Standard Library ============
+print("== stdlib ==")
+print(min(12, 7))
+print(max(12, 7))
+print(clamp(25, 0, 10))
+print(pow_int(2, 10))
+print(gcd(48, 18))
+print(abs(-9))
+print(str_contains("hello void", "void"))
+print(starts_with("hello void", "hello"))
+print(str_repeat("ab", 3))
+lv: list = list()
+push(lv, 5)
+push(lv, 1)
+print(vec_sum(lv))
+print(vec_max(lv))
+print(join_ints(lv, ","))
+
+print("== done ==")

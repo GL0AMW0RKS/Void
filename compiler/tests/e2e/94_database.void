@@ -1,0 +1,48 @@
+import std.db
+
+db = Database.open("/app.db")
+db.execute("""
+    CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY,
+        name TEXT,
+        age INTEGER
+    )
+""")
+
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Alice", 25)
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Bob", 30)
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Charlie", 22)
+
+// Query one
+u = db.query_one("SELECT * FROM users WHERE name = ?", "Alice")
+print(u.name)
+print(u.age)
+
+// Update & Delete
+db.execute("UPDATE users SET age = ? WHERE name = ?", "Alice", 26)
+db.execute("DELETE FROM users WHERE id = ?", "", 3)
+
+// Transaction commit
+db.transaction(fn() -> int {
+    db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Dave", 28)
+    return 0
+})
+
+// Transaction rollback on non-zero return
+db.transaction(fn() -> int {
+    db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "Ghost", 99)
+    return 1
+})
+
+// Query builder: where age > 20, order_by desc, limit 2
+users = db.table("users").where_gt("age", 20).order_by("age", desc: true).limit(2).get()
+users.each(fn(row: DbRow) -> int {
+    print(row.name)
+    print(row.age)
+    return 0
+})
+
+// Verify persisted file content
+saved = read_file("/app.db")
+print(str_contains(saved, "Dave|28"))
+print(str_contains(saved, "Ghost|99"))

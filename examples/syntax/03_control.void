@@ -1,0 +1,68 @@
+// ============================================================
+// 03 Control Flow
+// if / elif / else (support colon single line), while, for, loop, break, continue, labels
+// ============================================================
+
+score: int = 88
+if score >= 90 {
+    print("A")
+} elif score >= 75 {
+    print("B")
+} else {
+    print("C")
+}
+
+// Colon single-line writing
+if score >= 60: print("pass")
+
+// while
+i: int = 0
+while i < 3 {
+    print(i)
+    i = i + 1
+}
+
+// for interval: left-closed, right-open
+acc: int = 0
+for k in 1..5 {
+    acc = acc + k
+}
+print(acc)
+
+// loop a fixed number of times
+n: int = 0
+loop 3 {
+    n = n + 1
+}
+print(n)
+
+// break / continue
+acc2: int = 0
+for k in 0..10 {
+    if k == 5 { break }
+    if k % 2 == 0 { continue }
+    acc2 = acc2 + k
+}
+print(acc2)
+
+// Label loop: break out of multiple levels
+found: int = 0
+outer: for x in 1..5 {
+    for y in 1..5 {
+        if x * y == 6 {
+            found = x * 10 + y
+            break outer
+        }
+    }
+}
+print(found)
+
+// Label continue: Skip to the next iteration of the outer loop
+hits: int = 0
+row: for x in 0..4 {
+    for y in 0..4 {
+        if y == 2 { continue row }
+        hits = hits + 1
+    }
+}
+print(hits)

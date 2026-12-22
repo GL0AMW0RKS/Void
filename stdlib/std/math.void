@@ -1,0 +1,66 @@
+// @void03
+/// Void Standard Library: std.math
+/// Integer math utilities written in pure Void.
+
+/// Returns the smaller of two integers.
+pub fn min(a: int, b: int) -> int {
+    if a < b {
+        return a
+    }
+    return b
+}
+
+/// Returns the larger of two integers.
+pub fn max(a: int, b: int) -> int {
+    if a > b {
+        return a
+    }
+    return b
+}
+
+/// Clamps x to the inclusive range [lo, hi].
+pub fn clamp(x: int, lo: int, hi: int) -> int {
+    if x < lo {
+        return lo
+    }
+    if x > hi {
+        return hi
+    }
+    return x
+}
+
+/// Computes base raised to non-negative integer exponent exp.
+pub fn pow_int(base: int, exp: int) -> int {
+    result: int = 1
+    b: int = base
+    e: int = exp
+    while e > 0 {
+        if (e & 1) != 0 {
+            result = result * b
+        }
+        b = b * b
+        e = e >> 1
+    }
+    return result
+}
+
+/// Computes the greatest common divisor of two non-negative integers.
+pub fn gcd(a: int, b: int) -> int {
+    x: int = abs(a)
+    y: int = abs(b)
+    while y != 0 {
+        t: int = x % y
+        x = y
+        y = t
+    }
+    return x
+}
+
+/// Computes the least common multiple of two integers.
+pub fn lcm(a: int, b: int) -> int {
+    if a == 0 || b == 0 {
+        return 0
+    }
+    return abs(a / gcd(a, b) * b)
+}
+// @end03

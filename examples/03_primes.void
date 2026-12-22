@@ -1,0 +1,20 @@
+// Functions, loops and early exit.
+fn is_prime(n: int) -> int {
+    if n < 2 {
+        return 0
+    }
+    for d in 2..n {
+        if n % d == 0 {
+            return 0
+        }
+    }
+    return 1
+}
+
+count: int = 0
+for n in 2..100 {
+    if is_prime(n) == 1 {
+        count += 1
+    }
+}
+print(count)

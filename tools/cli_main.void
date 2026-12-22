@@ -1,0 +1,17 @@
+// @void03
+import "voidc_cli.void"
+
+fn main() -> int {
+    av: [string] = args()
+    if len(av) == 2 {
+        print(voidc_version())
+        return 0
+    }
+    if len(av) != 4 { return 2 }
+    if av[1] == "new" { voidc_new_project(av[2],av[3]) }
+    elif av[1] == "doc" { voidc_gen_doc(av[2],av[3]) }
+    elif av[1] == "web" { return 1 - voidc_build_web(av[2],av[3]) }
+    else { return 2 }
+    return 0
+}
+// @end03

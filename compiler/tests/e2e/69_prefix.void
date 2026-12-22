@@ -1,0 +1,14 @@
+fn fold(n) {
+    v = 3
+    for k in 0..n { v = v + k }
+    return v
+}
+fn cost(n,p) {
+    total = 0
+    for i in 0..n { total = total + fold(10 + i / p) }
+    return total
+}
+print(cost(11,3))
+print(cost(4,0-2))
+print(cost(0,0))
+print(cost(4096,1))

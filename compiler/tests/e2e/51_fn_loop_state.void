@@ -1,0 +1,21 @@
+// Loop records and the array pool must be globally unique: a function body must
+// not reuse a top-level loop index, and an array literal allocates count*8+8.
+fn sum_to(n) {
+    s = 0
+    for d in 0..n {
+        s = s + d
+    }
+    return s
+}
+total = 0
+for i in 0..4 {
+    total = total + sum_to(i)
+}
+print(total)
+
+fn pick(a) {
+    xs = [7, 8, 9]
+    return xs[a]
+}
+print(pick(0))
+print(pick(2))

@@ -1,0 +1,18 @@
+// Module scoping: a user's global keeps its own type even when an imported
+// module declares a local/parameter with the same name.
+import std.fs
+import std.file
+import std.str
+
+s: File = File.open("/tmp/void_scope.txt", "w")
+s.put("x")
+s.flush()
+s.close()
+
+s2: string = read_file("/tmp/void_scope.txt")
+print(s2)
+
+// std.fs exports must be reachable (pub) and its internals must not leak.
+print(str_contains("ok", "k"))
+insert_at("/tmp/void_scope2.txt", 0, "first")
+print(len(read_file("/tmp/void_scope2.txt")) > 0)

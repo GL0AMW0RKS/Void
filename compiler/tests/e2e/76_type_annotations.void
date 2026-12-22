@@ -1,0 +1,20 @@
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+fn greet(name: string) -> string => "hi " + name
+
+fn scale(x: float) -> float {
+    return x * 2.0
+}
+
+x: int = 10
+let y: int = 20
+let s: string = greet("void")
+let f: float = scale(1.5)
+let ok_flag: bool = true
+
+print(add(x, y))
+print(s)
+print(f)
+print(ok_flag)

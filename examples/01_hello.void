@@ -1,0 +1,3 @@
+// write leaves the cursor on this line. print ends it with a newline.
+write("hello, ")
+print("void")

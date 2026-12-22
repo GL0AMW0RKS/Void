@@ -1,0 +1,19 @@
+// FoodRatings example. Slot and name_rank follow dictionary order.
+state foods(cuisine, name_rank, rating)
+query highest = max(rating) by cuisine[3] tie name_rank
+query lowest = min(rating) by cuisine[3] tie name_rank
+put foods[0] = (2, 0, 7)
+put foods[1] = (2, 1, 9)
+put foods[2] = (1, 2, 12)
+put foods[3] = (0, 3, 15)
+put foods[4] = (1, 4, 14)
+put foods[5] = (1, 5, 8)
+print(highest(2))
+print(highest(1))
+foods[5].rating = 16
+print(highest(1))
+foods[4].rating = 16
+print(highest(1))
+print(lowest(1))
+delete foods[4]
+print(highest(1))

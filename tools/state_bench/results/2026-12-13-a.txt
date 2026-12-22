@@ -1,0 +1,88 @@
+
+--- single ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 5.575 ms, ratio to auto 1.091x
+C++ ordered: 5.174 ms, ratio to auto 1.013x
+auto: 5.110 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED single
+
+--- pools ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 5.206 ms, ratio to auto 1.164x
+C++ ordered: 4.575 ms, ratio to auto 1.022x
+auto: 4.475 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED pools
+
+--- permuted ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+C++ trees: 5.110 ms, ratio to auto 1.135x
+C++ inverse: 4.601 ms, ratio to auto 1.022x
+auto: 4.502 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED permuted
+
+--- irregular ---
+untimed probe mode, samples, rounds, winner, uses, misses, rejects 0 0 0 0 0 0 0 generated uses 0
+untimed fallback probe mode, samples, rounds, winner, uses, misses, rejects 3 12 6 3 5943 0 0 generated uses 5943
+C++ trees: 7.251 ms, ratio to auto 1.028x
+auto: 7.052 ms, ratio to auto 1.000x
+hand-tuned speedup target missed
+FAILED irregular
+
+--- world ---
+Compiling...
+Debug: Parse OK
+Debug: Codegen OK
+Debug: output OK
+Done!
+C++ hand-tuned: median 8.068 ms, range 7.227..10.947
+  child CPU median 6.324 ms
+Void native: median 7.270 ms, range 6.356..11.556
+  child CPU median 5.496 ms
+Void speedup over hand-tuned C++: 1.110x
+Void faster than hand-tuned C++ in 86/90 paired rounds
+hand-tuned target missed: 1.110x < 10x
+FAILED world
+
+--- phases ---
+untimed JIT probe: mode, samples, rounds, winner, uses, misses, rejects 2 12 4 3 3088 0 0 final costs 959 542 751 417 generated uses 2064 vector candidate 1 dense writes 8
+C++ fixed phase totals in ms, excluding setup/dump (dense, sparse)
+scan 0.660 24.225
+tree 6.019 0.064
+blocks 0.744 0.232
+C++ calibration ms, rows dense, columns sparse: scan tree blocks
+scan 30.845 6.608 7.177
+tree 36.609 12.015 12.355
+blocks 31.329 6.757 6.600
+C++ scan/scan: 29.565 ms
+C++ scan/tree: 5.298 ms
+C++ scan/blocks: 5.583 ms
+C++ tree/scan: 35.061 ms
+C++ tree/tree: 10.462 ms
+C++ tree/blocks: 11.520 ms
+C++ blocks/scan: 29.733 ms
+C++ blocks/tree: 5.471 ms
+C++ blocks/blocks: 5.470 ms
+C++ burst/tree: 5.178 ms
+C++ burst/blocks: 6.011 ms
+Void auto: 5.052 ms
+Void flat: 11.964 ms
+Void blocks: 5.059 ms
+Void auto without JIT: 5.868 ms
+Void flat without JIT: 24.922 ms
+Void blocks without JIT: 5.440 ms
+Void auto without scatter: 6.328 ms
+Void auto without history: 5.100 ms
+vs fixed ('blocks', 'blocks'): 1.083x, vs phase-aware ('blocks', 'blocks'): 1.083x
+vs explicitly switched ('scan', 'tree'): 1.049x
+vs fastest C++ burst/tree: 1.025x
+rounds faster than C++ burst/tree: 56/90, median paired ratio 1.025x
+Void auto history vs history disabled: 1.010x
+Void auto scatter vs scalar writes: 1.253x
+Void auto JIT vs same index without JIT: 1.162x
+Void flat JIT vs same index without JIT: 2.083x
+Void blocks JIT vs same index without JIT: 1.075x
+hand-tuned speedup target missed
+FAILED phases

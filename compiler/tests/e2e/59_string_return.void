@@ -1,0 +1,6 @@
+// Strings can be returned from functions now (literal case).
+fn greet() {
+    return "hello"
+}
+print(greet())
+print(len(greet()))

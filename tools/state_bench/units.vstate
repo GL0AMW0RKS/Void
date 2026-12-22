@@ -1,0 +1,3 @@
+state Unit(id, team, hp, x, y, dx, dy)
+query weakest = min(hp) by team[32] tie id
+tick x += dx, y += dy

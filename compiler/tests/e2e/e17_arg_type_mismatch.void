@@ -1,0 +1,4 @@
+fn takes_int(n: int) -> int {
+    return n + 1
+}
+print(takes_int("hello"))

@@ -1,0 +1,23 @@
+validated min first tie 1 fused 97 switches 6
+validated min first tie 14 fused 97 switches 7
+validated max first tie 1 fused 97 switches 6
+validated max first tie 14 fused 97 switches 7
+untimed progression loops 32 cached 31
+untimed search rounds 16 misses 0 rejects 0 fused 362 switches 31
+C++ packed: 16.300 ms, ratio to auto 2.335x
+C++ split: 9.347 ms, ratio to auto 1.339x
+C++ sparse: 8.088 ms, ratio to auto 1.159x
+C++ analytic: 7.018 ms, ratio to auto 1.005x
+Void auto: 6.981 ms, ratio to auto 1.000x
+Void without drift: 8.681 ms, ratio to auto 1.244x
+Void without coefficient reuse: 7.339 ms, ratio to auto 1.051x
+Void without drift and OUTLIER: 8.614 ms, ratio to auto 1.234x
+Void without drift and SHAPE_CACHE: 12.724 ms, ratio to auto 1.823x
+Void without drift and STABLE_HORIZON: 9.129 ms, ratio to auto 1.308x
+Void without drift and FUSED_EACH: 9.011 ms, ratio to auto 1.291x
+Void without drift and SCAN_SPAN: 8.544 ms, ratio to auto 1.224x
+Void without drift and PACKED_VECTOR: 11.706 ms, ratio to auto 1.677x
+Void without drift and VECTOR_EACH: 8.499 ms, ratio to auto 1.217x
+Void without drift and TUNE: 17.097 ms, ratio to auto 2.449x
+faster than C++ analytic in 44/90 rounds
+hand-tuned speedup target missed

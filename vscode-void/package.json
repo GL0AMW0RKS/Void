@@ -1,0 +1,63 @@
+{
+  "name": "void-lang",
+  "displayName": "Void Language",
+  "description": "Syntax highlighting, bracket matching, and snippets for the Void 1.0 programming language (.void)",
+  "version": "1.0.1",
+  "publisher": "voidlang",
+  "license": "MIT",
+  "icon": "images/void-icon.png",
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": [
+    "Programming Languages",
+    "Snippets",
+    "Themes"
+  ],
+  "keywords": [
+    "void",
+    "void-lang",
+    "syntax",
+    "icon-theme"
+  ],
+  "contributes": {
+    "languages": [
+      {
+        "id": "void",
+        "aliases": [
+          "Void",
+          "void"
+        ],
+        "extensions": [
+          ".void",
+          ".vd"
+        ],
+        "icon": {
+          "light": "./images/void-tree-icon.svg",
+          "dark": "./images/void-tree-icon.svg"
+        },
+        "configuration": "./language-configuration.json"
+      }
+    ],
+    "iconThemes": [
+      {
+        "id": "void-icons",
+        "label": "Void File Icons",
+        "path": "./icons/void-file-icon-theme.json"
+      }
+    ],
+    "grammars": [
+      {
+        "language": "void",
+        "scopeName": "source.void",
+        "path": "./syntaxes/void.tmLanguage.json"
+      }
+    ],
+    "snippets": [
+      {
+        "language": "void",
+        "path": "./snippets/void.json"
+      }
+    ]
+  }
+}

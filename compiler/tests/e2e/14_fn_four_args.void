@@ -1,0 +1,2 @@
+fn quad(a, b, c, d) => a + b * c - d
+print(quad(2, 3, 4, 5))

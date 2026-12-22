@@ -1,0 +1,9 @@
+// Only the first matching arm runs. _ covers all other values.
+fn classify(n: int) -> int {
+    return match n {
+        0 => 0,
+        1 => 1,
+        _ => 2
+    }
+}
+for i in 0..4 { print(i |> classify) }

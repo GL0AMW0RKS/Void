@@ -1,0 +1,14 @@
+// @void03
+/// Void Standard Library: std.io
+/// File and console IO helpers.
+
+/// Reads entire file contents into a string.
+pub fn read_all(path: string) -> string {
+    return read_file(path)
+}
+
+/// Writes string data to a file.
+pub fn write_all(path: string, data: string) {
+    write_file(path, data)
+}
+// @end03

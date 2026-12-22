@@ -1,0 +1,26 @@
+fn bump(v: u8) -> u8 { return v + 1 }
+fn narrow(v: int) -> int16 { return v }
+a: i8 = 300
+b: u16 = -1
+c: i32 = 4294967295
+d: u64 = 18446744073709551615
+print(a)
+print(b)
+print(c)
+print(d)
+print(d / 3)
+print(d % 7)
+print(d > 1)
+print(d >> 63)
+a += 100
+print(a)
+print(b + 1)
+print(bump(511))
+print(narrow(65535))
+print(sizeof(i8))
+print(sizeof(uint16))
+print(sizeof(int32))
+print(sizeof(u64))
+print(alignof(i16))
+print(300 as u8)
+print(c as int)

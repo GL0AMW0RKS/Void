@@ -1,0 +1,241 @@
+// @void03
+// Signature-only foreign adapters. All metadata comes from VIR2.
+// Modes C header, P Python, B Ruby, R Rust, S Swift, J Java, I JNI,
+// N Node, L Lua, D Dart, G Go, Z Zig, H PHP, F Fortran, T TypeScript, M C#.
+extern fn atword(t,i)
+extern fn atbyte(t,i)
+extern fn extent(t)
+extern fn lookup(i)
+extern fn show(fmt,a,b,c)
+extern fn die()
+extern fn mainname(i)
+extern fn paramtype(f,i)
+extern fn selected(f)
+extern fn nextvir()
+extern fn rewindvir()
+extern fn noteexport(f)
+extern fn checkexports()
+fn textout(s) { show(s,0,0,0) }
+fn typeout(m,t) {
+    if t < 0 || t > 16 { die() }
+    if t == 2 {
+        if m == 80 { textout("c_char_p") return 0 }
+        if m == 66 { textout("char*") return 0 }
+        if m == 82 { textout("*const i8") return 0 }
+        if m == 90 { textout("[*:0]const u8") return 0 }
+        if m == 83 { textout("UnsafePointer<CChar>") return 0 }
+        if m == 65 || m == 68 { textout("Pointer<Uint8>") return 0 }
+        if m == 73 { textout("jstring") return 0 }
+        if m == 74 { textout("String") return 0 }
+        if m == 77 || m == 84 { textout("string") return 0 }
+        if m == 71 { textout("*C.char") return 0 }
+        if m == 70 { textout("type(c_ptr)") return 0 }
+        textout("const char*")
+        return 0
+    }
+    if t == 4 {
+        if m == 80 { textout("c_double") return 0 }
+        if m == 82 || m == 90 { textout("f64") return 0 }
+        if m == 83 || m == 65 { textout("Double") return 0 }
+        if m == 73 { textout("jdouble") return 0 }
+        if m == 84 { textout("number") return 0 }
+        if m == 71 { textout("float64") return 0 }
+        if m == 70 { textout("real(c_double)") return 0 }
+        textout("double")
+        return 0
+    }
+    if m == 80 { textout("c_int64") return 0 }
+    if m == 66 { textout("long long") return 0 }
+    if m == 82 || m == 90 { textout("i64") return 0 }
+    if m == 83 || m == 65 { textout("Int64") return 0 }
+    if m == 73 { textout("jlong") return 0 }
+    if m == 74 || m == 77 { textout("long") return 0 }
+    if m == 84 { textout("bigint") return 0 }
+    if m == 71 { textout("int64") return 0 }
+    if m == 68 { textout("int") return 0 }
+    if m == 70 { textout("integer(c_int64_t)") return 0 }
+    textout("int64_t")
+    return 0
+}
+fn plist(f,m) {
+    n = atword(4,f)
+    if n == 0 && (m == 67 || m == 72) { textout("void") }
+    for i in 0..n {
+        if i > 0 || m == 73 { textout(", ") }
+        t = paramtype(f,i)
+        if m == 0 { show("a~",i,0,0) continue }
+        if m == 1 { textout("C.") typeout(67,t) show("(a~)",i,0,0) continue }
+        if m == 2 {
+            if t == 4 { show("luaL_checknumber(L,~)",i+1,0,0) }
+            else if t == 2 { show("luaL_checkstring(L,~)",i+1,0,0) }
+            else { show("luaL_checkinteger(L,~)",i+1,0,0) }
+            continue
+        }
+        if m == 83 { textout("_ ") }
+        if m == 83 || m == 82 || m == 90 || m == 84 { show("a~: ",i,0,0) }
+        if m == 71 { show("a~ ",i,0,0) }
+        typeout(m,t)
+        if m == 74 || m == 73 || m == 77 { show(" a~",i,0,0) }
+    }
+    return 0
+}
+fn startfile(m) {
+    if m == 67 { textout("#pragma once\n#include <stdint.h>\n#include <stddef.h>\n/* Void C ABI: scalars (int64_t, double), UTF-8 strings (const char*), opaque handles (int64_t). */\n#ifdef __cplusplus\nextern \"C\" {\n#endif\n") }
+    if m == 80 { textout("from ctypes import CDLL, c_int64, c_double, c_char_p\ndef load(path):\n    api = CDLL(str(path))\n") }
+    if m == 66 { textout("require 'fiddle/import'\nmodule VoidAPI\n  extend Fiddle::Importer\n  dlload ENV.fetch('VOID_LIB')\n") }
+    if m == 82 { textout("unsafe extern \"C\" {\n") }
+    if m == 74 { textout("public final class VoidAPI {\n  static { System.load(System.getenv(\"VOID_JNI\")); }\n") }
+    if m == 73 { textout("#include <jni.h>\n#include \"void_api.h\"\n") }
+    if m == 78 { textout("#include <node_api.h>\n#include \"void_api.h\"\n") }
+    if m == 76 { textout("#include <lua.h>\n#include <lauxlib.h>\n#include \"void_api.h\"\n") }
+    if m == 77 { textout("using System.Runtime.InteropServices;\npublic static class VoidAPI {\n") }
+    if m == 68 { textout("import 'dart:ffi';\nclass VoidAPI {\n  final DynamicLibrary lib;\n  VoidAPI(this.lib);\n") }
+    if m == 71 { textout("package voidapi\n// #include \"void_api.h\"\nimport \"C\"\n") }
+    if m == 72 { textout("<?php\n$api = FFI::cdef(<<<'API'\n") }
+    if m == 70 { textout("module void_api\nuse iso_c_binding\nimplicit none\ninterface\n") }
+}
+fn nodefn(f,n,t) {
+    show("static napi_value js_^(napi_env e,napi_callback_info info) {\n  size_t n=~; napi_value args[~],out; bool exact;\n",f,n+1,n+1)
+    show("  if(napi_get_cb_info(e,info,&n,args,NULL,NULL)!=napi_ok) goto bad;\n  if(n!=~) goto bad;\n",n,0,0)
+    for i in 0..n {
+        if paramtype(f,i) == 4 {
+            show("  double a~; if(napi_get_value_double(e,args[~],&a~)!=napi_ok) goto bad;\n",i,i,i)
+        } else if paramtype(f,i) == 2 {
+            show("  char a~[1024]; size_t l~; if(napi_get_value_string_utf8(e,args[~],a~,1024,&l~)!=napi_ok) goto bad;\n",i,i,i)
+        } else {
+            show("  int64_t a~; if(napi_get_value_bigint_int64(e,args[~],&a~,&exact)!=napi_ok) goto bad; if(!exact) goto bad;\n",i,i,i)
+        }
+    }
+    if t == 4 { textout("  if(napi_create_double(e,") }
+    else if t == 2 { textout("  if(napi_create_string_utf8(e,") }
+    else { textout("  if(napi_create_bigint_int64(e,") }
+    show("^(",f,0,0)
+    plist(f,0)
+    if t == 2 { show("),NAPI_AUTO_LENGTH,&out)==napi_ok) return out;\nbad: napi_throw_type_error(e,NULL,\"^: invalid arguments\"); return NULL;\n}\n",f,0,0) }
+    else { show("),&out)==napi_ok) return out;\nbad: napi_throw_type_error(e,NULL,\"^: invalid arguments\"); return NULL;\n}\n",f,0,0) }
+}
+fn signature(f,m) {
+    n = atword(4,f)
+    t = atword(5,f)
+    if m == 80 {
+        show("    api.^.argtypes = [",f,0,0)
+        plist(f,m)
+        show("]\n    api.^.restype = ",f,0,0)
+        typeout(m,t)
+    } else if m == 82 || m == 83 || m == 90 || m == 84 {
+        if m == 82 { textout("    pub fn ") }
+        if m == 83 { show("@_silgen_name(\"^\") public func ",f,0,0) }
+        if m == 90 { textout("pub extern fn ") }
+        if m == 84 { textout("export function ") }
+        show("^(",f,0,0)
+        plist(f,m)
+        if m == 84 { textout("): ") } else {
+            if m == 90 { textout(") ") } else { textout(") -> ") }
+        }
+        typeout(m,t)
+        if m != 83 { textout(";") }
+    } else if m == 73 {
+        textout("JNIEXPORT ")
+        typeout(m,t)
+        textout(" JNICALL Java_VoidAPI_")
+        for j in 0..64 {
+            ch = atbyte(0,f*64+j)
+            if ch == 0 { break }
+            show("%",ch,0,0)
+            if ch == 95 { textout("1") }
+        }
+        textout("(JNIEnv *env, jclass cls")
+        plist(f,m)
+        show(") { (void)env; (void)cls; return ^(",f,0,0)
+        plist(f,0)
+        textout("); }")
+    } else if m == 78 {
+        nodefn(f,n,t)
+    } else if m == 76 {
+        show("static int l_^(lua_State *L) { ",f,0,0)
+        if t == 4 { textout("lua_pushnumber") }
+        else if t == 2 { textout("lua_pushstring") }
+        else { textout("lua_pushinteger") }
+        show("(L,^(",f,0,0)
+        plist(f,2)
+        textout(")); return 1; }")
+    } else if m == 68 {
+        show("  late final ^ = lib.lookupFunction<",f,0,0)
+        typeout(65,t)
+        textout(" Function(")
+        plist(f,65)
+        textout("), ")
+        typeout(m,t)
+        textout(" Function(")
+        plist(f,m)
+        show(")>('^');",f,0,0)
+    } else if m == 71 {
+        show("func Call_^(",f,0,0)
+        plist(f,m)
+        textout(") ")
+        typeout(m,t)
+        textout(" { return ")
+        typeout(m,t)
+        show("(C.^(",f,0,0)
+        plist(f,1)
+        textout(")) }")
+    } else if m == 70 {
+        show("  function ^(",f,0,0)
+        plist(f,0)
+        show(") bind(C,name=\"^\") result(res)\n    import :: c_int64_t, c_double\n",f,0,0)
+        for i in 0..n {
+            typeout(m,paramtype(f,i))
+            show(", value :: a~\n",i,0,0)
+        }
+        typeout(m,t)
+        textout(" :: res\n  end function")
+    } else {
+        if m == 66 { textout("  extern '") }
+        if m == 74 { textout("  public static native ") }
+        if m == 77 { textout("  [DllImport(\"void_api\", CallingConvention = CallingConvention.Cdecl)] public static extern ") }
+        typeout(m,t)
+        show(" ^(",f,0,0)
+        plist(f,m)
+        if m == 66 { textout(")'") } else { textout(");") }
+    }
+    textout("\n")
+}
+fn bindings(m) {
+    startfile(m)
+    count = 0
+    more = 1
+    while more {
+        for f in 0..extent(1) {
+            if atbyte(1,f) || mainname(f) || selected(f) == 0 { continue }
+            noteexport(f)
+            signature(f,m)
+            count = count+1
+        }
+        more = nextvir()
+    }
+    if count == 0 { die() }
+    checkexports()
+    if m == 78 || m == 76 {
+        if m == 78 { textout("NAPI_MODULE_INIT() {\n  napi_property_descriptor d[]={\n") }
+        else { textout("int luaopen_void_api(lua_State *L) {\n  const luaL_Reg entries[]={\n") }
+        more = rewindvir()
+        while more {
+            for j in 0..extent(1) {
+                if atbyte(1,j) || mainname(j) || selected(j) == 0 { continue }
+                if m == 78 { show("  {\"^\",NULL,js_^,NULL,NULL,NULL,napi_default,NULL},\n",j,j,0) }
+                else { show("  {\"^\",l_^},\n",j,j,0) }
+            }
+            more = nextvir()
+        }
+        if m == 78 { textout("  };\n  if(napi_define_properties(env,exports,sizeof(d)/sizeof(*d),d)!=napi_ok) return NULL; return exports;\n}\n") }
+        else { textout("  {NULL,NULL}};\n  luaL_newlib(L,entries); return 1;\n}\n") }
+    }
+    if m == 67 { textout("#ifdef __cplusplus\n}\n#endif\n") }
+    if m == 80 { textout("    return api\n") }
+    if m == 66 { textout("end\n") }
+    if m == 70 { textout("end interface\nend module\n") }
+    if m == 72 { textout("API, getenv('VOID_LIB'));\n") }
+    if m == 82 || m == 74 || m == 68 || m == 77 { textout("}\n") }
+    return 0
+}
+// @end03

@@ -1,0 +1,30 @@
+import std.net
+
+// Bytes buffer & byte order
+b = Bytes.new(8)
+b.push_byte(0x41)
+b.push_byte(0x42)
+print(b.len())
+print(b.get(0))
+print(b.get(1))
+
+n = 0x12345678
+print(net_ntohl(net_htonl(n)) == n)
+
+// Loopback TCP echo server + client on ephemeral port
+srv = tcp_listen(0)
+port = tcp_port(srv)
+cli = tcp_connect("127.0.0.1", port)
+conn = tcp_accept(srv)
+
+tcp_send(cli, "hello void tcp")
+got = tcp_recv(conn, 64)
+print(got)
+
+tcp_send(conn, "echo: " + got)
+reply = tcp_recv(cli, 64)
+print(reply)
+
+tcp_close(conn)
+tcp_close(cli)
+tcp_close(srv)

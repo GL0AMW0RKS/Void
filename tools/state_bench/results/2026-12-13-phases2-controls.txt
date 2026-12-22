@@ -1,0 +1,27 @@
+seed 20261212 cycles 1 events 9493 input 815eb3ed66f212867f16acfa729945e8a56bd313231ccd231631a266a35490dc
+14 equal output streams of 1256548 bytes SHA256 99d4efeaa9cba88746d257f454390a3a540d770d26b6ebf24f998d7ade405bb4
+training median ms, dense retire local end-to-end
+scan 1.272458 439.470334 35.678250 476.120708
+tree 0.712791 0.415584 1.765875 3.410875
+b16 0.955375 0.350250 0.336834 2.145834
+b128 1.196917 1.190667 0.317500 3.187375
+b512 1.216834 3.792375 0.565333 6.184166
+training stage-only gap 1.190x, smallest worst-stage regret 1.340x
+training fixed b16 oracle tree b16 b16 candidate schedules 4 including rebuilds
+seed 20261213 cycles 4 events 34852 input f8818001cb3aa536175fa08fc1de05f18f2d62755cf80fd1a13ddca110d2cab2
+14 equal output streams of 1413983 bytes SHA256 c80de7d3b3f07454221704ffff57c940d265378719b08346145a15bb6ffa9cb2
+untimed mode, samples, searches, winner, uses, misses, rejects 2 12 43 3 42255 0 0 generated uses 42250 dense batches 62
+test median ms, empty trace with initialization and dump F, estimated f, control/Void
+b16: 7.623812 F=0.443917 f=0.942 1.071x, wins 29/30, paired 1.082x bootstrap95 [1.073,1.084]
+adaptive: 6.889833 F=0.444313 f=0.936 0.968x, wins 2/30, paired 0.960x bootstrap95 [0.955,0.978]
+oracle: 6.727313 F=0.443603 f=0.934 0.945x, wins 2/30, paired 0.956x bootstrap95 [0.947,0.963]
+Void: 7.116188 F=0.379979 f=0.947 
+scalar: 20.036291 F=0.380854 f=0.981 2.816x, wins 30/30, paired 2.817x bootstrap95 [2.794,2.833]
+staticjit: 10.937542 F=0.380916 f=0.965 1.537x, wins 29/30, paired 1.533x bootstrap95 [1.521,1.555]
+flat: 133.688354 F=0.378563 f=0.997 18.787x, wins 30/30, paired 18.858x bootstrap95 [18.751,18.986]
+blocked: 7.898583 F=0.578146 f=0.927 1.110x, wins 29/30, paired 1.111x bootstrap95 [1.107,1.119]
+singlepair: 7.100292 F=0.379000 f=0.947 0.998x, wins 16/30, paired 1.002x bootstrap95 [0.985,1.009]
+nolocal: 8.243896 F=0.380333 f=0.954 1.158x, wins 29/30, paired 1.166x bootstrap95 [1.159,1.170]
+training distinct stage winners 3, longest/shortest best phase 2.245x
+qualification FAIL
+phases2 performance or workload target missed

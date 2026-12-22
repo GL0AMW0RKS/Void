@@ -1,0 +1,17 @@
+// Hex / binary / octal literals.
+print(0xFF)
+print(0x10)
+print(0b1010)
+print(0o17)
+
+// radix literals must work in every operand position
+print(255 & 0x0F)
+print(0x0F & 255)
+print(0x0F & 0x0F)
+print(1 << 8 | 0x03)
+print(0xFFFF >> 4)
+print(~0xFF & 0xFF)
+
+mask = 0b11110000
+print(mask | 0x0F)
+print((0xFF + 0x01) * 2)

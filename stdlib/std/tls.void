@@ -1,0 +1,302 @@
+// @void03
+/// Minimal TLS 1.3 client building blocks (RFC 8446): records, ClientHello,
+/// ServerHello parsing, key schedule, AEAD records. No certificate verification.
+import std.bytes
+import std.crypto
+import std.aes
+import std.curve25519
+import std.kdf
+
+pub fn u8(v: int) -> vec {
+    out = vec(1)
+    push(out, v & 255)
+    return out
+}
+
+pub fn u16(v: int) -> vec {
+    out = vec(2)
+    push(out, (v >> 8) & 255)
+    push(out, v & 255)
+    return out
+}
+
+pub fn u24(v: int) -> vec {
+    out = vec(3)
+    push(out, (v >> 16) & 255)
+    push(out, (v >> 8) & 255)
+    push(out, v & 255)
+    return out
+}
+
+pub fn vec2(a: int, b: int) -> vec {
+    out = vec(2)
+    push(out, a)
+    push(out, b)
+    return out
+}
+
+pub fn vec3(a: int, b: int, c: int) -> vec {
+    out = vec(3)
+    push(out, a)
+    push(out, b)
+    push(out, c)
+    return out
+}
+
+pub fn vec4(a: int, b: int, c: int, d: int) -> vec {
+    out = vec(4)
+    push(out, a)
+    push(out, b)
+    push(out, c)
+    push(out, d)
+    return out
+}
+
+pub fn cat(a: vec, b: vec) -> vec {
+    out = vec(len(a) + len(b))
+    for i in 0..len(a) { push(out, a[i]) }
+    for i in 0..len(b) { push(out, b[i]) }
+    return out
+}
+
+pub fn cat3(a: vec, b: vec, c: vec) -> vec {
+    return cat(cat(a, b), c)
+}
+
+/// TLS record header.
+pub fn record_header(kind: int, length: int) -> vec {
+    out = vec(5)
+    push(out, kind)
+    push(out, 3)
+    push(out, 3)
+    push(out, (length >> 8) & 255)
+    push(out, length & 255)
+    return out
+}
+
+/// Plaintext handshake record (kind 0x16).
+pub fn record_plain(kind: int, payload: vec) -> vec {
+    return cat(record_header(kind, len(payload)), payload)
+}
+
+/// Plaintext ClientHello record: legacy_record_version must be 0x0301.
+pub fn record_hello(payload: vec) -> vec {
+    out = vec(5)
+    push(out, 22)
+    push(out, 3)
+    push(out, 1)
+    push(out, (len(payload) >> 8) & 255)
+    push(out, len(payload) & 255)
+    return cat(out, payload)
+}
+
+/// Handshake message: 1-byte type + 3-byte length + body.
+pub fn handshake(kind: int, body: vec) -> vec {
+    return cat3(u8(kind), u24(len(body)), body)
+}
+
+/// TLS 1.3 AEAD nonce: static IV with the 8-byte sequence XORed into the tail.
+pub fn tls_nonce(iv: vec, seq: int) -> vec {
+    out = vec(12)
+    for i in 0..12 { push(out, iv[i]) }
+    for i in 0..8 {
+        out[4 + i] = out[4 + i] ^ ((seq >> (8 * (7 - i))) & 255)
+    }
+    return out
+}
+
+/// Encrypted record: 0x17 0x03 0x03 length, ciphertext||tag.
+pub fn record_encrypt(kind: int, payload: vec, key: vec, iv: vec, seq: int) -> vec {
+    hdr = record_header(kind, len(payload) + 16)
+    ct = aes_gcm_seal(key, tls_nonce(iv, seq), payload, hdr)
+    return cat(hdr, ct)
+}
+
+/// Decrypts an encrypted record body; returns the plaintext (empty on failure).
+pub fn record_decrypt(record: vec, key: vec, iv: vec, seq: int) -> vec {
+    if len(record) < 21 { return vec(0) }
+    hdr = vec(5)
+    for i in 0..5 { push(hdr, record[i]) }
+    body = vec(len(record) - 5)
+    for i in 5..len(record) { push(body, record[i]) }
+    return aes_gcm_open(key, tls_nonce(iv, seq), body, hdr)
+}
+
+/// TLS 1.3 RFC 8446 §5.2 encrypted record: outer type 0x17, inner content || inner_type.
+pub fn record_encrypt13(inner_type: int, payload: vec, key: vec, iv: vec, seq: int) -> vec {
+    inner = vec(len(payload) + 1)
+    for i in 0..len(payload) { push(inner, payload[i]) }
+    push(inner, inner_type & 255)
+    hdr = record_header(23, len(inner) + 16)
+    ct = aes_gcm_seal(key, tls_nonce(iv, seq), inner, hdr)
+    return cat(hdr, ct)
+}
+
+/// TLS 1.3 RFC 8446 §5.2 decrypt: strips trailing zero padding and inner ContentType.
+/// Returns [inner_type, content...] or empty on failure.
+pub fn record_decrypt13(record: vec, key: vec, iv: vec, seq: int) -> vec {
+    pt = record_decrypt(record, key, iv, seq)
+    n = len(pt)
+    if n == 0 { return vec(0) }
+    end = n - 1
+    while end > 0 && pt[end] == 0 { end = end - 1 }
+    ctype = pt[end]
+    out = vec(end + 1)
+    push(out, ctype)
+    for i in 0..end { push(out, pt[i]) }
+    return out
+}
+
+/// SHA-256 transcript hash of a byte vector.
+pub fn transcript_hash(transcript: vec) -> vec {
+    return sha256_vec(transcript)
+}
+
+/// ClientHello for TLS 1.3 with X25519 key share and SNI.
+pub fn client_hello(host: string, random: vec, session: vec, pubkey: vec) -> vec {
+    sni_name = vec(1)
+    push(sni_name, 0)
+    hl = u16(len(host))
+    push(sni_name, hl[0])
+    push(sni_name, hl[1])
+    for i in 0..len(host) { push(sni_name, char_at(host, i)) }
+    sni_list = cat(u16(len(sni_name)), sni_name)
+    ext_sni = cat(u16(0), cat(u16(len(sni_list)), sni_list))
+
+    ext_versions = cat(u16(43), cat(u16(3), vec3(2, 3, 4)))
+    ext_groups = cat(u16(10), cat(u16(4), vec4(0, 2, 0, 29)))
+    sigs = vec(16)
+    push(sigs, 0)
+    push(sigs, 12)
+    push(sigs, 4)
+    push(sigs, 3)
+    push(sigs, 8)
+    push(sigs, 4)
+    push(sigs, 4)
+    push(sigs, 1)
+    push(sigs, 5)
+    push(sigs, 3)
+    push(sigs, 8)
+    push(sigs, 5)
+    push(sigs, 8)
+    push(sigs, 6)
+    ext_sigs = cat(u16(13), cat(u16(len(sigs)), sigs))
+
+    share = cat(u16(29), cat(u16(len(pubkey)), pubkey))
+    shares = cat(u16(len(share)), share)
+    ext_share = cat(u16(51), cat(u16(len(shares)), shares))
+
+    exts = cat(cat(cat(cat(ext_sni, ext_versions), ext_groups), ext_sigs), ext_share)
+
+    body = cat(u16(771), random)
+    body = cat(body, cat(u8(len(session)), session))
+    body = cat(body, vec2(0, 2))
+    body = cat(body, vec2(19, 1))
+    body = cat(body, vec2(1, 0))
+    body = cat(body, cat(u16(len(exts)), exts))
+    return handshake(1, body)
+}
+
+pub fn be16(b: vec, off: int) -> int {
+    return (b[off] << 8) | b[off + 1]
+}
+
+/// Parses a ServerHello handshake message; returns the server X25519 share
+/// (empty on failure or if TLS 1.3 was not negotiated).
+pub fn parse_server_hello(msg: vec) -> vec {
+    if len(msg) < 42 { return vec(0) }
+    if msg[0] != 2 { return vec(0) }
+    i = 4
+    i += 2
+    i += 32
+    sid_len = msg[i]
+    i = i + 1 + sid_len
+    if i + 3 > len(msg) { return vec(0) }
+    i += 2
+    i += 1
+    if i + 2 > len(msg) { return vec(0) }
+    ext_len = be16(msg, i)
+    i += 2
+    end = i + ext_len
+    if end > len(msg) { return vec(0) }
+    while i + 4 <= end {
+        ext_type = be16(msg, i)
+        elen = be16(msg, i + 2)
+        i += 4
+        if ext_type == 51 && elen >= 36 {
+            group = be16(msg, i)
+            klen = be16(msg, i + 2)
+            out = vec(klen)
+            for k in 0..klen { push(out, msg[i + 4 + k]) }
+            if group == 29 { return out }
+        }
+        i += elen
+    }
+    return vec(0)
+}
+
+/// TLS 1.3 key schedule: returns handshake_secret || c hs traffic || s hs traffic (96 bytes).
+pub fn handshake_secrets(ecdhe: vec, transcript: vec) -> vec {
+    zeros = vec(32)
+    for i in 0..32 { push(zeros, 0) }
+    empty = vec(0)
+    early = hkdf_extract(zeros, zeros)
+    eh = transcript_hash(empty)
+    derived = hkdf_expand_label(early, "derived", eh, 32)
+    hs_secret = hkdf_extract(derived, ecdhe)
+    th = transcript_hash(transcript)
+    c_secret = hkdf_expand_label(hs_secret, "c hs traffic", th, 32)
+    s_secret = hkdf_expand_label(hs_secret, "s hs traffic", th, 32)
+    out = vec(96)
+    for i in 0..32 { push(out, hs_secret[i]) }
+    for i in 0..32 { push(out, c_secret[i]) }
+    for i in 0..32 { push(out, s_secret[i]) }
+    return out
+}
+
+/// key/iv pair for a traffic secret.
+pub fn traffic_keys(secret: vec) -> vec {
+    empty = vec(0)
+    key = hkdf_expand_label(secret, "key", empty, 16)
+    iv = hkdf_expand_label(secret, "iv", empty, 12)
+    out = vec(28)
+    for i in 0..16 { push(out, key[i]) }
+    for i in 0..12 { push(out, iv[i]) }
+    return out
+}
+
+/// Server Finished verify_data from a traffic secret and transcript hash.
+pub fn finished_verify(secret: vec, transcript: vec) -> vec {
+    empty = vec(0)
+    fk = hkdf_expand_label(secret, "finished", empty, 32)
+    return hmac_sha256_vec(fk, transcript_hash(transcript))
+}
+
+/// Validates basic TLS 1.3 Certificate handshake message (type 11) and checks
+/// that the leaf certificate starts with a valid X.509 DER SEQUENCE (0x30).
+/// Returns number of DER certificates in the chain (0 if malformed).
+pub fn parse_certificate_msg(msg: vec) -> int {
+    if len(msg) < 12 { return 0 }
+    if msg[0] != 11 { return 0 }
+    ctx_len = msg[4]
+    i = 5 + ctx_len
+    if i + 3 > len(msg) { return 0 }
+    list_len = (msg[i] << 16) | (msg[i + 1] << 8) | msg[i + 2]
+    i += 3
+    end = i + list_len
+    if end > len(msg) { return 0 }
+    n_certs = 0
+    while i + 3 <= end {
+        clen = (msg[i] << 16) | (msg[i + 1] << 8) | msg[i + 2]
+        i += 3
+        if clen < 4 || i + clen > end { return 0 }
+        if msg[i] != 48 { return 0 }
+        i += clen
+        if i + 2 > end { return 0 }
+        elen = be16(msg, i)
+        i = i + 2 + elen
+        if i > end { return 0 }
+        n_certs += 1
+    }
+    return n_certs
+}

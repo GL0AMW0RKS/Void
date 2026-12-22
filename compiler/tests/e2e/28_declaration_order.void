@@ -1,0 +1,12 @@
+// Declarations take effect in source order: before `let n`, `n` still means the global.
+n = 7
+
+fn read_before_and_after() {
+    first = n
+    let n = 3
+    second = n
+    return first * 10 + second
+}
+
+print(read_before_and_after())
+print(n)

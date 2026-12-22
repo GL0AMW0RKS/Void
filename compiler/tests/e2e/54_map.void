@@ -1,0 +1,18 @@
+// Integer maps: map(), m[k] read/write, len(), has().
+m = map()
+m[1] = 10
+m[2] = 20
+m[3] = 30
+print(m[2])
+print(len(m))
+print(has(m, 3))
+print(has(m, 9))
+print(m[9])
+m[2] = 99
+print(m[2])
+print(len(m))
+total = 0
+for i in 1..4 {
+    total = total + m[i]
+}
+print(total)

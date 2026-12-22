@@ -1,0 +1,16 @@
+// Runtime queue trace, with no phase labels. Each observation consumes
+// a batch of (slot, priority) changes and one replacement for its winner.
+state jobs(pool,id,priority)
+query front = min(priority) by pool[1] tie id
+for i in 0..65536 {
+    put jobs[i] = (0,i,i*2654435761)
+}
+for event in 0..input() {
+    for change in 0..input() {
+        jobs[input()].priority = input()
+    }
+    let winner = front(0)
+    print(winner)
+    jobs[winner].priority = input()
+}
+dump jobs

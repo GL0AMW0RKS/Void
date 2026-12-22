@@ -1,0 +1,35 @@
+Window scaling, macos Rosetta x86-64, single thread, 31 rounds each.
+Run: python3 tools/state_bench/bench_window.py --epochs N --rounds 31
+
+epochs 16, ticks 384, rounds 31, sha256 c4fa9ef43479f322
+Void: 6.980 ms
+split: 10.064 ms
+table: 7.146 ms
+Void vs split: 1.442x, 31/31 rounds faster
+Void vs table: 1.024x, 23/31 rounds faster
+The optimisable phase grows with ticks; process startup does not.
+
+epochs 512, ticks 12288, rounds 31, sha256 5c9c85cc563dbd1f
+Void: 7.633 ms
+split: 85.643 ms
+table: 8.075 ms
+Void vs split: 11.220x, 31/31 rounds faster
+Void vs table: 1.058x, 25/31 rounds faster
+The optimisable phase grows with ticks; process startup does not.
+
+epochs 1536, ticks 36864, rounds 31, sha256 584aa815b8294b76
+Void: 8.745 ms
+split: 249.852 ms
+table: 9.889 ms
+Void vs split: 28.569x, 31/31 rounds faster
+Void vs table: 1.131x, 28/31 rounds faster
+The optimisable phase grows with ticks; process startup does not.
+
+epochs 4096, ticks 98304, rounds 31, sha256 0c645444aade6dfc
+Void: 11.882 ms
+split: 670.930 ms
+table: 14.369 ms
+Void vs split: 56.465x, 31/31 rounds faster
+Void vs table: 1.209x, 30/31 rounds faster
+The optimisable phase grows with ticks; process startup does not.
+

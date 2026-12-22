@@ -1,0 +1,31 @@
+trait Animal {
+    fn legs(self) -> int
+    fn name(self) -> string
+}
+
+struct Dog { n: int }
+struct Bird { n: int }
+
+impl Animal for Dog {
+    fn legs(self) -> int { return 4 }
+    fn name(self) -> string { return "dog" }
+}
+
+impl Animal for Bird {
+    fn legs(self) -> int { return 2 }
+    fn name(self) -> string { return "bird" }
+}
+
+fn describe<T: Animal>(x: T) -> string {
+    return x.name()
+}
+
+fn legs_of<T: Animal>(x: T) -> int {
+    return x.legs()
+}
+
+d: Dog = Dog { n: 1 }
+b: Bird = Bird { n: 2 }
+print(describe(d))
+print(describe(b))
+print(legs_of(d) + legs_of(b))

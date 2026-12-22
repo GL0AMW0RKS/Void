@@ -1,0 +1,22 @@
+state t(group,id,score,delta)
+query pick = max(score) by group[1] tie id
+for i in 0..2049 {
+    put t[i] = (0,4097-i,i*2147483648+7,i*2654435761+1)
+}
+for step in 19..32 {
+    each t.score += delta
+    print(pick(0))
+}
+print(pick(0))
+delete t[2048]
+for step in 0..5 {
+    each t.score += delta
+    print(pick(0))
+}
+t[0].score = 4294967295
+print(pick(0))
+t[2047].delta = 1
+for step in 0..4 {
+    each t.score += delta
+    print(pick(0))
+}

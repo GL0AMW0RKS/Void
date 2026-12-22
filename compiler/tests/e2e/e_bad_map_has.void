@@ -1,0 +1,2 @@
+m: {string: string} = map()
+print(has(m, 1))

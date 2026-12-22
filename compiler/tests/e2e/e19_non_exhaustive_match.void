@@ -1,0 +1,11 @@
+enum Shape {
+    Circle(float),
+    Rect(float, float),
+    None
+}
+
+s: Shape = Shape.Circle(2.0)
+match s {
+    Shape.Circle(r) => print(r),
+    Shape.None => print(0)
+}

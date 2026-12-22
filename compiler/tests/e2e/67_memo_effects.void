@@ -1,0 +1,26 @@
+calls = 0
+fn observed(n) {
+    calls = calls + 1
+    if n < 2 { return n }
+    return observed(n-1) + observed(n-2)
+}
+fn paths(n) {
+    if n < 2 { return n }
+    return paths(n-1) + paths(n-2)
+}
+fn weighted(n) {
+    if n < 2 { return 1 }
+    return weighted(n-1) + 2 * weighted(n-2)
+}
+print(observed(6))
+print(calls)
+print(paths(42))
+print(paths(75))
+print(weighted(10))
+print(paths(0-1))
+fn nonlinear(n) {
+    if n < 2 { return n }
+    return nonlinear(n-1) + nonlinear(n-2) + 1
+}
+print(nonlinear(70))
+print(paths(1000000000))

@@ -1,0 +1,17 @@
+state rows(group, id, score, x, dx)
+query first = min(score) by group[2] tie id
+query last = max(score) by group[2] tie id
+put rows[0] = (0, 4, 2, 4294967295, 2)
+put rows[4] = (0, 1, 2, 9, 3)
+each rows.x += dx
+print(first(0))
+rows[4].group = 1
+print(first(0))
+delete rows[0]
+print(first(0))
+put rows[0] = (1, 7, 9, 4294967295, 3)
+each rows.x += dx
+print(last(1))
+print(4294967295 % 1000)
+print(4294967295 % 32)
+dump rows

@@ -1,0 +1,3 @@
+// Fifth and later arguments are passed on the stack.
+fn five(a, b, c, d, e) => a + b + c + d + e
+print(five(1, 2, 3, 4, 5))

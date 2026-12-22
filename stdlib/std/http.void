@@ -1,0 +1,350 @@
+// @void03
+/// Void Standard HTTP Server, WebApp Router, and HTTP Client (pure Void).
+import std.net
+import std.str
+
+pub struct HttpResponse {
+    status: int,
+    body: string,
+    location: string
+}
+
+impl HttpResponse {
+    pub fn ok(body: string) -> HttpResponse {
+        return HttpResponse { status: 200, body: body, location: "" }
+    }
+    pub fn not_found(body: string) -> HttpResponse {
+        return HttpResponse { status: 404, body: body, location: "" }
+    }
+    pub fn redirect(target: string) -> HttpResponse {
+        return HttpResponse { status: 302, body: "", location: target }
+    }
+    pub fn text(self) -> string {
+        return self.body
+    }
+    pub fn to_wire(self) -> string {
+        if self.status == 302 {
+            return "HTTP/1.1 302 Found\r\nLocation: " + self.location + "\r\nContent-Length: 0\r\n\r\n"
+        }
+        status_line = "HTTP/1.1 " + int_to_str(self.status) + " OK\r\n"
+        return status_line + "Content-Length: " + int_to_str(len(self.body)) + "\r\n\r\n" + self.body
+    }
+}
+
+pub struct HttpRequest {
+    method: string,
+    path: string,
+    param: string,
+    body: string
+}
+
+// Match route pattern (supports exact match and `/prefix/:param`).
+pub fn route_match(pattern: string, path: string) -> int {
+    if pattern == path {
+        return 1
+    }
+    colon = str_find(pattern, ":")
+    if colon >= 0 {
+        prefix = pattern[0..colon]
+        if starts_with(path, prefix) {
+            return 1
+        }
+    }
+    return 0
+}
+
+pub fn route_extract_param(pattern: string, path: string) -> string {
+    colon = str_find(pattern, ":")
+    if colon >= 0 {
+        if len(path) >= colon {
+            return path[colon..len(path)]
+        }
+    }
+    return ""
+}
+
+// Parse `METHOD /path HTTP/1.1\r\n...\r\n\r\n<body>`
+pub fn parse_http_request(raw: string) -> HttpRequest {
+    sp1 = str_find(raw, " ")
+    if sp1 < 0 {
+        return HttpRequest { method: "GET", path: "/", param: "", body: "" }
+    }
+    method = raw[0..sp1]
+    rest = raw[sp1 + 1..len(raw)]
+    sp2 = str_find(rest, " ")
+    path = "/"
+    if sp2 >= 0 {
+        path = rest[0..sp2]
+    }
+    body = ""
+    sep = str_find(raw, "\r\n\r\n")
+    if sep >= 0 {
+        body = raw[sep + 4..len(raw)]
+    }
+    return HttpRequest { method: method, path: path, param: "", body: body }
+}
+
+// Minimal JSON field extractor for `{"key":"val"}`
+pub fn json_get_str(raw_json: string, key: string) -> string {
+    needle = "\"" + key + "\":\""
+    pos = str_find(raw_json, needle)
+    if pos < 0 {
+        return ""
+    }
+    start = pos + len(needle)
+    tail = raw_json[start..len(raw_json)]
+    end = str_find(tail, "\"")
+    if end < 0 {
+        return tail
+    }
+    return tail[0..end]
+}
+
+pub fn http_mime_for_path(path: string) -> string {
+    if ends_with(path, ".html") { return "text/html; charset=utf-8" }
+    if ends_with(path, ".css") { return "text/css; charset=utf-8" }
+    if ends_with(path, ".js") { return "application/javascript; charset=utf-8" }
+    if ends_with(path, ".svg") { return "image/svg+xml" }
+    if ends_with(path, ".ico") { return "image/x-icon" }
+    if ends_with(path, ".png") { return "image/png" }
+    if ends_with(path, ".glb") { return "model/gltf-binary" }
+    if ends_with(path, ".json") { return "application/json" }
+    if ends_with(path, ".txt") { return "text/plain; charset=utf-8" }
+    return "application/octet-stream"
+}
+
+pub struct HttpServer {
+    port: int,
+    methods: vec,
+    patterns: vec,
+    handlers: vec,
+    static_dir: string,
+    log_requests: int
+}
+
+impl HttpServer {
+    pub fn new(port: int) -> HttpServer {
+        return HttpServer {
+            port: port,
+            methods: vec(16),
+            patterns: vec(16),
+            handlers: vec(16),
+            static_dir: "",
+            log_requests: 0
+        }
+    }
+    pub fn get(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        push(self.methods, "GET")
+        push(self.patterns, pattern)
+        push(self.handlers, handler)
+    }
+    pub fn post(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        push(self.methods, "POST")
+        push(self.patterns, pattern)
+        push(self.handlers, handler)
+    }
+    pub fn put(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        push(self.methods, "PUT")
+        push(self.patterns, pattern)
+        push(self.handlers, handler)
+    }
+    pub fn delete(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        push(self.methods, "DELETE")
+        push(self.patterns, pattern)
+        push(self.handlers, handler)
+    }
+    pub fn patch(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        push(self.methods, "PATCH")
+        push(self.patterns, pattern)
+        push(self.handlers, handler)
+    }
+    pub fn quiet(self) {
+        self.log_requests = -1
+    }
+    pub fn verbose(self) {
+        self.log_requests = 1
+    }
+    pub fn static_dir_set(self, dir: string) {
+        self.static_dir = dir
+    }
+    pub fn static(self, dir: string) {
+        self.static_dir = dir
+    }
+    pub fn dispatch(self, req: HttpRequest) -> HttpResponse {
+        i = 0
+        while i < len(self.patterns) {
+            m = self.methods[i] as string
+            p = self.patterns[i] as string
+            if m == req.method and route_match(p, req.path) {
+                req.param = route_extract_param(p, req.path)
+                h: fn(HttpRequest) -> HttpResponse = self.handlers[i] as fn(HttpRequest) -> HttpResponse
+                return h(req)
+            }
+            i += 1
+        }
+        if len(self.static_dir) > 0 and req.method == "GET" {
+            fpath = self.static_dir + req.path
+            data = read_file(fpath)
+            if len(data) > 0 {
+                return HttpResponse.ok(data)
+            }
+        }
+        return HttpResponse.not_found("{\"error\":\"not found\"}")
+    }
+    pub fn serve_conn(self, conn: int) {
+        raw = tcp_recv(conn, 8192)
+        sent = 0
+        if len(raw) > 0 {
+            req = parse_http_request(raw)
+            matched = 0
+            i = 0
+            while i < len(self.patterns) {
+                m = self.methods[i] as string
+                p = self.patterns[i] as string
+                if m == req.method and route_match(p, req.path) {
+                    matched = 1
+                }
+                i += 1
+            }
+            if matched != 0 {
+                resp = self.dispatch(req)
+                tcp_send(conn, resp.to_wire())
+                if self.log_requests > 0 {
+                    if len(req.body) > 0 {
+                        print("[http] " + req.method + " " + req.path + " -> " + int_to_str(resp.status) + " (in " + int_to_str(len(req.body)) + " B, out " + int_to_str(len(resp.body)) + " B)")
+                    } else {
+                        print("[http] " + req.method + " " + req.path + " -> " + int_to_str(resp.status) + " (" + int_to_str(len(resp.body)) + " B)")
+                    }
+                }
+                sent = 1
+            }
+            if sent == 0 {
+                if len(self.static_dir) > 0 and req.method == "GET" {
+                    clean = req.path
+                    qpos = str_find(clean, "?")
+                    if qpos >= 0 {
+                        clean = clean[0..qpos]
+                    }
+                    if str_find(clean, "..") < 0 {
+                        if clean == "/" {
+                            clean = "/index.html"
+                        }
+                        if clean == "/download" {
+                            clean = "/download.html"
+                        }
+                        if clean == "/docs" {
+                            clean = "/docs.html"
+                        }
+                        fpath = self.static_dir + clean
+                        mime = http_mime_for_path(clean)
+                        attach = 0
+                        if starts_with(clean, "/downloads/") {
+                            attach = 1
+                        }
+                        fsize = tcp_stream_http_file(conn, fpath, mime, attach)
+                        if fsize >= 0 {
+                            if self.log_requests > 0 {
+                                print("[http] " + req.method + " " + req.path + " -> 200 (" + mime + ", " + int_to_str(fsize) + " B)")
+                            }
+                            sent = 1
+                        }
+                    }
+                }
+            }
+            if sent == 0 {
+                resp404 = HttpResponse.not_found("{\"error\":\"not found\"}")
+                tcp_send(conn, resp404.to_wire())
+                if self.log_requests > 0 {
+                    print("[http] " + req.method + " " + req.path + " -> 404 Not Found")
+                }
+            }
+        }
+        tcp_close(conn)
+    }
+    /// Starts the HTTP server loop; max_reqs == 0 serves indefinitely with access logging.
+    pub fn start(self, max_reqs: int = 0) {
+        if max_reqs == 0 and self.log_requests == 0 {
+            self.log_requests = 1
+        }
+        srv = tcp_listen(self.port)
+        if srv < 0 {
+            print("HttpServer error: port already in use or bind failed")
+        } else {
+            handled = 0
+            while max_reqs == 0 or handled < max_reqs {
+                conn = tcp_accept(srv)
+                if conn >= 0 {
+                    self.serve_conn(conn)
+                    handled += 1
+                }
+            }
+            tcp_close(srv)
+        }
+    }
+}
+
+/// Design-doc Section 12 WebApp alias over HttpServer.
+pub struct WebApp {
+    inner: HttpServer
+}
+
+impl WebApp {
+    pub fn new(port: int) -> WebApp {
+        return WebApp { inner: HttpServer.new(port) }
+    }
+    pub fn get(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        self.inner.get(pattern, handler)
+    }
+    pub fn post(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        self.inner.post(pattern, handler)
+    }
+    pub fn put(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        self.inner.put(pattern, handler)
+    }
+    pub fn delete(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        self.inner.delete(pattern, handler)
+    }
+    pub fn patch(self, pattern: string, handler: fn(HttpRequest) -> HttpResponse) {
+        self.inner.patch(pattern, handler)
+    }
+    pub fn quiet(self) {
+        self.inner.quiet()
+    }
+    pub fn verbose(self) {
+        self.inner.verbose()
+    }
+    pub fn static(self, dir: string) {
+        self.inner.static(dir)
+    }
+    pub fn dispatch(self, req: HttpRequest) -> HttpResponse {
+        return self.inner.dispatch(req)
+    }
+    pub fn serve_conn(self, conn: int) {
+        self.inner.serve_conn(conn)
+    }
+    pub fn start(self, max_reqs: int = 0) {
+        self.inner.start(max_reqs)
+    }
+}
+
+pub fn http_fetch(host: string, port: int, path: string) -> HttpResponse {
+    sock = tcp_connect(host, port)
+    req_str = "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n"
+    tcp_send(sock, req_str)
+    raw = tcp_recv(sock, 2048)
+    tcp_close(sock)
+    status = 200
+    if str_contains(raw, " 404 ") {
+        status = 404
+    }
+    if str_contains(raw, " 302 ") {
+        status = 302
+    }
+    body = ""
+    sep = str_find(raw, "\r\n\r\n")
+    if sep >= 0 {
+        body = raw[sep + 4..len(raw)]
+    }
+    return HttpResponse { status: status, body: body, location: "" }
+}
+// @end03

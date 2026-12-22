@@ -1,0 +1,9 @@
+calls = 0
+fn next_value() {
+    calls = calls + 1
+    return 123
+}
+print(next_value() / 7)
+print(calls)
+print((next_value() / 3) % 5)
+print(calls)

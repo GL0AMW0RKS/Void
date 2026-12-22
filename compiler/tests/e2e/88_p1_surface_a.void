@@ -1,0 +1,74 @@
+// P1 surface (implemented subset): and/or/not, elif, colon-if, shorthand fn,
+// multiline strings, labeled loops, defer, sizeof/alignof, unsafe + mem.*
+add(a, b) = a + b
+print(add(3, 5))
+
+score = 88
+if score >= 90: print("Excellent")
+elif score >= 75 and not (score > 100): print("Good")
+else: print("Keep going")
+
+s = """hello
+world"""
+print(s)
+
+found = 0
+outer: for i in 0..5 {
+    for j in 0..5 {
+        if i == 2 and j == 3 {
+            found = i * 10 + j
+            break outer
+        }
+    }
+}
+print(found)
+
+sum = 0
+row: for i in 0..4 {
+    for j in 0..4 {
+        if j == 2 {
+            continue row
+        }
+        sum += 1
+    }
+}
+print(sum)
+
+fn test_defer() -> int {
+    defer { print("defer1") }
+    defer { print("defer2") }
+    print("body")
+    return 77
+}
+print(test_defer())
+
+struct Pair { a: int, b: int, c: int }
+print(sizeof(int))
+print(sizeof(Pair))
+print(alignof(Pair))
+
+val = 0
+unsafe {
+    mem.write(&val, 0x1234)
+    print(mem.read(&val, 4))
+    print(mem.read(&val, 1))
+}
+
+// pointers: &x, *p read, *p = v write (also at top level), swap through pointers
+fn swap(pa: int, pb: int) {
+    tmp = *pa
+    *pa = *pb
+    *pb = tmp
+}
+
+a = 10
+b = 20
+swap(&a, &b)
+print(a)
+print(b)
+
+x = 5
+p = &x
+print(*p)
+*p = 9
+print(x)

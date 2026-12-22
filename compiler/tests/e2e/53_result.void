@@ -1,0 +1,15 @@
+// Result + `?` propagation: ok/err, is_ok/err_code, unwrap in the caller.
+fn parse(text) {
+    if text == "bad" {
+        return err(7)
+    }
+    return ok(len(text))
+}
+fn run(text) {
+    n = parse(text)?
+    return n * 2
+}
+print(run("abcd"))
+print(is_ok(run("bad")))
+print(err_code(run("bad")))
+print(is_ok(run("ok")))

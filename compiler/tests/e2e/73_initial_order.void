@@ -1,0 +1,12 @@
+state t(g,id,s)
+query best = min(s) by g[1] tie id
+for i in 0..7 { put t[i] = (0,i,i) }
+t[0].s = 99
+print(best(0))
+t[1].s = 100
+print(best(0))
+t[3].s = 0
+print(best(0))
+delete t[3]
+print(best(0))
+dump t

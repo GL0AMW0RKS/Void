@@ -1,0 +1,27 @@
+triangles 0 fragments 0 SHA256 fb1d66906ccbd87c801548768f618513b94e3f017c36a1b6be75669acd09f20a
+empty trace ms {'branch': 0.005541, 'select': 0.005458, 'Void': 0.026958, 'material': 0.0316875, 'reuse': 0.007375}
+triangles 16 fragments 4825 SHA256 683c08f5b244c07470e54b24fa7b4e38ba9b0a4e970248ba8c11430f14098a5f
+branch: 0.006958 ms F=0.005541 f=0.204 0.258x, wins 0/100, paired 0.254x bootstrap95 [0.249,0.258]
+select: 0.006583 ms F=0.005458 f=0.171 0.244x, wins 0/100, paired 0.244x bootstrap95 [0.240,0.246]
+Void: 0.027000 ms F=0.026958 f=0.002 
+material: 0.068521 ms F=0.031688 f=0.538 2.538x, wins 99/100, paired 2.550x bootstrap95 [2.529,2.566]
+reuse: 0.009292 ms F=0.007375 f=0.206 0.344x, wins 0/100, paired 0.346x bootstrap95 [0.343,0.349]
+branch/reuse 0.749x, wins 0/100, paired 0.745x bootstrap95 [0.733,0.749]
+select/reuse 0.708x, wins 0/100, paired 0.703x bootstrap95 [0.699,0.710]
+triangles 128 fragments 27483 SHA256 399887a877df8a76e1b3ae80c1e53657568dc457338af31a10d6deee427b8bb4
+branch: 0.018416 ms F=0.005541 f=0.699 0.389x, wins 1/100, paired 0.439x bootstrap95 [0.387,0.458]
+select: 0.018312 ms F=0.005458 f=0.702 0.387x, wins 2/100, paired 0.416x bootstrap95 [0.387,0.438]
+Void: 0.047292 ms F=0.026958 f=0.430 
+material: 0.325125 ms F=0.031688 f=0.903 6.875x, wins 99/100, paired 6.697x bootstrap95 [6.226,6.997]
+reuse: 0.017167 ms F=0.007375 f=0.570 0.363x, wins 4/100, paired 0.418x bootstrap95 [0.389,0.434]
+branch/reuse 1.073x, wins 72/100, paired 1.066x bootstrap95 [1.048,1.086]
+select/reuse 1.067x, wins 63/100, paired 1.055x bootstrap95 [1.013,1.082]
+triangles 384 fragments 97935 SHA256 c7388d21a0d4ae1ea7746eb6edcce778d564bd56c0ec3ef028e9b9650812d3ef
+branch: 0.049000 ms F=0.005541 f=0.887 0.799x, wins 0/100, paired 0.802x bootstrap95 [0.794,0.807]
+select: 0.048938 ms F=0.005458 f=0.888 0.798x, wins 0/100, paired 0.801x bootstrap95 [0.795,0.806]
+Void: 0.061313 ms F=0.026958 f=0.560 
+material: 0.784958 ms F=0.031688 f=0.960 12.802x, wins 100/100, paired 12.889x bootstrap95 [12.825,12.921]
+reuse: 0.041875 ms F=0.007375 f=0.824 0.683x, wins 0/100, paired 0.684x bootstrap95 [0.681,0.690]
+branch/reuse 1.170x, wins 100/100, paired 1.170x bootstrap95 [1.168,1.172]
+select/reuse 1.169x, wins 100/100, paired 1.170x bootstrap95 [1.167,1.171]
+visibility hand-tuned target missed

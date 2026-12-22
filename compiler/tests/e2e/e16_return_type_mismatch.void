@@ -1,0 +1,4 @@
+fn bad(n: int) -> int {
+    return "not an int"
+}
+print(bad(1))

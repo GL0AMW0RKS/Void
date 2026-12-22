@@ -1,0 +1,9 @@
+trait Shape {
+    fn area(self) -> int
+    fn label(self) -> string
+}
+struct Sq { s: int }
+impl Shape for Sq {
+    fn area(self) -> int { return self.s * self.s }
+}
+print(1)

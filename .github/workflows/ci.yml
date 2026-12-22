@@ -1,0 +1,197 @@
+name: void-ci
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install nasm and unicorn
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm gdb
+          python3 -m pip install --upgrade pip
+          python3 -m pip install unicorn capstone
+
+      - name: Assemble Win64 COFF objects
+        run: bash scripts/assemble_win64.sh
+
+      - name: Build flat image
+        run: python3 tools/emu/build_flat.py --nasm nasm
+
+      - name: Behaviour and rejection suite
+        run: python3 tools/emu/run_tests.py --nasm nasm
+
+      - name: Examples compile and run
+        run: |
+          python3 - <<'PY'
+          import glob, sys, os
+          sys.path.insert(0, 'tools/emu')
+          import run_tests as rt
+          failed = 0
+          for path in sorted(glob.glob('examples/*.void')):
+              man, state = rt.run_compiler(open(path, 'rb').read(), 0)
+              if man is None:
+                  print('COMPILE FAIL', path, state['stdout'].decode().strip()); failed += 1
+                  continue
+              try:
+                  rt.run_generated(man)
+              except RuntimeError as error:
+                  print('RUNTIME FAIL', path, error); failed += 1
+          print('examples failed:', failed)
+          sys.exit(1 if failed else 0)
+          PY
+
+      - name: Self-contained TLS 1.3 live handshake
+        run: python3 scripts/check_tls_live.py
+
+      - name: Linux x86-64 native compiler, state executable and C ABI archive
+        run: |
+          scripts/build_unix.sh
+          scripts/check_unix.sh
+          python3 tools/emu/check_linux.py
+
+      - name: Cross-emit Linux arm64 test objects and runtime
+        run: |
+          mkdir -p cross_arm64
+          scripts/voidc build --target=linux --arch=arm64 --emit=object compiler/unix/runtime.void -o cross_arm64/runtime.o
+          scripts/voidc build --target=linux --arch=arm64 --emit=object examples/01_hello.void -o cross_arm64/hello.o
+          scripts/voidc build --target=linux --arch=arm64 --emit=object compiler/tests/e2e/116_map_for_in.void -o cross_arm64/map_for_in.o
+          scripts/voidc build --target=linux --arch=arm64 --emit=object compiler/tests/e2e/117_union.void -o cross_arm64/union.o
+          file cross_arm64/*.o
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux-arm64-objects
+          path: cross_arm64/
+
+  linux-arm64:
+    needs: test
+    runs-on: ubuntu-24.04-arm
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-arm64-objects
+          path: cross_arm64/
+
+      - name: Link and execute native Linux arm64 Void binaries
+        run: |
+          set -euo pipefail
+
+          echo "Building native ARM64 syscall layer"
+          cc -c compiler/unix/syscalls.S -o cross_arm64/syscalls.o
+
+          echo "Inspecting ARM64 object files"
+          file cross_arm64/*.o
+
+          for name in hello map_for_in union; do
+            echo "Linking ${name} with VOID runtime and syscall layer"
+
+            cc \
+              "cross_arm64/${name}.o" \
+              cross_arm64/runtime.o \
+              cross_arm64/syscalls.o \
+              -o "cross_arm64/${name}"
+
+            echo "Executing ${name}"
+            "./cross_arm64/${name}"
+
+            echo "PASS: ${name}"
+          done
+
+  macos-arm64:
+    runs-on: macos-latest
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install nasm
+        run: brew install nasm
+
+      - name: Native macOS arm64 + x86_64 verification
+        run: |
+          bash scripts/build_unix.sh
+          bash scripts/build_lower.sh
+          bash scripts/check_lower_abi.sh arm64 x86_64
+          bash scripts/check_unix.sh
+
+  windows-x64:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository (SHA-256 compatible)
+        shell: bash
+        run: |
+          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+            "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install nasm
+        run: choco install nasm -y
+
+      - name: Setup MSVC x64 developer environment
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+
+      - name: Build Windows x64 voidc.exe and run native PE binaries
+        shell: cmd
+        run: |
+          if not exist build\obj mkdir build\obj
+          if not exist exe mkdir exe
+
+          nasm -f win64 compiler\main.asm -o build\obj\main.obj || exit /b 1
+          nasm -f win64 compiler\parser.asm -o build\obj\parser.obj || exit /b 1
+          nasm -f win64 compiler\codegen.asm -o build\obj\codegen.obj || exit /b 1
+          nasm -f win64 compiler\pe.asm -o build\obj\pe.obj || exit /b 1
+
+          link /nologo /LARGEADDRESSAWARE:NO /subsystem:console /entry:_start /out:build\voidc.exe build\obj\main.obj build\obj\parser.obj build\obj\codegen.obj build\obj\pe.obj kernel32.lib || exit /b 1
+
+          copy /Y build\voidc.exe exe\voidc.exe || exit /b 1
+
+          build\voidc.exe examples\01_hello.void build\hello.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\voidc.exe examples\01_hello.void build\hello.exe exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%
+
+          build\hello.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\hello.exe exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%
+
+          build\voidc.exe compiler\tests\e2e\standard_pe.void build\standard_pe.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\voidc.exe compiler\tests\e2e\standard_pe.void build\standard_pe.exe exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%
+
+          build\standard_pe.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\standard_pe.exe exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%

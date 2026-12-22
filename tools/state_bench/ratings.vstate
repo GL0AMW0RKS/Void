@@ -1,0 +1,2 @@
+state Food(cuisine, name_rank, rating)
+query highest = max(rating) by cuisine[3] tie name_rank

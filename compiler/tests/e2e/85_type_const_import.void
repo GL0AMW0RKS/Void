@@ -1,0 +1,10 @@
+import "modules/p04_lib.void" as l
+
+type Ints = [int]
+const LIMIT: int = 1024
+
+xs: Ints = [10, 20, 30]
+print(xs[1])
+print(LIMIT)
+print(exported(4))
+print(l.exported(7))

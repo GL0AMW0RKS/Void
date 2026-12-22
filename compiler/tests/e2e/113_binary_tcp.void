@@ -1,0 +1,22 @@
+// @void03
+import std.net
+
+srv: int = tcp_listen(0)
+port: int = tcp_port(srv)
+cli: int = tcp_connect("127.0.0.1", port)
+conn: int = tcp_accept(srv)
+
+out: vec = vec(4)
+push(out, 0)
+push(out, 255)
+push(out, 65)
+push(out, 0)
+print(tcp_send_vec(cli, out))
+
+got: vec = vec(4)
+for i in 0..4 { push(got, 0) }
+print(tcp_recv_vec(conn, got, 4))
+print(got[0])
+print(got[1])
+print(got[2])
+print(got[3])

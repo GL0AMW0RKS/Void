@@ -1,0 +1,27 @@
+// Local module imported by 11_modules.void
+// Only items with pub can be accessed externally
+
+pub const PI_X100: int = 314
+
+pub struct Size {
+    w: int,
+    h: int
+}
+
+impl Size {
+    pub fn area(self) -> int {
+        return self.w * self.h
+    }
+}
+
+pub fn perimeter(w: int, h: int) -> int {
+    return 2 * (w + h)
+}
+
+fn hidden_helper(n: int) -> int {
+    return n * 2
+}
+
+pub fn twice_hidden(n: int) -> int {
+    return hidden_helper(n)
+}

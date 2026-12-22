@@ -1,0 +1,3 @@
+fn inc(x) => x + 1
+fn twice(x) => inc(inc(x))
+print(twice(5))

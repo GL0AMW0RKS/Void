@@ -1,0 +1,4 @@
+// Nested calls where the outer call also uses stack arguments.
+fn add5(a, b, c, d, e) => a + b + c + d + e
+fn twice5(a, b, c, d, e) => add5(a, b, c, d, e) + add5(e, d, c, b, a)
+print(twice5(1, 2, 3, 4, 5))

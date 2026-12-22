@@ -1,0 +1,29 @@
+// @void03
+import std.thread
+
+// The host owns an immutable contiguous int64 array until this call returns.
+// Every item contributes once, including a partial final shard.
+fn count_above(data: int, length: int, threshold: int, shards: int) -> int {
+    if shards < 1 || length < 1 { return 0 }
+    query = fn(part) {
+        begin = length * part / shards
+        end = length * (part+1) / shards
+        base: int = data
+        limit: int = threshold
+        count: int = 0
+        for j in begin..end {
+            if *(base + j*8) > limit { count += 1 }
+        }
+        return count
+    }
+    answer = parallel_sum(shards,query)
+    free(query)
+    return answer
+}
+
+fn sum_divmod(n: int) -> int {
+    acc: int = 0
+    for i in 1..n { acc = acc + i / 3 + i % 7 }
+    return acc
+}
+// @end03

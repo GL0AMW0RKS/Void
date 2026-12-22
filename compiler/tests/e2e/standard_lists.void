@@ -1,0 +1,10 @@
+xs: [int] = [1,2,3]
+items: list = list(3)
+for item in xs { push(items,item) }
+items[0] = 9
+items[1] += 2
+part: [int] = items[0..2]
+print(xs[0])
+print(items[0])
+print(part[1])
+print(len(items))

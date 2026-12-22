@@ -1,0 +1,82 @@
+// @void03
+/// Void Standard Networking Library (TCP sockets + Bytes buffer + byte-order).
+
+pub struct Bytes {
+    buf: vec
+}
+
+impl Bytes {
+    pub fn new(cap: int = 64) -> Bytes {
+        return Bytes { buf: vec(cap) }
+    }
+    pub fn push_byte(self, b: int) {
+        push(self.buf, b & 255)
+    }
+    pub fn len(self) -> int {
+        return len(self.buf)
+    }
+    pub fn get(self, i: int) -> int {
+        return self.buf[i]
+    }
+}
+
+pub fn net_htonl(v: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.htonl(v)
+}
+
+pub fn net_ntohl(v: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.ntohl(v)
+}
+
+pub fn tcp_listen(port: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_listen(port)
+}
+
+pub fn tcp_port(listener: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_port(listener)
+}
+
+pub fn tcp_accept(listener: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_accept(listener)
+}
+
+pub fn tcp_connect(host: string, port: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_connect(host, port)
+}
+
+pub fn tcp_send(sock: int, data: string) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_send(sock, data)
+}
+
+pub fn tcp_recv(sock: int, max_len: int) -> string {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_recv(sock, max_len) as string
+}
+
+pub fn tcp_close(sock: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_close(sock)
+}
+
+pub fn tcp_stream_http_file(sock: int, path: string, mime: string, attach: int) -> int {
+    return -1
+}
+/// Send every element of a byte vec (0..255) as raw bytes; NUL-safe.
+pub fn tcp_send_vec(sock: int, v: vec) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_send_vec(sock, v)
+}
+
+/// Receive up to max_len raw bytes into a preallocated byte vec; returns count.
+pub fn tcp_recv_vec(sock: int, v: vec, max_len: int) -> int {
+    ws = DLL.load("ws2_32.dll")
+    return ws.tcp_recv_vec(sock, v, max_len)
+}
+// @end03

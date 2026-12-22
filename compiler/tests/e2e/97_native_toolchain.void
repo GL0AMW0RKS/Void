@@ -1,0 +1,25 @@
+import "tools/voidc_cli.void"
+import "tools/voidas/voidas.void"
+
+// 1. Native Void CLI (zero Python)
+print(voidc_version())
+voidc_new_project("/demo", "hello")
+print(read_file("/demo/void.project.json"))
+
+voidc_gen_doc("/demo/src/main.void", "/demo/doc.html")
+doc = read_file("/demo/doc.html")
+print(str_contains(doc, "Entry for hello"))
+print(str_contains(doc, "fn main()"))
+
+// 2. Native Void x86-64 Assembler -> real binary Win64 COFF .obj (zero Python)
+prog = """push rbp
+mov rbp, rsp
+mov rax, 42
+pop rbp
+ret"""
+obj = voidas_emit_coff(prog, "_start", "/demo/out.obj")
+print(obj.len())
+print(obj.get(0))
+print(obj.get(1))
+print(obj.get(60))
+print(obj.get(70))

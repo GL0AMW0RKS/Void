@@ -1,0 +1,9 @@
+﻿import "./shared.a"
+
+main {
+    shared_entry()
+    value = shared_value()
+    print(value)
+    print(shared_value())
+    print("main ok")
+}

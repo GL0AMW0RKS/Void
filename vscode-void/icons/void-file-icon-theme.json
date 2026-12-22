@@ -1,0 +1,19 @@
+{
+  "iconDefinitions": {
+    "_void_file": {
+      "iconPath": "../images/void-tree-icon.svg"
+    }
+  },
+  "fileExtensions": {
+    "void": "_void_file",
+    "vd": "_void_file"
+  },
+  "fileNames": {
+    "void.toml": "_void_file",
+    "void.lock": "_void_file",
+    "void.project.json": "_void_file"
+  },
+  "languageIds": {
+    "void": "_void_file"
+  }
+}

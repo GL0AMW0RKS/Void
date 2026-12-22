@@ -1,0 +1,317 @@
+// @void03
+/// Void WebSocket (RFC 6455): SHA-1, Base64, HTTP upgrade and text frames.
+/// Outgoing text is fragmented into <=125-byte frames; masked client frames
+/// use a mask whose bytes are all >=128 so no payload byte collapses to NUL.
+import std.net
+import std.bytes
+import std.str
+
+const WS_GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
+const WS_MAX_FRAGMENT = 125
+const WS_OPCODE_TEXT = 1
+const WS_OPCODE_CLOSE = 8
+const WS_OPCODE_PING = 9
+const WS_OPCODE_PONG = 10
+
+pub fn sha1_rol(x: int, n: int) -> int {
+    return ((x << n) | (x >> (32 - n))) & 4294967295
+}
+
+/// SHA-1 digest of a byte string, returned as 20 byte values.
+pub fn sha1_bytes(data: string) -> vec {
+    n = len(data)
+    h0 = 1732584193
+    h1 = 4023233417
+    h2 = 2562383102
+    h3 = 271733878
+    h4 = 3285377520
+    total = n + 9
+    if total % 64 != 0 { total = total + (64 - total % 64) }
+    bitlo = (n * 8) & 4294967295
+    bithi = n / 536870912
+    block = 0
+    while block < total {
+        w = vec(80)
+        for i in 0..80 { push(w, 0) }
+        for i in 0..16 {
+            word = 0
+            for k in 0..4 {
+                idx = block + i * 4 + k
+                byte = 0
+                if idx < n {
+                    byte = char_at(data, idx)
+                } elif idx == n {
+                    byte = 128
+                } elif idx >= total - 8 {
+                    off = idx - (total - 8)
+                    if off < 4 { byte = (bithi >> (8 * (3 - off))) & 255 }
+                    else { byte = (bitlo >> (8 * (7 - off))) & 255 }
+                }
+                word = ((word << 8) | byte) & 4294967295
+            }
+            w[i] = word
+        }
+        for i in 16..80 {
+            x = w[i - 3] ^ w[i - 8] ^ w[i - 14] ^ w[i - 16]
+            w[i] = sha1_rol(x, 1)
+        }
+        a = h0
+        b = h1
+        c = h2
+        d = h3
+        e = h4
+        for i in 0..80 {
+            f = 0
+            k = 0
+            if i < 20 {
+                f = ((b & c) | ((~b) & d)) & 4294967295
+                k = 1518500249
+            } elif i < 40 {
+                f = (b ^ c ^ d) & 4294967295
+                k = 1859775393
+            } elif i < 60 {
+                f = ((b & c) | (b & d) | (c & d)) & 4294967295
+                k = 2400959708
+            } else {
+                f = (b ^ c ^ d) & 4294967295
+                k = 3395469782
+            }
+            t = (sha1_rol(a, 5) + f + e + k + w[i]) & 4294967295
+            e = d
+            d = c
+            c = sha1_rol(b, 30)
+            b = a
+            a = t
+        }
+        h0 = (h0 + a) & 4294967295
+        h1 = (h1 + b) & 4294967295
+        h2 = (h2 + c) & 4294967295
+        h3 = (h3 + d) & 4294967295
+        h4 = (h4 + e) & 4294967295
+        block = block + 64
+    }
+    out = vec(20)
+    for i in 0..20 { push(out, 0) }
+    hs = vec(5)
+    push(hs, h0)
+    push(hs, h1)
+    push(hs, h2)
+    push(hs, h3)
+    push(hs, h4)
+    for i in 0..5 {
+        out[i * 4] = (hs[i] >> 24) & 255
+        out[i * 4 + 1] = (hs[i] >> 16) & 255
+        out[i * 4 + 2] = (hs[i] >> 8) & 255
+        out[i * 4 + 3] = hs[i] & 255
+    }
+    return out
+}
+
+const B64_TABLE = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+
+pub fn b64_char(k: int) -> string {
+    return B64_TABLE[k..k + 1]
+}
+
+/// Base64 of a vector of byte values (RFC 4648 with padding).
+pub fn b64_vec(v: vec) -> string {
+    n = len(v)
+    out = ""
+    i = 0
+    while i < n {
+        b0 = v[i]
+        b1 = 0
+        b2 = 0
+        if i + 1 < n { b1 = v[i + 1] }
+        if i + 2 < n { b2 = v[i + 2] }
+        out += b64_char(b0 >> 2)
+        out += b64_char(((b0 & 3) << 4) | (b1 >> 4))
+        if i + 1 < n { out += b64_char(((b1 & 15) << 2) | (b2 >> 6)) } else { out += "=" }
+        if i + 2 < n { out += b64_char(b2 & 63) } else { out += "=" }
+        i = i + 3
+    }
+    return out
+}
+
+/// Base64 of a byte string.
+pub fn b64_str(s: string) -> string {
+    v = vec(len(s))
+    for i in 0..len(s) { push(v, char_at(s, i)) }
+    return b64_vec(v)
+}
+
+pub fn ws_trim(s: string) -> string {
+    n = len(s)
+    st = 0
+    while st < n && (char_at(s, st) == 32 || char_at(s, st) == 9) { st += 1 }
+    en = n
+    while en > st && (char_at(s, en - 1) == 32 || char_at(s, en - 1) == 9) { en -= 1 }
+    if st >= en { return "" }
+    return s[st..en]
+}
+
+/// Sec-WebSocket-Accept for a client key (RFC 6455 4.2.2).
+pub fn ws_accept_key(client_key: string) -> string {
+    return b64_vec(sha1_bytes(ws_trim(client_key) + WS_GUID))
+}
+
+/// Deterministic 16-byte client key as Base64 (test/seed based, not a CSPRNG).
+pub fn ws_client_key(seed: int) -> string {
+    bytes = vec(16)
+    x = (seed + 1) * 2654435761
+    x = x & 2147483647
+    for i in 0..16 {
+        x = (x * 1103515245 + 12345) & 2147483647
+        b = (x >> 16) & 255
+        if b == 0 { b = 65 }
+        push(bytes, b)
+    }
+    return b64_vec(bytes)
+}
+
+/// HTTP/1.1 upgrade request for a client.
+pub fn ws_handshake(host: string, port: int, path: string, key: string) -> string {
+    return "GET " + path + " HTTP/1.1\r\nHost: " + host + ":" + int_to_str(port) + "\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Key: " + key + "\r\nSec-WebSocket-Version: 13\r\n\r\n"
+}
+
+/// Value of a header field (including its colon), trimmed, or "".
+pub fn ws_header(req: string, field: string) -> string {
+    pos = str_find(req, field)
+    if pos < 0 { return "" }
+    rest = req[pos + len(field)..len(req)]
+    eol = str_find(rest, "\r\n")
+    if eol < 0 { eol = len(rest) }
+    return ws_trim(rest[0..eol])
+}
+
+/// 101 response for a received upgrade request.
+pub fn ws_upgrade_response(req: string) -> string {
+    acc = ws_accept_key(ws_header(req, "Sec-WebSocket-Key:"))
+    return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n"
+}
+
+/// One frame. `masked` frames need a 4-byte mask with every byte >= 128.
+pub fn ws_frame(payload: string, opcode: int, masked: int, k0: int, k1: int, k2: int, k3: int) -> string {
+    n = len(payload)
+    if n > 125 { return "" }
+    m0 = (k0 & 127) | 128
+    m1 = (k1 & 127) | 128
+    m2 = (k2 & 127) | 128
+    m3 = (k3 & 127) | 128
+    out = byte_char(128 | opcode)
+    if masked != 0 { out += byte_char(128 | n) } else { out += byte_char(n) }
+    if masked != 0 {
+        out += byte_char(m0)
+        out += byte_char(m1)
+        out += byte_char(m2)
+        out += byte_char(m3)
+    }
+    i = 0
+    while i < n {
+        b = char_at(payload, i)
+        if masked != 0 {
+            slot = i % 4
+            if slot == 0 { b = b ^ m0 }
+            elif slot == 1 { b = b ^ m1 }
+            elif slot == 2 { b = b ^ m2 }
+            else { b = b ^ m3 }
+        }
+        out += byte_char(b)
+        i = i + 1
+    }
+    return out
+}
+
+pub fn ws_opcode(frame: string) -> int {
+    if len(frame) < 1 { return -1 }
+    return char_at(frame, 0) & 15
+}
+
+pub fn ws_payload_length(frame: string) -> int {
+    if len(frame) < 2 { return 0 }
+    b1 = char_at(frame, 1)
+    n = b1 & 127
+    if n == 126 { return (char_at(frame, 2) << 8) | char_at(frame, 3) }
+    if n == 127 {
+        return (char_at(frame, 6) << 24) | (char_at(frame, 7) << 16) | (char_at(frame, 8) << 8) | char_at(frame, 9)
+    }
+    return n
+}
+
+pub fn ws_payload_offset(frame: string) -> int {
+    b1 = char_at(frame, 1)
+    n = b1 & 127
+    off = 2
+    if n == 126 { off = 4 }
+    elif n == 127 { off = 10 }
+    if (b1 & 128) != 0 { off = off + 4 }
+    return off
+}
+
+/// Payload of one frame, unmasked when needed. Returns "" for short buffers.
+pub fn ws_payload(frame: string) -> string {
+    if len(frame) < 2 { return "" }
+    n = ws_payload_length(frame)
+    off = ws_payload_offset(frame)
+    if len(frame) < off { return "" }
+    b1 = char_at(frame, 1)
+    k0 = 0
+    k1 = 0
+    k2 = 0
+    k3 = 0
+    if (b1 & 128) != 0 {
+        k0 = char_at(frame, off - 4)
+        k1 = char_at(frame, off - 3)
+        k2 = char_at(frame, off - 2)
+        k3 = char_at(frame, off - 1)
+    }
+    if len(frame) < off + n { n = len(frame) - off }
+    out = ""
+    i = 0
+    while i < n {
+        b = char_at(frame, off + i)
+        if (b1 & 128) != 0 {
+            slot = i % 4
+            if slot == 0 { b = b ^ k0 }
+            elif slot == 1 { b = b ^ k1 }
+            elif slot == 2 { b = b ^ k2 }
+            else { b = b ^ k3 }
+        }
+        out += byte_char(b)
+        i = i + 1
+    }
+    return out
+}
+
+/// Client handshake; returns the socket or -1.
+pub fn ws_connect(host: string, port: int, path: string, seed: int) -> int {
+    sock = tcp_connect(host, port)
+    if sock <= 0 { return -1 }
+    key = ws_client_key(seed)
+    tcp_send(sock, ws_handshake(host, port, path, key))
+    resp = tcp_recv(sock, 1024)
+    if !str_contains(resp, "101") { return -1 }
+    if !str_contains(resp, ws_accept_key(key)) { return -1 }
+    return sock
+}
+
+/// Send text as one or more masked text frames (<=125 bytes each).
+pub fn ws_send_text(sock: int, text: string) -> int {
+    n = len(text)
+    off = 0
+    sent = 0
+    while off < n {
+        take = n - off
+        if take > WS_MAX_FRAGMENT { take = WS_MAX_FRAGMENT }
+        sent = sent + tcp_send(sock, ws_frame(text[off..off + take], WS_OPCODE_TEXT, 1, 7, 11, 13, 17))
+        off = off + take
+    }
+    return sent
+}
+
+/// Receive one frame and return its text payload.
+pub fn ws_recv_text(sock: int) -> string {
+    frame = tcp_recv(sock, 4096)
+    if len(frame) < 2 { return "" }
+    return ws_payload(frame)
+}

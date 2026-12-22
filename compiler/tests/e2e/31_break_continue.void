@@ -1,0 +1,12 @@
+// break leaves the loop, continue skips to the increment.
+total = 0
+for i in 0..10 {
+    if i == 6 {
+        break
+    }
+    if i == 2 {
+        continue
+    }
+    total = total + i
+}
+print(total)

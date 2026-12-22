@@ -1,0 +1,39 @@
+// @void03
+extern fn voidrt_int(i)
+extern fn voidrt_newline()
+extern fn voidrt_str(s)
+extern fn voidrt_concat(a,b)
+extern fn voidrt_free(s)
+extern fn voidrt_vec(n)
+extern fn voidrt_push(s,v)
+extern fn voidrt_pop(s)
+extern fn voidrt_destroy(s)
+extern fn vrt_decimal(bits)
+extern fn voidrt_write(path,s) -> int
+extern fn voidrt_read(path)
+extern fn voidrt_equal(a,b) -> int
+extern fn voidrt_slice(v,i,j)
+fn main() {
+    msg = voidrt_concat("hello", " world")
+    voidrt_str(msg)
+    voidrt_newline()
+    if voidrt_write("roundtrip.txt",msg) != 11 { return 1 }
+    back = voidrt_read("roundtrip.txt")
+    if voidrt_equal(back,msg) != 1 { return 2 }
+    voidrt_free(back)
+    voidrt_free(msg)
+    v = voidrt_vec(0)
+    voidrt_push(v,1)
+    voidrt_push(v,42)
+    copy = voidrt_slice(v,1,2)
+    voidrt_int(voidrt_pop(copy))
+    voidrt_destroy(copy)
+    voidrt_newline()
+    voidrt_destroy(v)
+    vrt_decimal(4611686018427387904)
+    voidrt_newline()
+    voidrt_int((1-24))
+    voidrt_newline()
+    return 0
+}
+// @end03

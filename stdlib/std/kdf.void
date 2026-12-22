@@ -1,0 +1,73 @@
+// @void03
+/// HKDF-SHA256 (RFC 5869) and TLS 1.3 key schedule helpers (RFC 8446 7.1).
+import std.crypto
+
+pub fn concat3(a: vec, b: vec, c: vec) -> vec {
+    out = vec(len(a) + len(b) + len(c))
+    for i in 0..len(a) { push(out, a[i]) }
+    for i in 0..len(b) { push(out, b[i]) }
+    for i in 0..len(c) { push(out, c[i]) }
+    return out
+}
+
+pub fn concat2(a: vec, b: vec) -> vec {
+    out = vec(len(a) + len(b))
+    for i in 0..len(a) { push(out, a[i]) }
+    for i in 0..len(b) { push(out, b[i]) }
+    return out
+}
+
+/// HKDF-Extract: PRK = HMAC(salt, IKM).
+pub fn hkdf_extract(salt: vec, ikm: vec) -> vec {
+    return hmac_sha256_vec(salt, ikm)
+}
+
+/// HKDF-Expand (RFC 5869 2.3).
+pub fn hkdf_expand(prk: vec, info: vec, length: int) -> vec {
+    out = vec(0)
+    prev = vec(0)
+    counter = 1
+    while len(out) < length {
+        one = vec(1)
+        push(one, counter)
+        block = hmac_sha256_vec(prk, concat3(prev, info, one))
+        for i in 0..32 {
+            if len(out) < length { push(out, block[i]) }
+        }
+        prev = block
+        counter = counter + 1
+    }
+    return out
+}
+
+pub fn u16(v: int) -> vec {
+    out = vec(2)
+    push(out, (v >> 8) & 255)
+    push(out, v & 255)
+    return out
+}
+
+pub fn u8(v: int) -> vec {
+    out = vec(1)
+    push(out, v & 255)
+    return out
+}
+
+pub fn label_bytes(label: string) -> vec {
+    full = "tls13 " + label
+    out = vec(len(full))
+    for i in 0..len(full) { push(out, char_at(full, i)) }
+    return out
+}
+
+/// TLS 1.3 HKDF-Expand-Label (RFC 8446 7.1).
+pub fn hkdf_expand_label(secret: vec, label: string, context: vec, length: int) -> vec {
+    lb = label_bytes(label)
+    info = concat2(concat3(u16(length), u8(len(lb)), lb), concat2(u8(len(context)), context))
+    return hkdf_expand(secret, info, length)
+}
+
+/// TLS 1.3 Derive-Secret (RFC 8446 7.1): label over a transcript hash.
+pub fn derive_secret(secret: vec, label: string, transcript_hash: vec) -> vec {
+    return hkdf_expand_label(secret, label, transcript_hash, 32)
+}

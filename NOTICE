@@ -1,0 +1,15 @@
+Void Programming Language
+Copyright (c) 2026 Void Language Contributors
+
+This product includes software developed for the Void Programming Language
+(compiler, runtime, assembler, linker, standard library, and toolchain).
+
+Licensed under the Apache License, Version 2.0 with the Void Runtime and
+Compiler Output Exception. See the LICENSE file for full terms.
+
+Trademark Notice:
+"Void" and "voidc" are names used to identify the official Void Programming
+Language project. While the Apache License 2.0 grants broad rights to use,
+modify, and redistribute the source code, it does not grant permission to
+use the project name or marks to endorse or imply official endorsement of
+modified or derivative distributions.

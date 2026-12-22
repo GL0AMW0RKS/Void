@@ -1,0 +1,63 @@
+{
+  "name": "void-lang",
+  "version": "1.1.0",
+  "description": "Void 1.0 programming language — self-contained zero-LLVM native compiler, 22+ module standard library, SoA state engine, and full-stack toolchain",
+  "homepage": "https://github.com/GL0AMW0RKS/Void#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/GL0AMW0RKS/Void.git"
+  },
+  "bugs": {
+    "url": "https://github.com/GL0AMW0RKS/Void/issues"
+  },
+  "license": "Apache-2.0",
+  "keywords": [
+    "void",
+    "void-lang",
+    "compiler",
+    "programming-language",
+    "systems-programming",
+    "native",
+    "assembly",
+    "soa",
+    "ffi",
+    "polyglot",
+    "x86_64",
+    "arm64"
+  ],
+  "bin": {
+    "voidc": "bin/voidc.js"
+  },
+  "scripts": {
+    "postinstall": "node scripts/npm_postinstall.js"
+  },
+  "files": [
+    "LICENSE",
+    "CHANGELOG.md",
+    "README.md",
+    "bin/voidc.js",
+    "build/native/voidc-macos",
+    "build/native/voidc-linux",
+    "build/native/void-lower",
+    "build/native/void-plan",
+    "build/native/void-tools-arm64",
+    "build/native/voidc.exe",
+    "compiler/unix/runtime.void",
+    "compiler/unix/syscalls.S",
+    "compiler/unix/lower/ops.inc",
+    "stdlib/",
+    "examples/01_hello.void",
+    "docs/VOID_1_0_COMPLETE_GUIDE.md",
+    "docs/STANDARD_SEMANTICS.md",
+    "scripts/voidc",
+    "scripts/cli_commands.sh",
+    "scripts/host_entry.sh",
+    "scripts/install_editor_support.sh",
+    "scripts/npm_postinstall.js",
+    "vscode-void/",
+    "!vscode-void/*.vsix"
+  ],
+  "engines": {
+    "node": ">=16"
+  }
+}

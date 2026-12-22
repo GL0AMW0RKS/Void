@@ -1,0 +1,34 @@
+import std.kdf
+import std.crypto
+
+fn hexval(c: int) -> int {
+    if c >= 48 && c <= 57 { return c - 48 }
+    return c - 87
+}
+
+fn hexvec(s: string) -> vec {
+    v: vec = vec(len(s) / 2)
+    for i in 0..len(s) / 2 {
+        push(v, hexval(char_at(s, i * 2)) * 16 + hexval(char_at(s, i * 2 + 1)))
+    }
+    return v
+}
+
+// RFC 5869 A.1
+ikm: vec = vec(22)
+for i in 0..22 { push(ikm, 11) }
+salt: vec = hexvec("000102030405060708090a0b0c")
+info: vec = hexvec("f0f1f2f3f4f5f6f7f8f9")
+prk: vec = hkdf_extract(salt, ikm)
+print(hex_bytes(prk))
+okm: vec = hkdf_expand(prk, info, 42)
+print(hex_bytes(okm))
+
+// RFC 5869 A.3: zero-length salt and info
+ikm2: vec = vec(22)
+for i in 0..22 { push(ikm2, 11) }
+empty: vec = vec(0)
+prk2: vec = hkdf_extract(empty, ikm2)
+print(hex_bytes(prk2))
+okm2: vec = hkdf_expand(prk2, empty, 42)
+print(hex_bytes(okm2))

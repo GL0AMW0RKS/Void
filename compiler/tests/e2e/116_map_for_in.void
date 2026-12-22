@@ -1,0 +1,35 @@
+// Typed map iteration: for k, v in m and for k in m
+im: {int: int} = map()
+im[10] = 100
+im[20] = 200
+im[30] = 300
+
+ksum: int = 0
+vsum: int = 0
+for k, v in im {
+    ksum += k
+    vsum += v
+}
+print(ksum)
+print(vsum)
+
+sm: {string: int} = map()
+sm["alpha"] = 7
+sm["beta"] = 11
+sm["gamma"] = 19
+
+ssum: int = 0
+klen: int = 0
+for sk, sv in sm {
+    ssum += sv
+    klen += len(sk)
+}
+print(ssum)
+print(klen)
+
+// Single-variable key-only iteration
+cnt: int = 0
+for k2 in sm {
+    cnt += 1
+}
+print(cnt)

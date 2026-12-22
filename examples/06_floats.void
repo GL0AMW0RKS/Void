@@ -1,0 +1,8 @@
+a: float = 3.0
+b: float = 1.5
+print(a / b)
+print(sqrt(2.0))
+root: float = sqrt(144.0)
+print(root as int)
+n: int = 7
+print((n as float) / 2.0)

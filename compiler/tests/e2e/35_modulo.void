@@ -1,0 +1,6 @@
+print(17 % 5)
+print(-17 % 5)
+print(10 % 2)
+a = 9
+b = 4
+print(a % b)

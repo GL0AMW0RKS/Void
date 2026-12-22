@@ -1,0 +1,17 @@
+// Immutable array, mutable list. Each integer in the loop is a value.
+xs: [int; 8] = [3, 1, 4, 1, 5, 9, 2, 6]
+total: int = 0
+largest: int = xs[0]
+for item in xs {
+    total += item
+    if item > largest { largest = item }
+}
+print(total)
+print(largest)
+items: list = list(2)
+push(items, xs[0])
+push(items, largest)
+items[0] = 100
+print(items[0])
+print(xs[0])
+print(len(items))

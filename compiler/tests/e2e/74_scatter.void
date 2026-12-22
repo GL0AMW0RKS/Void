@@ -1,0 +1,13 @@
+state jobs(team,id,priority,x)
+query next = min(priority) by team[1] tie id
+seed 314
+for k in 0..8 { put jobs[k] = (0,k,k,0) }
+print(rand())
+for i in 3..323 {
+    let slot = rand() % 8
+    jobs[slot].priority = rand() % 1024
+}
+print(next(0))
+for j in 0..5 { jobs[rand() % 1].x = rand() }
+print(rand())
+dump jobs

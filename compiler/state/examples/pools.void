@@ -1,0 +1,11 @@
+// Same item and update counts as queue.void. Cycle through 64 pools.
+state jobs(pool,id,priority)
+query front = min(priority) by pool[64] tie id
+for i in 0..65536 { put jobs[i] = (i % 64,i,i) }
+for tick in 0..4096 {
+    let pool = tick % 64
+    let id = front(pool)
+    jobs[id].priority = tick + 65536
+    print(front(pool))
+}
+dump jobs

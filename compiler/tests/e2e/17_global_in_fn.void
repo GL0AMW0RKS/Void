@@ -1,0 +1,11 @@
+// A top-level name is a global: every function sees and can update it.
+counter = 0
+
+fn bump() {
+    counter = counter + 1
+}
+
+bump()
+bump()
+bump()
+print(counter)

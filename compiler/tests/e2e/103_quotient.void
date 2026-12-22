@@ -1,0 +1,21 @@
+fn work(n: int) -> int {
+    acc: int = 0
+    for i in 1..n { acc = acc + i / 3 + i % 7 }
+    return acc
+}
+fn changing(n: int) -> int {
+    x = 1
+    for j in 0..x { x = x + j / 2 }
+    return x
+}
+fn different(n: int) -> int {
+    x = 17
+    for j in 5..n { x += j % 5 }
+    return x
+}
+print(work(20000))
+print(work(-1))
+print(work(1))
+print(changing(4))
+print(different(4))
+print(different(14))

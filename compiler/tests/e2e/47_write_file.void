@@ -1,0 +1,5 @@
+write_file("/out.txt", "written by void\n")
+back = read_file("/out.txt")
+print(len(back))
+print(back)
+print(back == "written by void\n")

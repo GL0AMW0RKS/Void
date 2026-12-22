@@ -1,0 +1,34 @@
+import std.ws
+
+// 1. RFC 6455 accept-key vector
+print(ws_accept_key("dGhlIHNhbXBsZSBub25jZQ=="))
+
+// 2. Base64 + SHA-1 vectors
+print(b64_str("hello"))
+print(b64_vec(sha1_bytes("abc")))
+
+// 3. Frame encode/decode (masked and unmasked)
+f = ws_frame("hello ws", 1, 1, 7, 11, 13, 17)
+print(ws_opcode(f))
+print(ws_payload(f))
+print(ws_payload(ws_frame("plain", 1, 0, 0, 0, 0, 0)))
+
+// 4. Loopback upgrade handshake + masked text echo
+srv = tcp_listen(0)
+port = tcp_port(srv)
+cli = tcp_connect("127.0.0.1", port)
+conn = tcp_accept(srv)
+key = ws_client_key(3)
+tcp_send(cli, ws_handshake("127.0.0.1", port, "/chat", key))
+req = tcp_recv(conn, 1024)
+tcp_send(conn, ws_upgrade_response(req))
+reply = tcp_recv(cli, 1024)
+print(str_contains(reply, "101 Switching Protocols"))
+print(str_contains(reply, ws_accept_key(key)))
+tcp_send(cli, ws_frame("ping void", 1, 1, 9, 21, 33, 45))
+echo = ws_payload(tcp_recv(conn, 1024))
+tcp_send(conn, ws_frame("echo: " + echo, 1, 0, 0, 0, 0, 0))
+print(ws_recv_text(cli))
+tcp_close(conn)
+tcp_close(cli)
+tcp_close(srv)

@@ -1,0 +1,630 @@
+// @void03
+extern fn mainname(i)
+// VIR2 -> assembler macros for both architectures. No duplicate source parser.
+// 0 mode, 1 top, 2 label counter, 3 return label, 4 result type, 5 owner.
+// 6..8 argument cursors, 9 scratch slot count, 10..521 symbol slots.
+extern fn atword(table,i)
+extern fn atbyte(table,i)
+extern fn extent(table)
+extern fn lookup(i)
+extern fn remember(i,v)
+extern fn show(fmt,a,b,c)
+extern fn doublebits(n,scale)
+extern fn die()
+extern fn fixedargs(f)
+extern fn lowerexpr(i)
+extern fn tryaffine(i)
+extern fn proofs()
+extern fn quotient_loop(index,body,info)
+extern fn stream_loop(index,body,info)
+
+fn fresh() {
+    remember(2,lookup(2)+1)
+    return lookup(2)
+}
+fn place(i) {
+    if atword(8,i) != lookup(5) && atword(8,i) != 0 { die() }
+    return lookup(10+i)
+}
+fn loadsym(i) {
+    if atword(8,i) == 0 { show("Vgload ~\n",place(i),0,0) }
+    else { show("Vload ~\n",place(i),0,0) }
+}
+fn storesym(i) {
+    if atword(8,i) == 0 { show("Vgstore ~\n",place(i),0,0) }
+    else { show("Vstore ~\n",place(i),0,0) }
+}
+fn addrsym(i) {
+    if atword(8,i) == 0 { show("Vgaddr ~\n",place(i),0,0) }
+    else { show("Vaddr ~\n",place(i),0,0) }
+}
+fn value(t) { show("Vimm ~\n",t,0,0) }
+fn argloc(t) {
+    if t == 4 {
+        n = lookup(7)
+        if n < 8 { remember(7,n+1) return n+8 }
+    } else {
+        m = lookup(6)
+        limit = 8
+        if lookup(0) == 120 { limit = 6 }
+        if m < limit { remember(6,m+1) return m }
+    }
+    k = lookup(8)
+    remember(8,k+1)
+    return 16+k
+}
+fn resetargs() {
+    remember(6,0)
+    remember(7,0)
+    remember(8,0)
+}
+fn helper(name,n,fp) {
+    for i in 0..n {
+        loc = i
+        if fp { loc = 8 }
+        show("Vout ~,~\n",loc,16*(n-1-i),0)
+    }
+    show("Vcall voidrt_|,~,~\n",name,n*16,fp)
+}
+fn paramtype(f,i) {
+    if atbyte(1,f) { return atbyte(17,f*12+i) }
+    return atword(7,atword(6,atword(3,f)+i))
+}
+fn width(t) {
+    if t == 27 { show("Vwidth 23\n",0,0,0) }
+    if t >= 20 && t <= 25 { show("Vwidth ~\n",t,0,0) }
+}
+fn invoke(f,start,n) {
+    if n != atword(4,f) { die() }
+    for i in 0..n {
+        arg = atword(12,start+i)
+        lowerexpr(arg)
+        t = paramtype(f,i)
+        width(t)
+        if t == 4 && atword(11,arg) != 4 { show("Vitof\n",0,0,0) }
+        if t != 4 && atword(11,arg) == 4 { die() }
+        if atbyte(1,f) && t >= 100 {
+            if t != atword(11,arg) { die() }
+            fc = atword(19,t-100)
+            if fc == 2 {
+                base = atword(18,t-100)
+                if atword(20,base) == 1 && atword(20,base+1) == 1 {
+                    show("Vpair\n",0,0,0)
+                } else {
+                    show("Vdataptr\n",0,0,0)
+                }
+            } else {
+                show("Vdataptr\n",0,0,0)
+            }
+        }
+        show("Vpush\n",0,0,0)
+    }
+    resetargs()
+    count = 0
+    fixed = fixedargs(f)
+    if fixed > n { die() }
+    for j in 0..n {
+        if fixed != 0 && j == fixed && lookup(0) == 97 {
+            remember(6,8)
+            remember(7,8)
+        }
+        ty = paramtype(f,j)
+        remember(600+count,argloc(ty))
+        count = count+1
+        if atbyte(1,f) && ty >= 100 && atword(19,ty-100) == 2 {
+            base = atword(18,ty-100)
+            if atword(20,base) == 1 && atword(20,base+1) == 1 {
+                last = argloc(1)
+                if last >= 16 { die() }
+                remember(600+count,last)
+                count = count+1
+            }
+        }
+    }
+    space = (lookup(8)+1)/2*16
+    if space > 0 { show("Vreserve ~\n",space,0,0) }
+    for k in 0..count { show("Vout ~,~\n",lookup(600+k),space+(count-1-k)*16,0) }
+    if atbyte(1,f) && atword(5,f) >= 100 { die() }
+    show("Vcall ^,~,~\n",f,space+count*16,lookup(7))
+    width(atword(5,f))
+    if atword(5,f) == 4 { show("Vgetfp\n",0,0,0) }
+}
+fn exprty(i) {
+    t = atword(11,i)
+    if t == 0 && atword(10,i*4) == 3 { return atword(7,atword(10,i*4+1)) }
+    return t
+}
+fn binary(op,l,r) {
+    a = exprty(l)
+    b = exprty(r)
+    lowerexpr(l)
+    if op == 17 || op == 18 {
+        end = fresh()
+        show("Vtest ~,~\n",end,op-17,0)
+        lowerexpr(r)
+        show("Lv~:\nVbool\n",end,0,0)
+        return 0
+    }
+    fp = a == 4 || b == 4
+    if fp && a != 4 { show("Vitof\n",0,0,0) }
+    show("Vpush\n",0,0,0)
+    lowerexpr(r)
+    if a == 2 || b == 2 {
+        if a != 0 && b != 0 && a != b { die() }
+        show("Vpush\n",0,0,0)
+        if op == 1 {
+            if lookup(590) { helper("rconcat",2,0) } else { helper("concat",2,0) }
+            return 0
+        }
+        if op == 5 { helper("equal",2,0) return 0 }
+        if op == 6 { helper("unequal",2,0) return 0 }
+        die()
+    }
+    if fp && b != 4 { show("Vitof\n",0,0,0) }
+    if op < 1 || op > 16 || (fp && op > 10) { die() }
+    show("Vop ~,~\n",op,fp,0)
+    return 0
+}
+fn argpush(a) {
+    lowerexpr(a)
+    show("Vpush\n",0,0,0)
+}
+fn expr(i) {
+    k = atword(10,i*4)
+    a = atword(10,i*4+1)
+    b = atword(10,i*4+2)
+    c = atword(10,i*4+3)
+    if k == 1 {
+        if atword(11,i) == 4 { a = doublebits(a,b) }
+        value(a)
+        return 0
+    }
+    if k == 2 { show("Vstring ~\n",a,0,0) return 0 }
+    if k == 3 { loadsym(a) return 0 }
+    if k == 45 { lowerexpr(a) width(exprty(i)) return 0 }
+    if k == 46 {
+        argpush(b)
+        lowerexpr(c)
+        show("Vuop ~\n",a,0,0)
+        return 0
+    }
+    if k == 4 {
+        if tryaffine(i) == 0 { binary(a,b,c) }
+        return 0
+    }
+    if k == 5 { invoke(a,b,c) return 0 }
+    if k == 6 || k == 24 {
+        value(b)
+        show("Vpush\n",0,0,0)
+        helper("array",1,0)
+        for j in 0..b {
+            show("Vpush\n",0,0,0)
+            value(j)
+            show("Vpush\n",0,0,0)
+            argpush(atword(15,a+j))
+            helper("set",3,0)
+        }
+        return 0
+    }
+    if k == 43 { helper("args",0,0) return 0 }
+    if k == 44 {
+        argpush(a)
+        if exprty(a) == 2 { helper("strdup",1,0) } else { helper("copy",1,0) }
+        return 0
+    }
+    if k == 10 { helper("argc",0,0) return 0 }
+    if k == 11 { argpush(a) helper("argv",1,0) return 0 }
+    if k == 15 { expr(a) show("Vabs\n",0,0,0) return 0 }
+    if k == 16 { expr(a) show("Vok\n",0,0,0) return 0 }
+    if k == 17 { expr(a) show("Verr\n",0,0,0) return 0 }
+    if k == 18 { expr(a) show("Visok\n",0,0,0) return 0 }
+    if k == 47 { expr(a) show("Vstatus\n",0,0,0) return 0 }
+    if k == 19 { expr(a) show("Verrcode\n",0,0,0) return 0 }
+    if k == 20 { expr(a) show("Vtry ~\n",lookup(3),0,0) return 0 }
+    if k == 21 { helper("map_new",0,0) return 0 }
+    if k == 22 {
+        argpush(a)
+        argpush(b)
+        if exprty(a) == 12 || exprty(a) == 16 { helper("smap_has",2,0) } else { helper("map_has",2,0) }
+        return 0
+    }
+    if k == 23 { helper("readline",0,0) return 0 }
+    if k == 29 { argpush(a) argpush(b) helper("char_at",2,0) return 0 }
+    if k == 30 { argpush(a) helper("itos",1,0) return 0 }
+    if k == 31 { argpush(a) argpush(b) helper("str_find",2,0) return 0 }
+    if k == 32 {
+        value(1)
+        show("Vpush\n",0,0,0)
+        helper("array",1,0)
+        show("Vpush\n",0,0,0)
+        value(0)
+        show("Vpush\n",0,0,0)
+        show("Vfnaddr ^\nVpush\n",a,0,0)
+        helper("set",3,0)
+        return 0
+    }
+    if k == 33 {
+        value(c+1)
+        show("Vpush\n",0,0,0)
+        helper("array",1,0)
+        show("Vpush\n",0,0,0)
+        value(0)
+        show("Vpush\n",0,0,0)
+        show("Vfnaddr ^\nVpush\n",a,0,0)
+        helper("set",3,0)
+        for j in 0..c {
+            show("Vpush\n",0,0,0)
+            value(j+1)
+            show("Vpush\n",0,0,0)
+            argpush(atword(15,b+j))
+            helper("set",3,0)
+        }
+        return 0
+    }
+    if k == 34 {
+        argpush(a)
+        for j in 0..c { argpush(atword(12,b+j)) }
+        resetargs()
+        for q in 0..c { remember(600+q,argloc(atword(11,atword(12,b+q)))) }
+        space = (lookup(8)+1)/2*16
+        if space > 0 { show("Vreserve ~\n",space,0,0) }
+        for r in 0..c { show("Vout ~,~\n",lookup(600+r),space+(c-1-r)*16,0) }
+        show("Vicall ~,~,~\n",space+c*16,space+(c+1)*16,lookup(7))
+        return 0
+    }
+    if k == 35 { helper("smap_new",0,0) return 0 }
+    if k == 37 { addrsym(a) return 0 }
+    if k == 39 {
+        alt = fresh()
+        end = fresh()
+        expr(a)
+        show("Vtest ~,0\n",alt,0,0)
+        expr(b)
+        show("Vjump ~\nLv~:\n",end,alt,0)
+        expr(c)
+        show("Lv~:\n",end,0,0)
+        return 0
+    }
+    if k == 36 {
+        expr(a)
+        /* mem.read(addr, size): honour constant sizes 1/2/4; default 8 */
+        sz = 8
+        if atword(10,b*4) == 1 { sz = atword(10,b*4+1) }
+        if sz == 1 { show("Vderef1\n",0,0,0) }
+        else if sz == 2 { show("Vderef2\n",0,0,0) }
+        else if sz == 4 { show("Vderef4\n",0,0,0) }
+        else { show("Vderef\n",0,0,0) }
+        return 0
+    }
+    if k == 38 { expr(a) show("Vderef\n",0,0,0) return 0 }
+    if k >= 12 && k <= 14 {
+        expr(a)
+        if k == 13 {
+            if atword(11,a) == 4 { show("Vftoi\n",0,0,0) }
+        } else {
+            if atword(11,a) != 4 { show("Vitof\n",0,0,0) }
+            if k == 14 { show("Vsqrt\n",0,0,0) }
+        }
+        return 0
+    }
+    if k == 25 && a < 0 {
+        /* `list()` has no capacity expression; lower it as vec(0). */
+        value(0)
+        show("Vpush\n",0,0,0)
+        helper("vec",1,0)
+        return 0
+    }
+    argpush(a)
+    if k == 7 {
+        argpush(b)
+        ty = atword(11,a)
+        if ty == 15 { helper("map_str_get",2,0) }
+        else if ty == 16 { helper("smap_str_get",2,0) }
+        else if ty == 6 { helper("map_get",2,0) }
+        else if ty == 12 { helper("smap_get",2,0) }
+        else { helper("get",2,0) }
+        return 0
+    }
+    if k == 8 {
+        ty = exprty(a)
+        if ty == 2 || (ty == 0 && atword(10, a * 4) != 5) { helper("strlen",1,0) }
+        else if ty == 6 || ty == 15 { helper("map_len",1,0) }
+        else { helper("length",1,0) }
+        return 0
+    }
+    if k == 9 { helper("read",1,0) return 0 }
+    if k == 25 { helper("vec",1,0) return 0 }
+    if k == 26 { argpush(b) helper("push",2,0) return 0 }
+    if k == 27 { helper("pop",1,0) return 0 }
+    if k == 28 {
+        argpush(b)
+        argpush(c)
+        if exprty(a) == 2 {
+            if lookup(590) { helper("rsubstr",3,0) } else { helper("substr",3,0) }
+        } else { helper("slice",3,0) }
+        return 0
+    }
+    if k == 42 {
+        ty = atword(11,a)
+        if ty == 8 || ty == 3 || ty == 11 || ty == 14 || ty >= 300 { helper("destroy",1,0) }
+        else { helper("free",1,0) }
+        return 0
+    }
+    die()
+    return 0
+}
+fn statements(i,done,next) {
+    while i != -1 {
+        k = atword(9,i*5)
+        a = atword(9,i*5+1)
+        b = atword(9,i*5+2)
+        c = atword(9,i*5+3)
+        i = atword(9,i*5+4)
+        if k == 1 { expr(b) storesym(a) continue }
+        if k == 2 {
+            for j in 0..b {
+                v = atword(14,a+j)
+                argpush(v)
+                ty = atword(11,v)
+                if ty == 27 { helper("char",1,0) } else if ty == 26 { helper("uint",1,0) } else if ty == 4 { helper("float",1,1) } else {
+                    if ty == 2 { helper("str",1,0) } else { helper("int",1,0) }
+                }
+            }
+            if c == 0 { helper("newline",0,0) }
+            continue
+        }
+        if k == 3 || k == 7 {
+            if k == 7 && quotient_loop(a,b,c) { continue }
+            if k == 7 && stream_loop(a,b,c) { continue }
+            head = fresh()
+            step = fresh()
+            exit = fresh()
+            /* Loop-label stack: [20000]=depth, [20001+d]=exit, [20101+d]=step.
+               A labeled `break outer` carries the relative depth in stmt field a. */
+            nloop = lookup(20000)
+            remember(20000, nloop + 1)
+            remember(20001 + nloop, exit)
+            remember(20101 + nloop, step)
+            if k == 7 {
+                expr(atword(13,2*c))
+                storesym(a)
+            }
+            show("Lv~:\n",head,0,0)
+            if k == 7 {
+                expr(atword(13,2*c+1))
+                if atword(8,a) == 0 { show("Vglimit ~,~\n",place(a),exit,0) }
+                else { show("Vlimit ~,~\n",place(a),exit,0) }
+            } else {
+                expr(a)
+                show("Vtest ~,0\n",exit,0,0)
+            }
+            statements(b,exit,step)
+            remember(20000, nloop)
+            show("Lv~:\n",step,0,0)
+            if k == 7 {
+                if atword(8,a) == 0 { show("Vgstep ~\n",place(a),0,0) }
+                else { show("Vstep ~\n",place(a),0,0) }
+            }
+            show("Vjump ~\nLv~:\n",head,exit,0)
+            continue
+        }
+        if k == 4 {
+            alt = fresh()
+            end = fresh()
+            expr(a)
+            show("Vtest ~,0\n",alt,0,0)
+            statements(b,done,next)
+            show("Vjump ~\nLv~:\n",end,alt,0)
+            statements(c,done,next)
+            show("Lv~:\n",end,0,0)
+            continue
+        }
+        if k == 5 { invoke(a,b,c) continue }
+        if k == 6 {
+            if a == -1 { value(0) } else {
+                expr(a)
+                if lookup(4) == 4 && atword(11,a) != 4 { show("Vitof\n",0,0,0) }
+            }
+            if lookup(590) == 1 {
+                show("Vpush\nVload ~\nVpush\n",lookup(591),0,0)
+                show("Vout 0,0\nVout 1,16\nVcall voidrt_rleave,32,0\n",0,0,0)
+            }
+            if lookup(590) == 2 {
+                show("Vpush\nVload ~\nVpush\n",lookup(591),0,0)
+                show("Vout 0,0\nVout 1,16\nVcall voidrt_rpromote,32,0\n",0,0,0)
+            }
+            show("Vjump ~\n",lookup(3),0,0)
+            continue
+        }
+        if k == 8 {
+            nl = lookup(20000)
+            if a < nl { show("Vjump ~\n",lookup(20001 + nl - 1 - a),0,0) }
+            else if done { show("Vjump ~\n",done,0,0) }
+            continue
+        }
+        if k == 9 {
+            nl = lookup(20000)
+            if a < nl { show("Vjump ~\n",lookup(20101 + nl - 1 - a),0,0) }
+            else if next { show("Vjump ~\n",next,0,0) }
+            continue
+        }
+        if k == 10 {
+            argpush(a)
+            argpush(b)
+            argpush(c)
+            ty = atword(11,a)
+            if ty == 6 || ty == 15 { helper("map_set",3,0) }
+            else if ty == 12 || ty == 16 { helper("smap_set",3,0) }
+            else { helper("set",3,0) }
+            continue
+        }
+        if k == 11 { argpush(a) argpush(b) helper("write",2,0) continue }
+        if k == 12 { expr(a) continue }
+        if k == 13 { show("Vloadenv\n",0,0,0) storesym(a) continue }
+        if k == 14 || k == 15 { argpush(a) expr(b) show("Vpoke\n",0,0,0) continue }
+        if k == 16 { argpush(a) argpush(b) helper("write_bytes",2,0) continue }
+        die()
+    }
+    return 0
+}
+fn rscanexpr(i,d) {
+    if i < 0 || d > 64 { remember(593,1) return 0 }
+    k = atword(10,i*4)
+    a = atword(10,i*4+1)
+    b = atword(10,i*4+2)
+    c = atword(10,i*4+3)
+    if k == 4 || k == 46 {
+        if a == 1 && atword(11,i) == 2 { remember(592,1) }
+        rscanexpr(b,d+1)
+        rscanexpr(c,d+1)
+        return 0
+    }
+    if k == 5 { for j in 0..c { rscanexpr(atword(12,b+j),d+1) } return 0 }
+    if k == 6 || k == 24 { for j in 0..b { rscanexpr(atword(15,a+j),d+1) } return 0 }
+    if k == 26 {
+        if atword(11,b) != 1 && atword(11,b) != 4 { remember(593,1) }
+        rscanexpr(a,d+1)
+        rscanexpr(b,d+1)
+        return 0
+    }
+    if k == 28 {
+        if atword(11,a) == 2 { remember(592,1) }
+        rscanexpr(a,d+1)
+        rscanexpr(b,d+1)
+        rscanexpr(c,d+1)
+        return 0
+    }
+    if k == 37 { remember(593,1) return 0 }
+    if k == 39 { rscanexpr(a,d+1) rscanexpr(b,d+1) rscanexpr(c,d+1) return 0 }
+    if k == 7 { rscanexpr(a,d+1) rscanexpr(b,d+1) return 0 }
+    if k == 8 || k == 9 || k == 25 || k == 27 || k == 36 || k == 38 || k == 42 || k == 45 || (k >= 12 && k <= 14) {
+        rscanexpr(a,d+1)
+    }
+    return 0
+}
+fn rscanstmts(i,d) {
+    if d > 64 { remember(593,1) return 0 }
+    while i != -1 {
+        k = atword(9,i*5)
+        a = atword(9,i*5+1)
+        b = atword(9,i*5+2)
+        c = atword(9,i*5+3)
+        i = atword(9,i*5+4)
+        if k == 1 {
+            if atword(8,a) == 0 && atword(7,a) != 1 && atword(7,a) != 4 { remember(593,1) }
+            rscanexpr(b,d+1)
+        }
+        if k == 2 { for j in 0..b { rscanexpr(atword(14,a+j),d+1) } }
+        if k == 3 { rscanexpr(a,d+1) rscanstmts(b,d+1) }
+        if k == 7 { rscanexpr(atword(13,2*c),d+1) rscanexpr(atword(13,2*c+1),d+1) rscanstmts(b,d+1) }
+        if k == 4 { rscanexpr(a,d+1) rscanstmts(b,d+1) rscanstmts(c,d+1) }
+        if k == 5 { for j in 0..c { rscanexpr(atword(12,b+j),d+1) } }
+        if k == 6 {
+            if a != -1 { rscanexpr(a,d+1) }
+            break
+        }
+        if k == 8 || k == 9 { break }
+        if k == 10 {
+            if atword(11,c) != 1 && atword(11,c) != 4 { remember(593,1) }
+            rscanexpr(a,d+1)
+            rscanexpr(b,d+1)
+            rscanexpr(c,d+1)
+        }
+        if k == 11 { rscanexpr(a,d+1) rscanexpr(b,d+1) }
+        if k == 12 { rscanexpr(a,d+1) }
+        if k == 14 || k == 15 { remember(593,1) }
+    }
+    return 0
+}
+fn routine(f) {
+    remember(5,f+1)
+    remember(3,fresh())
+    remember(590,0)
+    if f >= 0 {
+        remember(592,0)
+        remember(593,0)
+        rscanstmts(atword(2,f),0)
+        rty = atword(5,f)
+        if lookup(592) == 1 && lookup(593) == 0 {
+            if rty == 0 || rty == 1 || rty == 4 { remember(590,1) }
+            if rty == 2 { remember(590,2) }
+        }
+    }
+    count = 0
+    for s in 0..extent(8)/8 {
+        if atword(8,s) == f+1 {
+            remember(10+s,count*8)
+            count = count+1
+        }
+    }
+    if lookup(590) {
+        remember(591,count*8)
+        count = count+1
+    }
+    frame = (count+1)/2*16
+    if f == -1 {
+        show("Vbegin main,~\n",frame,0,0)
+        if lookup(594) { show("Vinitargs\n",0,0,0) }
+        remember(4,1)
+        statements(lookup(1),0,0)
+    } else {
+        show("Vbegin ^,~\n",f,frame,0)
+        if lookup(594) && mainname(f) { show("Vinitargs\n",0,0,0) }
+        remember(4,atword(5,f))
+        resetargs()
+        for i in 0..atword(4,f) {
+            slot = atword(6,atword(3,f)+i)
+            loc = argloc(atword(7,slot))
+            show("Vin ~,~,~\n",loc,place(slot),frame)
+        }
+        // Spill every incoming register before touching the accumulator.
+        for i in 0..atword(4,f) {
+            slot = atword(6,atword(3,f)+i)
+            t = atword(7,slot)
+            if t >= 20 && t <= 25 {
+                loadsym(slot)
+                width(t)
+                storesym(slot)
+            }
+        }
+        if lookup(590) {
+            show("Vcall voidrt_rmark,0,0\nVstore ~\n",lookup(591),0,0)
+        }
+        statements(atword(2,f),0,0)
+        if lookup(590) {
+            show("Vload ~\nVpush\nVout 0,0\nVimm 0\nVpush\nVout 1,0\nVcall voidrt_rleave,32,0\n",lookup(591),0,0)
+        }
+    }
+    show("Vimm 0\nLv~:\nVend ~,~\n",lookup(3),frame,lookup(4))
+}
+extern fn bindings(m)
+extern fn project()
+fn translate() {
+    if lookup(0) == 112 { return project() }
+    if lookup(0) == 113 { return proofs() }
+    if lookup(0) >= 65 && lookup(0) <= 90 { return bindings(lookup(0)) }
+    show("#include \"ops.inc\"\n.text\n",0,0,0)
+    gcount = 0
+    for gs in 0..extent(8)/8 {
+        if atword(8,gs) == 0 {
+            remember(10+gs,gcount*8)
+            gcount = gcount+1
+        }
+    }
+    if gcount > 0 { show("Vglobals ~\n",gcount*8,0,0) }
+    remember(594,0)
+    for ei in 0..extent(10)/32 {
+        ek = atword(10,ei*4)
+        if ek == 10 || ek == 11 || ek == 43 { remember(594,1) }
+    }
+    if lookup(1) != -1 { routine(-1) }
+    for f in 0..extent(1) {
+        if atbyte(1,f) == 0 { routine(f) }
+    }
+    if extent(16) > 0 {
+        show("Vrodata\n",0,0,0)
+        for j in 0..extent(16) { show(".byte ~\n",atbyte(16,j),0,0) }
+    }
+    return 0
+}
+// @end03

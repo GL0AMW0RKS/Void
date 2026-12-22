@@ -1,0 +1,74 @@
+// std.worker — Out-of-process polyglot Worker & JSON-RPC IPC
+// Calls external Python / Node.js / Rust / Go / shell workers over OS process pipes
+// using pure immutable value boundaries (zero shared mutable pointers, zero GC/GIL conflict,
+// zero multi-compiler static linking required).
+
+extern fn popen(cmd: string, mode: string) -> int
+extern fn fread(buf: int, size: int, count: int, fp: int) -> int
+extern fn pclose(fp: int) -> int
+extern fn malloc(size: int) -> int
+extern fn remove(path: string) -> int
+extern fn vos_put(addr: int, val: int) -> int
+
+pub fn worker_exec(cmd: string) -> string {
+    fp: int = popen(cmd, "r")
+    if fp == 0 {
+        return ""
+    }
+    cap: int = 65536
+    buf: int = malloc(cap)
+    if buf == 0 {
+        pclose(fp)
+        return ""
+    }
+    total: int = 0
+    done: int = 0
+    while done == 0 {
+        avail: int = cap - 1 - total
+        if avail <= 0 {
+            done = 1
+        } else {
+            n: int = fread(buf + total, 1, avail, fp)
+            if n <= 0 {
+                done = 1
+            } else {
+                total = total + n
+            }
+        }
+    }
+    vos_put(buf + total, 0)
+    pclose(fp)
+    return buf as string
+}
+
+pub fn worker_call(cmd: string, payload: string) -> string {
+    req_path: string = "/tmp/void_worker_req.json"
+    write_file(req_path, payload)
+    full_cmd: string = cmd + " < " + req_path
+    out: string = worker_exec(full_cmd)
+    remove(req_path)
+    return out
+}
+
+pub fn worker_rpc(cmd: string, method: string, params_json: string) -> string {
+    req: string = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"" + method + "\",\"params\":" + params_json + "}"
+    return worker_call(cmd, req)
+}
+
+pub struct Worker {
+    cmd: string
+}
+
+impl Worker {
+    pub fn new(cmd: string) -> Worker {
+        return Worker { cmd: cmd }
+    }
+
+    pub fn call(self, payload: string) -> string {
+        return worker_call(self.cmd, payload)
+    }
+
+    pub fn rpc(self, method: string, params_json: string) -> string {
+        return worker_rpc(self.cmd, method, params_json)
+    }
+}

@@ -1,0 +1,262 @@
+// @void03
+/// Curve25519 field arithmetic and X25519 (RFC 7748).
+/// In-place field ops: every operation writes into a caller-provided buffer so a
+/// ladder round allocates nothing (the 64 KiB program heap cannot hold the
+/// allocating variant twice).
+import std.crypto
+import std.bytes
+
+pub fn fe_set(out: vec, v: int) {
+    for i in 0..16 { out[i] = 0 }
+    out[0] = v & 65535
+}
+
+pub fn fe_copy(a: vec, out: vec) {
+    for i in 0..16 { out[i] = a[i] }
+}
+
+pub fn fe_carry(out: vec) {
+    for pass in 0..3 {
+        carry = 0
+        for i in 0..16 {
+            v = out[i] + carry
+            out[i] = v & 65535
+            carry = v >> 16
+        }
+        out[0] = out[0] + carry * 38
+    }
+    lt = 0
+    if out[15] < 32767 {
+        lt = 1
+    } elif out[15] == 32767 {
+        for k in 1..15 {
+            if out[k] < 65535 { lt = 1 }
+        }
+        if lt == 0 && out[0] < 65517 { lt = 1 }
+    }
+    if lt == 0 {
+        borrow = 0
+        for i in 0..16 {
+            sub = 65535
+            if i == 0 { sub = 65517 }
+            if i == 15 { sub = 32767 }
+            v = out[i] - sub - borrow
+            if v < 0 {
+                v = v + 65536
+                borrow = 1
+            } else {
+                borrow = 0
+            }
+            out[i] = v
+        }
+    }
+}
+
+pub fn fe_add(a: vec, b: vec, out: vec) {
+    carry = 0
+    for i in 0..16 {
+        v = a[i] + b[i] + carry
+        out[i] = v & 65535
+        carry = v >> 16
+    }
+    out[0] = out[0] + carry * 38
+    fe_carry(out)
+}
+
+pub fn fe_sub(a: vec, b: vec, out: vec) {
+    borrow = 0
+    for i in 0..16 {
+        v = a[i] - b[i] - borrow
+        if v < 0 {
+            v = v + 65536
+            borrow = 1
+        } else {
+            borrow = 0
+        }
+        out[i] = v
+    }
+    if borrow != 0 {
+        v = out[0] - 38
+        b2 = 0
+        if v < 0 {
+            v = v + 65536
+            b2 = 1
+        }
+        out[0] = v
+        i = 1
+        while i < 16 && b2 != 0 {
+            if out[i] == 0 {
+                out[i] = 65535
+            } else {
+                out[i] = out[i] - 1
+                b2 = 0
+            }
+            i = i + 1
+        }
+    }
+    fe_carry(out)
+}
+
+pub fn fe_mul(a: vec, b: vec, out: vec, t: vec) {
+    for i in 0..32 { t[i] = 0 }
+    for i in 0..16 {
+        ai = a[i]
+        for j in 0..16 {
+            t[i + j] = t[i + j] + ai * b[j]
+        }
+    }
+    for i in 16..32 {
+        t[i - 16] = t[i - 16] + t[i] * 38
+    }
+    for i in 0..16 { out[i] = t[i] }
+    fe_carry(out)
+}
+
+pub fn fe_sq(a: vec, out: vec, t: vec) {
+    fe_mul(a, a, out, t)
+}
+
+pub fn fe_small(a: vec, k: int, out: vec) {
+    carry = 0
+    for i in 0..16 {
+        v = a[i] * k + carry
+        out[i] = v & 65535
+        carry = v >> 16
+    }
+    out[0] = out[0] + carry * 38
+    fe_carry(out)
+}
+
+pub fn fe_inv(a: vec, out: vec, acc: vec, base: vec, t: vec) {
+    fe_set(out, 1)
+    fe_copy(a, base)
+    for bit in 0..256 {
+        byte_i = 255
+        if bit < 8 { byte_i = 235 }
+        if bit >= 248 { byte_i = 127 }
+        if ((byte_i >> (bit % 8)) & 1) != 0 {
+            fe_mul(out, base, acc, t)
+            fe_copy(acc, out)
+        }
+        fe_sq(base, acc, t)
+        fe_copy(acc, base)
+    }
+}
+
+pub fn fe_from_bytes(b: vec, out: vec) {
+    for i in 0..16 { out[i] = b[i * 2] | (b[i * 2 + 1] << 8) }
+    out[15] = out[15] & 32767
+}
+
+pub fn fe_to_bytes(a: vec, out: vec) {
+    for i in 0..16 {
+        out[i * 2] = a[i] & 255
+        out[i * 2 + 1] = (a[i] >> 8) & 255
+    }
+}
+
+/// X25519 scalar multiplication (RFC 7748). 32-byte scalar and u-coordinate.
+pub fn x25519(scalar: vec, point: vec, iters: int = 255) -> vec {
+    k = vec(32)
+    for i in 0..32 { push(k, scalar[i]) }
+    k[0] = k[0] & 248
+    k[31] = k[31] & 127
+    k[31] = k[31] | 64
+    x1 = vec(16)
+    for i in 0..16 { push(x1, 0) }
+    x2 = vec(16)
+    for i in 0..16 { push(x2, 0) }
+    z2 = vec(16)
+    for i in 0..16 { push(z2, 0) }
+    x3 = vec(16)
+    for i in 0..16 { push(x3, 0) }
+    z3 = vec(16)
+    for i in 0..16 { push(z3, 0) }
+    aa = vec(16)
+    for i in 0..16 { push(aa, 0) }
+    bb = vec(16)
+    for i in 0..16 { push(bb, 0) }
+    ee = vec(16)
+    for i in 0..16 { push(ee, 0) }
+    cc = vec(16)
+    for i in 0..16 { push(cc, 0) }
+    dd = vec(16)
+    for i in 0..16 { push(dd, 0) }
+    da = vec(16)
+    for i in 0..16 { push(da, 0) }
+    cb = vec(16)
+    for i in 0..16 { push(cb, 0) }
+    t1 = vec(16)
+    for i in 0..16 { push(t1, 0) }
+    t2 = vec(16)
+    for i in 0..16 { push(t2, 0) }
+    tmp = vec(16)
+    for i in 0..16 { push(tmp, 0) }
+    scratch = vec(32)
+    for i in 0..32 { push(scratch, 0) }
+
+    fe_from_bytes(point, x1)
+    fe_set(x2, 1)
+    fe_set(z2, 0)
+    fe_copy(x1, x3)
+    fe_set(z3, 1)
+    swap = 0
+    for t in 0..iters {
+        bit = 254 - t
+        kt = (k[bit / 8] >> (bit % 8)) & 1
+        swap = swap ^ kt
+        if swap != 0 {
+            fe_copy(x2, tmp)
+            fe_copy(x3, x2)
+            fe_copy(tmp, x3)
+            fe_copy(z2, tmp)
+            fe_copy(z3, z2)
+            fe_copy(tmp, z3)
+        }
+        swap = kt
+        fe_add(x2, z2, t1)
+        fe_sq(t1, aa, scratch)
+        fe_sub(x2, z2, t2)
+        fe_sq(t2, bb, scratch)
+        fe_sub(aa, bb, ee)
+        fe_add(x3, z3, cc)
+        fe_sub(x3, z3, dd)
+        fe_mul(dd, t1, da, scratch)
+        fe_mul(cc, t2, cb, scratch)
+        fe_add(da, cb, tmp)
+        fe_sq(tmp, x3, scratch)
+        fe_sub(da, cb, tmp)
+        fe_sq(tmp, tmp, scratch)
+        fe_mul(x1, tmp, z3, scratch)
+        fe_mul(aa, bb, x2, scratch)
+        fe_small(ee, 121665, tmp)
+        fe_add(aa, tmp, tmp)
+        fe_mul(ee, tmp, z2, scratch)
+    }
+    if swap != 0 {
+        fe_copy(x2, tmp)
+        fe_copy(x3, x2)
+        fe_copy(tmp, x3)
+        fe_copy(z2, tmp)
+        fe_copy(z3, z2)
+        fe_copy(tmp, z3)
+    }
+    fe_inv(z2, t1, t2, bb, scratch)
+    fe_mul(x2, t1, aa, scratch)
+    out = vec(32)
+    for i in 0..32 { push(out, 0) }
+    fe_to_bytes(aa, out)
+    return out
+}
+
+/// X25519 over two 32-byte strings (key exchange convenience).
+pub fn x25519_str(scalar: string, point: string) -> string {
+    sv = vec(len(scalar))
+    for i in 0..len(scalar) { push(sv, char_at(scalar, i)) }
+    pv = vec(len(point))
+    for i in 0..len(point) { push(pv, char_at(point, i)) }
+    res = x25519(sv, pv)
+    s = ""
+    for i in 0..32 { s += byte_char(res[i]) }
+    return s
+}

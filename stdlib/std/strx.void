@@ -1,0 +1,115 @@
+// @void03
+/// Void Standard Library: std.strx
+/// String helpers that use the mutable `list` type (split/replace/trim/parse).
+/// They need the full Win64 compiler; the Unix `void-lower` backend does not
+/// support `list` yet.
+
+import std.str
+
+/// Splits s on every occurrence of sep (returns a list of strings).
+pub fn str_split(s: string, sep: string) -> list {
+    out: list = list()
+    seplen: int = len(sep)
+    n: int = len(s)
+    if seplen == 0 {
+        push(out, s)
+        return out
+    }
+    start: int = 0
+    while start <= n {
+        idx: int = str_find(s[start..n], sep)
+        if idx < 0 {
+            push(out, s[start..n])
+            return out
+        }
+        push(out, s[start..start + idx])
+        start = start + idx + seplen
+    }
+    return out
+}
+
+/// Replaces every occurrence of `from` with `to`.
+pub fn str_replace(s: string, from: string, to: string) -> string {
+    flen: int = len(from)
+    if flen == 0 {
+        return s
+    }
+    out: string = ""
+    n: int = len(s)
+    start: int = 0
+    while start <= n {
+        idx: int = str_find(s[start..n], from)
+        if idx < 0 {
+            out = out + s[start..n]
+            return out
+        }
+        out = out + s[start..start + idx] + to
+        start = start + idx + flen
+    }
+    return out
+}
+
+/// Trims leading and trailing spaces.
+pub fn str_trim(s: string) -> string {
+    n: int = len(s)
+    lo: int = 0
+    while lo < n and char_at(s, lo) == 32 {
+        lo = lo + 1
+    }
+    hi: int = n
+    while hi > lo and char_at(s, hi - 1) == 32 {
+        hi = hi - 1
+    }
+    return s[lo..hi]
+}
+
+/// Returns 1 when every character is a decimal digit (optional leading '-').
+pub fn is_int(s: string) -> int {
+    n: int = len(s)
+    if n == 0 {
+        return 0
+    }
+    start: int = 0
+    if char_at(s, 0) == 45 {
+        start = 1
+        if n == 1 {
+            return 0
+        }
+    }
+    for i in start..n {
+        c: int = char_at(s, i)
+        if c < 48 or c > 57 {
+            return 0
+        }
+    }
+    return 1
+}
+
+/// Parses a decimal integer (returns 0 when the text is not a number).
+pub fn parse_int(s: string) -> int {
+    n: int = len(s)
+    if is_int(s) == 0 {
+        return 0
+    }
+    start: int = 0
+    sign: int = 1
+    if char_at(s, 0) == 45 {
+        sign = -1
+        start = 1
+    }
+    total: int = 0
+    for i in start..n {
+        total = total * 10 + (char_at(s, i) - 48)
+    }
+    return total * sign
+}
+
+/// Left/right pads s with `pad` until it reaches width characters.
+pub fn str_pad(s: string, width: int, pad: string) -> string {
+    out: string = s
+    while len(out) < width {
+        out = out + pad
+    }
+    return out
+}
+// @end03

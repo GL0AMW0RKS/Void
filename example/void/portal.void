@@ -1,0 +1,4 @@
+print("VoidLang Showcase")
+print("Local site launcher: ..\\scripts\\start_site.cmd")
+print("Site target: http://localhost:3000")
+print("Bridges: asm c cpp csharp go html java javascript php python rust typescript lua")

@@ -1,0 +1,56 @@
+// ============================================================
+// 08 Error Handling
+// Result / ok / err / is_ok / err_code / ? propagation / custom error type
+// ============================================================
+
+// Incorrectly represented using an enumeration; it is agreed that err_code(ok(...)) == 0, err(...) returns -1 or an enumeration value
+enum DbError {
+    NotFound,
+    Denied,
+    Timeout
+}
+
+fn load(id: int) -> Result<int, DbError> {
+    if id <= 0 {
+        return err(DbError.NotFound)
+    }
+    if id > 100 {
+        return err(DbError.Denied)
+    }
+    return ok(id * 10)
+}
+
+// Check and Retrieve Value
+r1: Result<int, DbError> = load(5)
+print(is_ok(r1))
+print(err_code(r1))
+
+r2: Result<int, DbError> = load(0)
+print(is_ok(r2))
+print(err_code(r2))     // -1 means "an error occurred, but its error code is 0."
+
+r3: Result<int, DbError> = load(999)
+print(is_ok(r3))
+print(err_code(r3))     // Denied = 1
+
+// ? Propagation: Directly return the error to the caller when it fails
+fn twice(id: int) -> Result<int, DbError> {
+    v: int = load(id)?
+    return ok(v * 2)
+}
+
+print(is_ok(twice(3)))
+print(is_ok(twice(0)))
+
+// Dispatch errors using match
+match err_code(r3) {
+    x if x == 0 => print("not found"),
+    x if x == 1 => print("denied"),
+    _ => print("other")
+}
+
+// Success value can be directly used in calculations
+good: Result<int, DbError> = load(7)
+if is_ok(good) {
+    print(good? + 1)
+}

@@ -1,0 +1,298 @@
+// @void03
+// Bounded affine superoptimizer and exhaustive minimality checker.
+// Synthesizes shortest {inc,dec,neg,double,addx,subx} programs over Z/(2^64).
+extern fn atword(table,i)
+extern fn atbyte(table,i)
+extern fn extent(table)
+extern fn lookup(i)
+extern fn remember(i,v)
+extern fn show(fmt,a,b,c)
+extern fn die()
+extern fn loadsym(i)
+
+fn stepm(op,m) {
+    if op == 2 { return 0-m }
+    if op == 3 { return m*2 }
+    if op == 4 { return m+1 }
+    if op == 5 { return m-1 }
+    return m
+}
+fn stepk(op,k) {
+    if op == 0 { return k+1 }
+    if op == 1 { return k-1 }
+    if op == 2 { return 0-k }
+    if op == 3 { return k*2 }
+    return k
+}
+fn evalop(op,y,x) {
+    if op == 0 { return y+1 }
+    if op == 1 { return y-1 }
+    if op == 2 { return 0-y }
+    if op == 3 { return y*2 }
+    if op == 4 { return y+x }
+    if op == 5 { return y-x }
+    die()
+    return 0
+}
+fn evalseq(n,seq,x) {
+    y = x
+    for i in 0..n {
+        shift = (n-1-i)*3
+        op = (seq >> shift) & 7
+        y = evalop(op,y,x)
+    }
+    return y
+}
+fn bfsinsert(m,k,n,seq) {
+    h = ((m*2654435761)^(k*40503)) & 4095
+    while lookup(16000+h) != 0 {
+        idx = lookup(16000+h)-1
+        base = 9000+idx*5
+        if lookup(base) == m && lookup(base+1) == k { return 0 }
+        h = (h+1) & 4095
+    }
+    cnt = lookup(8998)
+    if cnt >= 1350 { die() }
+    base = 9000+cnt*5
+    remember(base,m)
+    remember(base+1,k)
+    remember(base+2,n)
+    remember(base+3,seq)
+    remember(base+4,0)
+    remember(16000+h,cnt+1)
+    remember(8998,cnt+1)
+    return 1
+}
+fn initbfs() {
+    if lookup(8999) == 1 { return 0 }
+    remember(8999,1)
+    remember(8998,0)
+    for i in 0..4096 { remember(16000+i,0) }
+    bfsinsert(1,0,0,0)
+    head = 0
+    while head < lookup(8998) {
+        base = 9000+head*5
+        m = lookup(base)
+        k = lookup(base+1)
+        n = lookup(base+2)
+        seq = lookup(base+3)
+        head = head+1
+        if n < 5 {
+            for op in 0..6 {
+                bfsinsert(stepm(op,m),stepk(op,k),n+1,(seq << 3)|op)
+            }
+        }
+    }
+    return 0
+}
+fn bfslookup(m,k) {
+    initbfs()
+    h = ((m*2654435761)^(k*40503)) & 4095
+    while lookup(16000+h) != 0 {
+        idx = lookup(16000+h)-1
+        base = 9000+idx*5
+        if lookup(base) == m && lookup(base+1) == k { return idx }
+        h = (h+1) & 4095
+    }
+    return -1
+}
+fn verifyseq(idx) {
+    base = 9000+idx*5
+    if lookup(base+4) != 0 { return lookup(base+4)-1 }
+    m = lookup(base)
+    k = lookup(base+1)
+    n = lookup(base+2)
+    seq = lookup(base+3)
+    if n > 5 || evalseq(n,seq,0) != k || evalseq(n,seq,1) != m+k { die() }
+    shorter = 0
+    total = 1
+    for d in 0..n {
+        for code in 0..total {
+            y0 = 0
+            y1 = 1
+            rem = code
+            for s in 0..d {
+                op = rem%6
+                rem = rem/6
+                y0 = evalop(op,y0,0)
+                y1 = evalop(op,y1,1)
+            }
+            if y0 == k && y1 == m+k { die() }
+        }
+        shorter = shorter+total
+        total = total*6
+    }
+    remember(base+4,shorter+1)
+    return shorter
+}
+fn poly(i,depth) {
+    if depth > 64 { return 0 }
+    ty = atword(11,i)
+    if ty != 0 && ty != 1 { return 0 }
+    k = atword(10,i*4)
+    a = atword(10,i*4+1)
+    b = atword(10,i*4+2)
+    c = atword(10,i*4+3)
+    if k == 1 {
+        remember(8990,-1)
+        remember(8991,0)
+        remember(8992,a)
+        return 1
+    }
+    if k == 3 {
+        sty = atword(7,a)
+        if (sty != 0 && sty != 1) || atword(8,a) != lookup(5) { return 0 }
+        remember(8990,a)
+        remember(8991,1)
+        remember(8992,0)
+        return 1
+    }
+    if k != 4 || a < 1 || a > 3 { return 0 }
+    if poly(b,depth+1) == 0 { return 0 }
+    xb = lookup(8990)
+    mb = lookup(8991)
+    nb = lookup(8992)
+    if poly(c,depth+1) == 0 { return 0 }
+    xc = lookup(8990)
+    mc = lookup(8991)
+    nc = lookup(8992)
+    if xb != -1 && xc != -1 && xb != xc { return 0 }
+    slot = xb
+    if slot == -1 { slot = xc }
+    if a == 3 {
+        if mb != 0 && mc != 0 { return 0 }
+        remember(8990,slot)
+        remember(8991,mb*nc+mc*nb)
+        remember(8992,nb*nc)
+        return 1
+    }
+    if a == 1 {
+        remember(8990,slot)
+        remember(8991,mb+mc)
+        remember(8992,nb+nc)
+        return 1
+    }
+    remember(8990,slot)
+    remember(8991,mb-mc)
+    remember(8992,nb-nc)
+    return 1
+}
+fn tryaffine(i) {
+    if poly(i,0) == 0 { return 0 }
+    slot = lookup(8990)
+    m = lookup(8991)
+    k = lookup(8992)
+    if slot == -1 {
+        show("Vimm ~\n",k,0,0)
+        return 1
+    }
+    if m == 0 {
+        show("Vimm ~\n",k,0,0)
+        return 1
+    }
+    idx = bfslookup(m,k)
+    if idx < 0 { return 0 }
+    shorter = verifyseq(idx)
+    base = 9000+idx*5
+    n = lookup(base+2)
+    seq = lookup(base+3)
+    if lookup(0) == 113 {
+        if lookup(8997) > 0 { show(",",0,0,0) }
+        remember(8997,lookup(8997)+1)
+        show("{\"expr\":~,\"form\":[~,~,",i,slot,m)
+        show("~],\"ops\":[",k,0,0)
+        for p in 0..n {
+            if p > 0 { show(",",0,0,0) }
+            op = (seq >> ((n-1-p)*3)) & 7
+            if op == 0 { show("\"inc\"",0,0,0) }
+            if op == 1 { show("\"dec\"",0,0,0) }
+            if op == 2 { show("\"neg\"",0,0,0) }
+            if op == 3 { show("\"double\"",0,0,0) }
+            if op == 4 { show("\"addx\"",0,0,0) }
+            if op == 5 { show("\"subx\"",0,0,0) }
+        }
+        show("],\"shorter\":~}",shorter,0,0)
+        return 1
+    }
+    loadsym(slot)
+    needx = 0
+    for j in 0..n {
+        op = (seq >> ((n-1-j)*3)) & 7
+        if op == 4 || op == 5 { needx = 1 }
+    }
+    if needx { show("Vaffine 6\n",0,0,0) }
+    for t in 0..n {
+        op = (seq >> ((n-1-t)*3)) & 7
+        show("Vaffine ~\n",op,0,0)
+    }
+    return 1
+}
+fn scanexpr(i) {
+    if i < 0 { return 0 }
+    k = atword(10,i*4)
+    a = atword(10,i*4+1)
+    b = atword(10,i*4+2)
+    c = atword(10,i*4+3)
+    if k == 4 || k == 46 {
+        if tryaffine(i) { return 0 }
+        scanexpr(b)
+        scanexpr(c)
+        return 0
+    }
+    if k == 5 {
+        for j in 0..c { scanexpr(atword(12,b+j)) }
+        return 0
+    }
+    if k == 6 || k == 24 {
+        for j in 0..b { scanexpr(atword(15,a+j)) }
+        return 0
+    }
+    if k == 39 { scanexpr(a) scanexpr(b) scanexpr(c) return 0 }
+    if k == 7 || k == 26 { scanexpr(a) scanexpr(b) return 0 }
+    if k == 28 { scanexpr(a) scanexpr(b) scanexpr(c) return 0 }
+    if k == 8 || k == 9 || k == 25 || k == 27 || k == 36 || k == 38 || k == 42 || k == 45 || (k >= 12 && k <= 14) {
+        scanexpr(a)
+    }
+    return 0
+}
+fn scanstmts(i) {
+    while i != -1 {
+        k = atword(9,i*5)
+        a = atword(9,i*5+1)
+        b = atword(9,i*5+2)
+        c = atword(9,i*5+3)
+        i = atword(9,i*5+4)
+        if k == 1 { scanexpr(b) }
+        if k == 2 { for j in 0..b { scanexpr(atword(14,a+j)) } }
+        if k == 3 { scanexpr(a) scanstmts(b) }
+        if k == 7 { scanexpr(atword(13,2*c)) scanexpr(atword(13,2*c+1)) scanstmts(b) }
+        if k == 4 { scanexpr(a) scanstmts(b) scanstmts(c) }
+        if k == 5 { for j in 0..c { scanexpr(atword(12,b+j)) } }
+        if k == 6 {
+            if a != -1 { scanexpr(a) }
+            break
+        }
+        if k == 8 || k == 9 { break }
+        if k == 10 { scanexpr(a) scanexpr(b) scanexpr(c) }
+        if k == 11 || k == 14 || k == 15 { scanexpr(a) scanexpr(b) }
+        if k == 12 { scanexpr(a) }
+    }
+    return 0
+}
+fn proofs() {
+    remember(8997,0)
+    show("[",0,0,0)
+    if lookup(1) != -1 {
+        remember(5,0)
+        scanstmts(lookup(1))
+    }
+    for f in 0..extent(1) {
+        if atbyte(1,f) == 0 {
+            remember(5,f+1)
+            scanstmts(atword(2,f))
+        }
+    }
+    show("]\n",0,0,0)
+    return 0
+}
+// @end03

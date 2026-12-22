@@ -1,0 +1,71 @@
+// Generated from the state declaration. Fields are unsigned 32-bit words.
+#pragma once
+#include <array>
+#include <cassert>
+#include <cstdint>
+#include <cstddef>
+#include <vector>
+struct @R { uint32_t @F; };
+static_assert(sizeof(@R) == @Z);
+extern "C" void @R_@Q_add(uint64_t*, const @R*);
+extern "C" uint32_t @R_@Q_remove(const uint64_t*, const @R*);
+extern "C" uint32_t @R_@Q_query(const uint64_t*, uint32_t);
+class Generated {
+    std::array<uint64_t, @N> best;
+    bool dirty = false;
+public:
+    Generated() { best.fill(UINT64_MAX); }
+    void add(const @R& row) { @R_@Q_add(best.data(), &row); }
+    void remove(const @R& row) {
+        dirty |= @R_@Q_remove(best.data(), &row) != 0;
+    }
+    void finish(const std::vector<@R>& rows) {
+        if (dirty) {
+            best.fill(UINT64_MAX);
+            for (const auto& row : rows) add(row);
+            dirty = false;
+        }
+    }
+    uint32_t @Q(const std::vector<@R>&, uint32_t group) const {
+        assert(!dirty);
+        return @R_@Q_query(best.data(), group);
+    }
+};
+@?
+// Private rows. Materialize before observing a target or changing a rate.
+class GeneratedMotion {
+    uint32_t now = 0;
+    std::vector<uint32_t> last;
+public:
+    explicit GeneratedMotion(std::size_t n) : last(n, 0) {}
+    void advance(std::vector<@R>&) { ++now; }
+    void replaced(std::size_t slot) { last[slot] = now; }
+    void after_replace(@R&, std::size_t slot) { replaced(slot); }
+    void materialize(@R& row, std::size_t slot) {
+        uint32_t elapsed = now - last[slot];
+@[        row.@D += elapsed * row.@V;
+@]        last[slot] = now;
+    }
+    void publish(std::vector<@R>& rows) {
+        for (std::size_t i = 0; i < rows.size(); ++i) materialize(rows[i], i);
+    }
+};
+
+// Whole-collection observation only. Rows hold intercepts until the next publish.
+// On replacement, convert the new current coordinates back to this batch's origin.
+class GeneratedBatchMotion {
+    uint32_t pending = 0;
+public:
+    explicit GeneratedBatchMotion(std::size_t) {}
+    void advance(std::vector<@R>&) { ++pending; }
+    void after_replace(@R& row, std::size_t) {
+@[        row.@D -= pending * row.@V;
+@]    }
+    void publish(std::vector<@R>& rows) {
+        if (!pending) return;
+        for (auto& row : rows) {
+@[            row.@D += pending * row.@V;
+@]        }
+        pending = 0;
+    }
+};

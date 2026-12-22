@@ -1,0 +1,15 @@
+trait Animal {
+    fn legs(self) -> int
+}
+struct Dog { n: int }
+struct Rock { n: int }
+impl Animal for Dog {
+    fn legs(self) -> int { return 4 }
+}
+fn legs_of<T: Animal>(x: T) -> int {
+    return x.legs()
+}
+d: Dog = Dog { n: 1 }
+r: Rock = Rock { n: 2 }
+print(legs_of(d))
+print(legs_of(r))

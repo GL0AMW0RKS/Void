@@ -1,0 +1,27 @@
+// Tuple return types and trait declarations/impls.
+fn pair() -> (int, int) { return (1, 2) }
+fn triple() -> (int, int, int) { return (3, 4, 5) }
+
+t: (int, int) = pair()
+print(t[0])
+print(t[1])
+print(pair()[1])
+u: (int, int, int) = triple()
+print(u[2])
+
+// trait declaration + impl for a struct
+trait Animal {
+    fn speak(self) -> int
+    fn legs(self) -> int
+}
+
+struct Dog { name: int }
+
+impl Animal for Dog {
+    pub fn speak(self) -> int { return 42 }
+    pub fn legs(self) -> int { return 4 }
+}
+
+d: Dog = Dog { name: 1 }
+print(d.speak())
+print(d.legs())

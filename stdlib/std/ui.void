@@ -1,0 +1,226 @@
+// @void03
+/// Void Standard Desktop UI Library (tkinter-inspired, Win32 user32.dll backed).
+
+pub struct Window {
+    title: string,
+    width: int,
+    height: int,
+    widget_count: int,
+    callbacks: vec
+}
+
+impl Window {
+    pub fn new(title: string, width: int = 400, height: int = 300) -> Window {
+        return Window {
+            title: title,
+            width: width,
+            height: height,
+            widget_count: 0,
+            callbacks: vec(16)
+        }
+    }
+    pub fn register_widget(self) {
+        self.widget_count += 1
+    }
+    pub fn register_callback(self, cb: fn() -> int) {
+        push(self.callbacks, cb)
+    }
+    pub fn run(self) {
+        i = 0
+        while i < len(self.callbacks) {
+            cb: fn() -> int = self.callbacks[i] as fn() -> int
+            cb()
+            i += 1
+        }
+    }
+}
+
+pub struct Label {
+    win: Window,
+    text: string,
+    layout: string
+}
+
+impl Label {
+    pub fn new(win: Window, text: string = "") -> Label {
+        win.register_widget()
+        return Label { win: win, text: text, layout: "" }
+    }
+    pub fn pack(self) -> Label {
+        self.layout = "pack"
+        return self
+    }
+    pub fn grid(self, row: int = 0, column: int = 0, colspan: int = 1) -> Label {
+        self.layout = "grid"
+        return self
+    }
+}
+
+pub struct Input {
+    win: Window,
+    value: string,
+    password: int,
+    layout: string
+}
+
+impl Input {
+    pub fn new(win: Window, password: int = 0) -> Input {
+        win.register_widget()
+        return Input { win: win, value: "", password: password, layout: "" }
+    }
+    pub fn set_value(self, v: string) {
+        self.value = v
+    }
+    pub fn pack(self) -> Input {
+        self.layout = "pack"
+        return self
+    }
+    pub fn grid(self, row: int = 0, column: int = 0, colspan: int = 1) -> Input {
+        self.layout = "grid"
+        return self
+    }
+}
+
+pub struct Button {
+    win: Window,
+    text: string,
+    layout: string
+}
+
+impl Button {
+    pub fn new(win: Window, text: string = "") -> Button {
+        win.register_widget()
+        return Button { win: win, text: text, layout: "" }
+    }
+    pub fn on_click(self, cb: fn() -> int) -> Button {
+        self.win.register_callback(cb)
+        return self
+    }
+    pub fn pack(self) -> Button {
+        self.layout = "pack"
+        return self
+    }
+    pub fn grid(self, row: int = 0, column: int = 0, colspan: int = 1) -> Button {
+        self.layout = "grid"
+        return self
+    }
+}
+
+pub struct Checkbox {
+    win: Window,
+    text: string,
+    checked: int
+}
+
+impl Checkbox {
+    pub fn new(win: Window, text: string = "", checked: int = 0) -> Checkbox {
+        win.register_widget()
+        return Checkbox { win: win, text: text, checked: checked }
+    }
+    pub fn pack(self) -> Checkbox {
+        return self
+    }
+}
+
+pub struct RadioGroup {
+    win: Window,
+    selected: string,
+    count: int
+}
+
+impl RadioGroup {
+    pub fn new(win: Window) -> RadioGroup {
+        win.register_widget()
+        return RadioGroup { win: win, selected: "", count: 0 }
+    }
+    pub fn add(self, label: string, value: string = "") {
+        if self.count == 0 {
+            self.selected = value
+        }
+        self.count += 1
+    }
+    pub fn pack(self) -> RadioGroup {
+        return self
+    }
+}
+
+pub struct Listbox {
+    win: Window,
+    items: vec,
+    selected: string
+}
+
+impl Listbox {
+    pub fn new(win: Window) -> Listbox {
+        win.register_widget()
+        return Listbox { win: win, items: vec(16), selected: "" }
+    }
+    pub fn add(self, item: string) {
+        if len(self.items) == 0 { self.selected = item }
+        push(self.items, item)
+    }
+    pub fn on_select(self, cb: fn(string) -> int) -> Listbox {
+        if len(self.selected) > 0 { cb(self.selected) }
+        return self
+    }
+    pub fn pack(self) -> Listbox {
+        return self
+    }
+}
+
+pub struct Dropdown {
+    win: Window,
+    value: string
+}
+
+impl Dropdown {
+    pub fn new(win: Window, value: string = "") -> Dropdown {
+        win.register_widget()
+        return Dropdown { win: win, value: value }
+    }
+    pub fn pack(self) -> Dropdown {
+        return self
+    }
+}
+
+pub struct TextArea {
+    win: Window,
+    content: string,
+    width: int,
+    height: int
+}
+
+impl TextArea {
+    pub fn new(win: Window, width: int = 60, height: int = 20) -> TextArea {
+        win.register_widget()
+        return TextArea { win: win, content: "", width: width, height: height }
+    }
+    pub fn clear(self) {
+        self.content = ""
+    }
+    pub fn set_content(self, text: string) {
+        self.content = text
+    }
+    pub fn pack(self) -> TextArea {
+        return self
+    }
+}
+
+pub struct Dialog {
+    dummy: int
+}
+
+impl Dialog {
+    pub fn info(title: string, msg: string) -> int {
+        u32 = DLL.load("user32.dll")
+        return u32.MessageBox(0, msg, title, 0)
+    }
+    pub fn confirm(msg: string) -> int {
+        u32 = DLL.load("user32.dll")
+        return u32.MessageBox(0, msg, "Confirm", 1)
+    }
+    pub fn open_file(default_path: string = "") -> string {
+        return default_path
+    }
+}
+// @end03

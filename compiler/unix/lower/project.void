@@ -1,0 +1,202 @@
+// @void03
+// Native manifest parser. A token stores (start,end,next,visit-state).
+// Only data records are sent to the launcher, separated by NUL bytes.
+extern fn atbyte(table,i)
+extern fn extent(t)
+extern fn lookup(i)
+extern fn remember(i,v)
+extern fn show(fmt,a,b,c)
+extern fn die()
+extern fn literal(s,i)
+fn readch(i) {
+    if i >= extent(0) { return 0 }
+    return atbyte(0,i)
+}
+fn space() {
+    p = lookup(1)
+    while readch(p) == 32 || readch(p) == 9 || readch(p) == 10 || readch(p) == 13 { p = p+1 }
+    remember(1,p)
+    return readch(p)
+}
+fn eat(c) {
+    if space() != c { die() }
+    remember(1,lookup(1)+1)
+}
+fn token(depth) {
+    if depth > 64 { die() }
+    id = lookup(2)
+    if id >= 8100 { die() }
+    remember(2,id+4)
+    c = space()
+    p = lookup(1)
+    remember(id,p)
+    if c == 34 {
+        p = p+1
+        while readch(p) != 34 {
+            if readch(p) < 32 { die() }
+            if readch(p) == 92 {
+                p = p+1
+                if readch(p) != 34 && readch(p) != 92 && readch(p) != 47 { die() }
+            }
+            p = p+1
+        }
+        remember(1,p+1)
+    } else if c == 123 || c == 91 {
+        eat(c)
+        if space() != c+2 {
+            while 1 {
+                if c == 123 {
+                    if space() != 34 { die() }
+                    token(depth+1)
+                    eat(58)
+                }
+                token(depth+1)
+                if space() != 44 { break }
+                eat(44)
+            }
+        }
+        eat(c+2)
+    } else {
+        start = p
+        while readch(p) > 32 && readch(p) != 44 && readch(p) != 93 && readch(p) != 125 { p = p+1 }
+        if p == start { die() }
+        remember(1,p)
+    }
+    remember(id+1,lookup(1))
+    remember(id+2,lookup(2))
+    return id
+}
+fn kind(id) => readch(lookup(id))
+fn after(id) => lookup(id+2)
+fn equals(id,key) {
+    p = lookup(id)+1
+    i = 0
+    while p < lookup(id+1)-1 {
+        if readch(p) != literal(key,i) { return 0 }
+        p = p+1
+        i = i+1
+    }
+    return literal(key,i) == 0
+}
+fn member(obj,key) {
+    if kind(obj) != 123 { die() }
+    i = obj+4
+    while i < after(obj) {
+        if equals(i,key) { return i+4 }
+        i = after(i+4)
+    }
+    return 0
+}
+fn rawis(id,key) {
+    p = lookup(id)
+    i = 0
+    while p < lookup(id+1) {
+        if readch(p) != literal(key,i) { return 0 }
+        p = p+1
+        i = i+1
+    }
+    return literal(key,i) == 0
+}
+fn flag(obj,key) {
+    id = member(obj,key)
+    if id == 0 { return 0 }
+    if rawis(id,"true") { return 1 }
+    if rawis(id,"false") { return 0 }
+    die()
+    return 0
+}
+fn moduleid(mods,id) {
+    if kind(mods) != 123 || kind(id) != 34 { die() }
+    i = mods+4
+    while i < after(mods) {
+        p = lookup(i)
+        q = lookup(id)
+        while p < lookup(i+1) && readch(p) == readch(q) { p = p+1 q = q+1 }
+        if p == lookup(i+1) && q == lookup(id+1) { return i+4 }
+        i = after(i+4)
+    }
+    die()
+    return 0
+}
+fn record(code,id) {
+    if id == 0 { return 0 }
+    if kind(id) != 34 || lookup(id+1) == lookup(id)+2 { die() }
+    show("%",code,0,0)
+    p = lookup(id)+1
+    while p < lookup(id+1)-1 {
+        if readch(p) == 92 { p = p+1 }
+        show("%",readch(p),0,0)
+        p = p+1
+    }
+    show("%",0,0,0)
+    return 0
+}
+fn records(code,id) {
+    if id == 0 { return 0 }
+    if kind(id) != 91 { die() }
+    i = id+4
+    while i < after(id) {
+        record(code,i)
+        i = after(i)
+    }
+    return 0
+}
+fn visit(mods,obj,depth) {
+    if depth > 128 || lookup(obj+3) == 1 { die() }
+    if lookup(obj+3) == 2 { return 0 }
+    remember(obj+3,1)
+    deps = member(obj,"depends")
+    if deps != 0 {
+        if kind(deps) != 91 { die() }
+        i = deps+4
+        while i < after(deps) {
+            visit(mods,moduleid(mods,i),depth+1)
+            i = after(i)
+        }
+    }
+    show("- %",0,0,0)
+    if flag(obj,"freestanding") { show("F1%",0,0,0) }
+    records(73,member(obj,"include_dirs"))
+    records(76,member(obj,"library_dirs"))
+    records(108,member(obj,"libraries"))
+    va = member(obj,"varargs")
+    if va {
+        if kind(va) != 123 { die() }
+        key = va+4
+        while key < after(va) {
+            record(86,key)
+            u = lookup(key+4)
+            n = 0
+            while u < lookup(key+5) {
+                d = readch(u)-48
+                n = n*10+d
+                if d < 0 || d > 9 || n > 12 { die() }
+                u = u+1
+            }
+            if n == 0 { die() }
+            show("n~%",n,0,0)
+            key = after(key+4)
+        }
+    }
+    records(115,member(obj,"sources"))
+    remember(obj+3,2)
+    return 0
+}
+fn project() {
+    remember(1,0)
+    remember(2,16)
+    root = token(0)
+    if lookup(1) > extent(0) || space() != 0 || lookup(1) != extent(0) { die() }
+    cfg = member(root,"native")
+    if cfg == 0 {
+        record(115,member(root,"entry"))
+        return 0
+    }
+    record(116,member(cfg,"target"))
+    record(97,member(cfg,"arch"))
+    record(101,member(cfg,"emit"))
+    records(69,member(cfg,"exports"))
+    visit(member(cfg,"modules"),cfg,0)
+    return 0
+}
+// @end03

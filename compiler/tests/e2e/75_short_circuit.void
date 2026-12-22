@@ -1,0 +1,30 @@
+fn bump(x) {
+    print(999)
+    return x
+}
+
+a = 0
+if a && bump(1) {
+    print(1)
+} else {
+    print(0)
+}
+
+b = 1
+if b || bump(1) {
+    print(2)
+} else {
+    print(3)
+}
+
+// Non-short-circuiting cases should still evaluate right side and return 0/1
+print(1 && 5)
+print(1 && 0)
+print(0 || 7)
+print(0 || 0)
+
+// Nested short-circuit
+c = 0
+if (c && bump(1)) || (1 && 1) {
+    print(42)
+}

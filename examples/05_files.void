@@ -1,0 +1,18 @@
+import std.file
+
+// Pass a disposable output path after --. Mode w replaces its contents.
+paths: [string] = args()
+if len(paths) > 1 {
+    path: string = paths[1]
+    out: File = open(path, "w")
+    print(out.writeln("line one"))
+    print(out.close())
+    more: File = open(path, "a")
+    more.writeln("line two")
+    more.close()
+    input: File = open(path, "r")
+    write(input.read())
+    input.close()
+} else {
+    print("Pass an output file after --")
+}

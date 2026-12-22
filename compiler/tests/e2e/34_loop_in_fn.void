@@ -1,0 +1,12 @@
+// Loops inside functions, with continue skipping every other iteration.
+fn count_odd(n) {
+    hits = 0
+    for i in 0..n {
+        if i / 2 * 2 == i {
+            continue
+        }
+        hits = hits + 1
+    }
+    return hits
+}
+print(count_odd(10))

@@ -1,0 +1,4 @@
+// Stack arguments may be arbitrary expressions evaluated in reverse order.
+fn sub5(a, b, c, d, e) => a - b - c - d - e
+x = 10
+print(sub5(x + 1, x - 4, 2 * 3, x / 5, 1 + 1))

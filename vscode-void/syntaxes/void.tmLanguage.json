@@ -1,0 +1,165 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Void",
+  "scopeName": "source.void",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#numbers" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#builtins" },
+    { "include": "#functions" },
+    { "include": "#user-types" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.documentation.void",
+          "match": "///.*$"
+        },
+        {
+          "name": "comment.line.double-slash.void",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.line.number-sign.void",
+          "match": "#.*$"
+        },
+        {
+          "name": "comment.block.void",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.triple.void",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#string-interpolation" }
+          ]
+        },
+        {
+          "name": "string.quoted.double.void",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            { "include": "#string-escapes" },
+            { "include": "#string-interpolation" }
+          ]
+        }
+      ]
+    },
+    "string-escapes": {
+      "name": "constant.character.escape.void",
+      "match": "\\\\([nrt\\\\\"'$0]|x[0-9a-fA-F]{2})"
+    },
+    "string-interpolation": {
+      "name": "meta.embedded.expression.void",
+      "begin": "\\$\\{",
+      "beginCaptures": {
+        "0": { "name": "punctuation.section.interpolation.begin.void" }
+      },
+      "end": "\\}",
+      "endCaptures": {
+        "0": { "name": "punctuation.section.interpolation.end.void" }
+      },
+      "patterns": [
+        { "include": "$self" }
+      ]
+    },
+    "chars": {
+      "name": "string.quoted.single.void",
+      "match": "'(\\\\([nrt\\\\'\"]|x[0-9a-fA-F]{2})|[^'\\\\])'"
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.void",
+          "match": "\\b0[xX][0-9a-fA-F_]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.void",
+          "match": "\\b0[bB][01_]+\\b"
+        },
+        {
+          "name": "constant.numeric.octal.void",
+          "match": "\\b0[oO][0-7_]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.void",
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*([eE][+-]?[0-9_]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.void",
+          "match": "\\b[0-9][0-9_]*\\b"
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.void",
+          "match": "\\b(if|elif|else|while|loop|for|in|match|break|continue|return|defer|await|as)\\b"
+        },
+        {
+          "name": "keyword.declaration.void",
+          "match": "\\b(fn|async|extern|pub|struct|union|enum|trait|impl|type|const|import|unsafe|state|query|each|put|delete|plan|by|tie|component|props|template|mount|json|main)\\b"
+        },
+        {
+          "name": "keyword.operator.logical.void",
+          "match": "\\b(and|or|not)\\b"
+        },
+        {
+          "name": "constant.language.void",
+          "match": "\\b(true|false)\\b"
+        },
+        {
+          "name": "variable.language.self.void",
+          "match": "\\b(self)\\b"
+        }
+      ]
+    },
+    "types": {
+      "name": "storage.type.primitive.void",
+      "match": "\\b(int|float|bool|string|char|list|vec|tuple|Result|i8|i16|i32|i64|u8|u16|u32|u64|int8|int16|int32|int64|uint8|uint16|uint32|uint64)\\b"
+    },
+    "builtins": {
+      "name": "support.function.builtin.void",
+      "match": "\\b(print|write|len|push|pop|map|has|copy|free|sizeof|alignof|read_file|write_file|read_line|args|ok|err|is_ok|err_code|va_count|va_arg|sqrt|abs|to_int|to_float|min|max|sum)\\b"
+    },
+    "functions": {
+      "patterns": [
+        {
+          "match": "\\b(fn)\\s+([A-Za-z_][A-Za-z0-9_]*)",
+          "captures": {
+            "1": { "name": "keyword.declaration.void" },
+            "2": { "name": "entity.name.function.void" }
+          }
+        },
+        {
+          "match": "\\b([a-z_][A-Za-z0-9_]*)\\s*(?=\\()",
+          "captures": {
+            "1": { "name": "entity.name.function.call.void" }
+          }
+        }
+      ]
+    },
+    "user-types": {
+      "name": "entity.name.type.void",
+      "match": "\\b[A-Z][A-Za-z0-9_]*\\b"
+    },
+    "operators": {
+      "name": "keyword.operator.void",
+      "match": "(=>|->|\\.\\.|\\+\\+|--|&&|\\|\\||>>>|<<|>>|[+\\-*/%&|^]=|==|!=|<=|>=|[+\\-*/%&|^~!<>?=:])"
+    }
+  }
+}

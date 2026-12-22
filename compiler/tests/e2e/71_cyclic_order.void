@@ -1,0 +1,14 @@
+state jobs(g,id,score)
+query front = min(score) by g[8] tie id
+for i in 0..512 { put jobs[i] = (i % 8,i,(i * 11) % 512) }
+for tick in 0..120 {
+    let id = front(tick % 8)
+    jobs[id].score = 512 + tick
+}
+for p in 0..8 { print(front(p)) }
+let old = front(7)
+jobs[old].g = 0
+print(front(0))
+print(front(7))
+each jobs.score += id
+for p in 0..8 { print(front(p)) }

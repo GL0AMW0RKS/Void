@@ -1,0 +1,50 @@
+import std.collections
+import std.fs
+
+// Sections 1-7 + 11 from docs/Void Language Complete Examples.md
+// Sec 1 & 2: entry + single-line & multi-line functions
+add(a, b) = a + b
+fn multiply(x: int, y: int) -> int {
+    temp = x * y
+    return temp
+}
+print(add(3, 5))
+print(multiply(4, 5))
+
+// Sec 3 & 4: variables, conditionals (colon-if, elif, ternary)
+name = "Void"
+score = 88
+print(name)
+if score >= 90: print("Excellent")
+elif score >= 75: print("Good")
+else: print("Keep going")
+print(score >= 60 ? "Pass" : "Fail")
+
+// Sec 5 & 6: loops + list ops
+nums = vec(5)
+push(nums, 9)
+push(nums, 3)
+push(nums, 7)
+push(nums, 1)
+push(nums, 5)
+print(vec_max(nums))
+print(vec_min(nums))
+print(vec_sum(nums))
+
+// Sec 7: structs
+struct Person {
+    name: string,
+    age: int
+}
+p = Person { name: "Bob", age: 25 }
+print(p.name)
+p.age = 26
+print(p.age)
+
+// Sec 11: File I/O & line-level editing (write_file / read_file / append_file / insert_at / replace_line / delete_line)
+write_file("/log.txt", "=== System Log ===\n")
+append_file("/log.txt", "[INFO] Void service started")
+insert_at("/log.txt", line: 0, content: "=== Void Report ===")
+replace_line("/log.txt", line: 2, content: "[WARN] Low disk space")
+delete_line("/log.txt", line: 3)
+print(read_file("/log.txt"))

@@ -1,0 +1,47 @@
+import std.http
+
+app = HttpServer.new(0)
+app.get("/", fn(req: HttpRequest) -> HttpResponse {
+    return HttpResponse.ok("Welcome to Void backend")
+})
+app.get("/user/:id", fn(req: HttpRequest) -> HttpResponse {
+    return HttpResponse.ok("User ID: " + req.param)
+})
+app.post("/api/data", fn(req: HttpRequest) -> HttpResponse {
+    return HttpResponse.ok("{\"status\":\"ok\",\"got\":\"" + req.body + "\"}")
+})
+app.get("/old", fn(req: HttpRequest) -> HttpResponse {
+    return HttpResponse.redirect("/new")
+})
+
+// 1. In-process dispatch verification (exact, :param, POST JSON, redirect, 404)
+r1 = app.dispatch(HttpRequest { method: "GET", path: "/", param: "", body: "" })
+print(r1.status)
+print(r1.text())
+
+r2 = app.dispatch(HttpRequest { method: "GET", path: "/user/42", param: "", body: "" })
+print(r2.text())
+
+r3 = app.dispatch(HttpRequest { method: "POST", path: "/api/data", param: "", body: "Alice" })
+print(json_get_str(r3.text(), "status"))
+print(json_get_str(r3.text(), "got"))
+
+r4 = app.dispatch(HttpRequest { method: "GET", path: "/old", param: "", body: "" })
+print(r4.status)
+print(r4.location)
+
+r5 = app.dispatch(HttpRequest { method: "GET", path: "/nope", param: "", body: "" })
+print(r5.status)
+
+// 2. Real TCP loopback HTTP/1.1 request/response
+srv = tcp_listen(0)
+port = tcp_port(srv)
+cli = tcp_connect("127.0.0.1", port)
+conn = tcp_accept(srv)
+tcp_send(cli, "GET /user/99 HTTP/1.1\r\nHost: localhost\r\n\r\n")
+app.serve_conn(conn)
+wire = tcp_recv(cli, 1024)
+tcp_close(cli)
+tcp_close(srv)
+sep = str_find(wire, "\r\n\r\n")
+print(wire[sep + 4..len(wire)])

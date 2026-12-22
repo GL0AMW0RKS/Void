@@ -1,0 +1,57 @@
+// ============================================================
+// 02 Operator
+// Arithmetic / Modulo / Bitwise / Shift / Comparison / Logical / Ternary
+// ============================================================
+
+// Arithmetic and Modulo
+a: int = 17
+b: int = 5
+print(a + b)
+print(a - b)
+print(a * b)
+print(a / b)          // Integer division, truncated toward zero.
+print(a % b)
+print(-7 % 3)
+
+// Compound assignment
+c: int = 10
+c += 5
+c -= 3
+c *= 2
+c /= 4
+print(c)
+
+// Bitwise Operations and Shifting
+print(12 & 10)
+print(12 | 3)
+print(12 ^ 10)
+print(~0)             // Bitwise NOT.
+print(1 << 4)
+print(256 >> 3)
+print(1 | 2 & 3)      // & binds more tightly than |.
+
+// literal numeral system
+print(0xFF)
+print(0b1010)
+print(0o17)
+print(0xFFFFFFFFFFFFFFFF)   // Literals above i64::MAX print as u64.
+
+// Comparison and Logic
+print(3 > 2)
+print(3 == 3)
+print(3 != 4)
+print(1 == 1 and 2 == 2)
+print(1 == 2 or 2 == 2)
+print(not false)
+
+// Ternary expression
+score: int = 88
+print(score >= 60 ? "Pass" : "Fail")
+
+// Short-circuit evaluation: the right side will not execute
+fn bump(x: int) -> int {
+    print(999)
+    return x
+}
+zero: int = 0
+print(zero == 1 and bump(1) == 1)

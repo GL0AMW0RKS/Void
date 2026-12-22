@@ -1,0 +1,18 @@
+// `as` applies to builtin call results, not only to identifiers/fields.
+enum E { A, B }
+fn fail() -> Result<int, E> { return err(E.B) }
+fn good() -> Result<int, E> { return ok(3) }
+
+r: Result<int, E> = fail()
+g: Result<int, E> = good()
+
+print(err_code(r) as int)
+print(err_code(g) as int)
+print(abs(-7) as float)
+print(len("hello") as float)
+print((len("abc") + 1) as float)
+print(err_code(r) as float)
+
+// chains still work
+x: int = 5
+print(x as float as int)

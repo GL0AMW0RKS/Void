@@ -1,0 +1,6 @@
+// for i in 0..n is an exclusive range.
+sum = 0
+for i in 0..5 {
+    sum = sum + i
+}
+print(sum)

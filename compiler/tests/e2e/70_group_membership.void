@@ -1,0 +1,16 @@
+state rows(g,s,id)
+query best = min(s) by g[2] tie id
+for i in 0..512 { put rows[i] = (i % 2,i,i) }
+for k in 0..160 {
+    let id = best(k % 2)
+    rows[id].s = 512 + k
+}
+print(best(0))
+print(best(1))
+rows[160].g = 1
+print(best(1))
+print(best(0))
+delete rows[160]
+print(best(1))
+rows[162].s = 1
+print(best(0))

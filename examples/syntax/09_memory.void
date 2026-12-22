@@ -1,0 +1,54 @@
+// ============================================================
+// 09 Pointers and Underlying Memory
+// &x address-of / *p dereference / *p = v write / unsafe + mem.read/mem.write
+// ============================================================
+
+// Swap two variables: Using pointers
+fn swap(pa: int, pb: int) {
+    tmp: int = *pa
+    *pa = *pb
+    *pb = tmp
+}
+
+a: int = 10
+b: int = 20
+swap(&a, &b)
+print(a)
+print(b)
+
+// Dereference read
+x: int = 5
+p: int = &x
+print(*p)
+
+// Dereference write
+*p = 9
+print(x)
+
+// It can also be written at the top level
+y: int = 1
+q: int = &y
+*q = 2
+print(y)
+
+// unsafe: directly read and write memory
+val: int = 0
+unsafe {
+    mem.write(&val, 0x1234)
+    print(mem.read(&val, 4))    // 4660
+    print(mem.read(&val, 1))    // Lowest byte = 0x34 = 52.
+}
+
+// View an integer by byte (little-endian)
+num: int = 0x01020304
+unsafe {
+    print(mem.read(&num, 1))    // 0x04
+    print(mem.read(&num, 2))    // 0x0304
+}
+
+// sizeof / alignof
+struct Pair { a: int, b: int }
+struct Mixed { a: i8, b: int }
+print(sizeof(Pair))
+print(sizeof(Mixed))
+print(alignof(Pair))

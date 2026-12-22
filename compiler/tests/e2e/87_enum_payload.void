@@ -1,0 +1,27 @@
+enum Shape {
+    Circle(float),
+    Rect(float, float),
+    None
+}
+
+fn area(s: Shape) -> float {
+    return match s {
+        Shape.Circle(r) => 3.0 * r * r,
+        Shape.Rect(w, h) => w * h,
+        Shape.None => 0.0
+    }
+}
+
+s1: Shape = Shape.Circle(2.0)
+s2: Shape = Shape.Rect(4.0, 5.0)
+s3: Shape = Shape.None
+print(area(s1))
+print(area(s2))
+print(area(s3))
+
+a = match s2 {
+    Shape.Circle(r) => r,
+    Shape.Rect(w, h) => w + h,
+    Shape.None => 0.0
+}
+print(a)

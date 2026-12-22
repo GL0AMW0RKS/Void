@@ -1,0 +1,20 @@
+// Frozen before tuning. One evolving queue. No phase hints to the planner.
+state jobs(pool,id,priority)
+query front = min(priority) by pool[1] tie id
+seed 20261212
+for i in 0..16384 {
+    put jobs[i] = (0,i,i)
+}
+for cycle in 0..8 {
+    for w in 0..65536 {
+        let slot = rand() % 16384
+        jobs[slot].priority = rand() % 2147483648
+    }
+    print(front(0))
+    for tick in 0..256 {
+        let id = front(0)
+        jobs[id].priority = 2147483648 + tick
+        print(front(0))
+    }
+}
+dump jobs

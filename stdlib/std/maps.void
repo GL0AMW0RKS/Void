@@ -1,0 +1,112 @@
+// @void03
+/// Void Standard Library: std.maps
+/// Enumeration helpers for `map` values.
+///
+/// Maps cannot be unified under one parameter type yet, so callers pass the raw
+/// pointer: `map_keys(m as int)`.  Two layouts exist:
+///   int-keyed   {int:V} : [cap][count] then 64  x (key,value) at +16, key -1 free
+///   string-keyed {string:V}: [count]  then 1024 x (key,value) at +8,  key 0 free
+import std.str
+
+/// Number of live entries in an int-keyed map.
+pub fn imap_len(mp: int) -> int {
+    n: int = 0
+    unsafe { n = mem.read(mp + 8, 8) }
+    return n
+}
+
+/// Number of live entries in a string-keyed map.
+pub fn smap_len(mp: int) -> int {
+    n: int = 0
+    unsafe { n = mem.read(mp, 8) }
+    return n
+}
+
+/// Appends the live keys of an int-keyed map (raw int values) to `out`.
+pub fn imap_keys_into(mp: int, out: vec) {
+    slot: int = 0
+    while slot < 64 {
+        k: int = 0
+        unsafe { k = mem.read(mp + 16 + slot * 16, 8) }
+        if k + 1 != 0 {
+            push(out, k)
+        }
+        slot = slot + 1
+    }
+}
+
+/// Appends the live values of an int-keyed map to `out`.
+pub fn imap_values_into(mp: int, out: vec) {
+    slot: int = 0
+    while slot < 64 {
+        k: int = 0
+        v: int = 0
+        unsafe {
+            k = mem.read(mp + 16 + slot * 16, 8)
+            v = mem.read(mp + 24 + slot * 16, 8)
+        }
+        if k + 1 != 0 {
+            push(out, v)
+        }
+        slot = slot + 1
+    }
+}
+
+/// Appends the live keys of a string-keyed map (string pointers, 0 = empty) to `out`.
+pub fn smap_keys_into(mp: int, out: vec) {
+    slot: int = 0
+    while slot < 1024 {
+        k: int = 0
+        unsafe { k = mem.read(mp + 8 + slot * 16, 8) }
+        if k != 0 {
+            push(out, k)
+        }
+        slot = slot + 1
+    }
+}
+
+/// Appends the live values of a string-keyed map to `out`.
+pub fn smap_values_into(mp: int, out: vec) {
+    slot: int = 0
+    while slot < 1024 {
+        k: int = 0
+        v: int = 0
+        unsafe {
+            k = mem.read(mp + 8 + slot * 16, 8)
+            v = mem.read(mp + 16 + slot * 16, 8)
+        }
+        if k != 0 {
+            push(out, v)
+        }
+        slot = slot + 1
+    }
+}
+
+/// Fresh vec of keys of an int-keyed map.
+pub fn imap_keys(mp: int) -> vec {
+    out: vec = vec(8)
+    imap_keys_into(mp, out)
+    return out
+}
+
+/// Fresh vec of values of an int-keyed map.
+pub fn imap_values(mp: int) -> vec {
+    out: vec = vec(8)
+    imap_values_into(mp, out)
+    return out
+}
+
+/// Fresh vec of keys of a string-keyed map.
+pub fn smap_keys(mp: int) -> vec {
+    out: vec = vec(8)
+    smap_keys_into(mp, out)
+    return out
+}
+
+/// Fresh vec of values of a string-keyed map.
+pub fn smap_values(mp: int) -> vec {
+    out: vec = vec(8)
+    smap_values_into(mp, out)
+    return out
+}
+// @end03

@@ -1,0 +1,43 @@
+struct Vec2 {
+    x: int,
+    y: int
+}
+
+impl Vec2 {
+    fn add(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x + other.x, y: self.y + other.y }
+    }
+    fn sub(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x - other.x, y: self.y - other.y }
+    }
+    fn mul(self, other: Vec2) -> Vec2 {
+        return Vec2 { x: self.x * other.x, y: self.y * other.y }
+    }
+    fn eq(self, other: Vec2) -> int {
+        if self.x == other.x && self.y == other.y { return 1 }
+        return 0
+    }
+}
+
+a: Vec2 = Vec2 { x: 3, y: 4 }
+b: Vec2 = Vec2 { x: 1, y: 2 }
+c: Vec2 = a + b
+d: Vec2 = a - b
+e: Vec2 = a * b
+print(c.x)
+print(c.y)
+print(d.x)
+print(d.y)
+print(e.x)
+print(e.y)
+print(c == Vec2 { x: 4, y: 6 })
+print(c == a)
+
+// Explicit value copy vs default reference semantics
+r: Vec2 = a
+r.x = 10
+print(a.x)
+k: Vec2 = copy(a)
+k.x = 77
+print(a.x)
+print(k.x)

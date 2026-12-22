@@ -1,0 +1,11 @@
+a = "void"
+b = "void"
+c = "other"
+print(a == b)
+print(a == c)
+print(a != c)
+print(a != b)
+print("x" == "x")
+print("x" == "y")
+print(a == "voi")
+print(a == "void!")

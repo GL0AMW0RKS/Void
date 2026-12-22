@@ -1,0 +1,45 @@
+import std.collections
+import std.fs
+import std.db
+import std.http
+
+// 1. std.collections: vec_sort (asc & desc) + vec_remove
+nums: vec = vec(5)
+push(nums, 9)
+push(nums, 3)
+push(nums, 7)
+push(nums, 1)
+push(nums, 5)
+vec_sort(nums)
+print(nums[0])
+print(nums[4])
+vec_sort(nums, desc: 1)
+print(nums[0])
+print(nums[4])
+trimmed: vec = vec_remove(nums, 2)
+print(len(trimmed))
+
+// 2. std.fs: read_lines(path, from, to)
+write_file("/tmp/void_119.txt", "L1\nL2\nL3\nL4\n")
+sub: vec = read_lines("/tmp/void_119.txt", from: 2, to: 3)
+print(len(sub))
+print(sub[0] as string)
+print(sub[1] as string)
+
+// 3. std.db: QueryBuilder.where(col, op, val)
+db: Database = Database.open("/tmp/void_119.db")
+db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "A", 18)
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "B", 25)
+db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "C", 32)
+r_lt: RowSet = db.table("users").where("age", "<", 25).get()
+print(r_lt.len())
+r_ge: RowSet = db.table("users").where("age", ">=", 25).order_by("age", desc: 1).get()
+print(r_ge.len())
+print(r_ge.get(0).name)
+
+// 4. std.http: WebApp + static()
+app: WebApp = WebApp.new(0)
+app.get("/hi", fn(req: HttpRequest) -> HttpResponse { return HttpResponse.ok("ok") })
+resp: HttpResponse = app.dispatch(HttpRequest { method: "GET", path: "/hi", param: "", body: "" })
+print(resp.text())

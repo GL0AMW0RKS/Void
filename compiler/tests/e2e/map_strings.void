@@ -1,0 +1,23 @@
+m: {string: string} = map()
+m["a"] = "b"
+print(m["a"])
+print(len(m["a"]))
+m["a"] = "hello"
+v: string = m["a"]
+print(v)
+print(len(v))
+print(len(m))
+print(has(m, "a"))
+print(has(m, "missing"))
+print(len(m["missing"]))
+n: {int: string} = map()
+n[2] = v
+print(n[2])
+print(len(n))
+print(len(n[3]))
+keys: list = list(1)
+push(keys, "a")
+print(m[keys[0]])
+keys = vec(1)
+push(keys, 2)
+print(n[keys[0]])

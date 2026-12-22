@@ -1,0 +1,595 @@
+// Unix ABI runtime: Tier-2 scoped region stack + Tier-3 size-class slab pool.
+// Objects own their allocations, never the objects referenced by elements.
+extern fn vos_map(n: int) -> int
+extern fn vos_unmap(p: int, n: int) -> int
+extern fn vos_open(path: int, mode: int) -> int
+extern fn vos_read(fd: int, p: int, n: int) -> int
+extern fn vos_write(fd: int, p: int, n: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int, value: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int, value: int) -> int
+extern fn vos_fail() -> int
+extern fn vos_ctl() -> int
+// A worker owns its mappings until join. Prefix worker mappings only.
+// [next, bytes, address of previous link, reserved] precedes the payload.
+fn vrt_pages(n: int) -> int {
+    ctl: int = vos_ctl()
+    if vos_word(ctl+144) == 0 { return vos_map(n) }
+    page: int = vos_map(n+32)
+    if page <= 0 { vos_fail() }
+    old: int = vos_word(ctl+200)
+    vos_store(page,old)
+    vos_store(page+8,n+32)
+    vos_store(page+16,ctl+200)
+    if old != 0 { vos_store(old+16,page) }
+    vos_store(ctl+200,page)
+    return page+32
+}
+fn vrt_release(p: int, n: int) -> int {
+    if vos_word(vos_ctl()+144) == 0 { return vos_unmap(p,n) }
+    page: int = p-32
+    link: int = vos_word(page+16)
+    tail: int = vos_word(page)
+    vos_store(link,tail)
+    if tail != 0 { vos_store(tail+16,link) }
+    return vos_unmap(page,n+32)
+}
+
+fn vrt_copy(dst: int, src: int, n: int) -> int {
+    for i in 0..n { vos_put(dst+i,vos_get(src+i)) }
+    return dst
+}
+fn vrt_zero_words(p: int, bytes: int) -> int {
+    w: int = bytes/8
+    for i in 0..w { vos_store(p+i*8,0) }
+    return p
+}
+fn vrt_alloc(n: int) -> int {
+    if n < 0 || n > 1152921504606846975 { vos_fail() }
+    if n > 32768 {
+        p: int = vrt_pages(n+16)
+        if p <= 0 { vos_fail() }
+        vos_store(p,1296912720)
+        vos_store(p+8,n+16)
+        return p+16
+    }
+    need: int = n
+    if need < 1 { need = 1 }
+    bin: int = 0
+    cap: int = 16
+    while cap < need {
+        cap = cap*2
+        bin = bin+1
+    }
+    ctl: int = vos_ctl()
+    slot: int = ctl+32+bin*8
+    head: int = vos_word(slot)
+    if head != 0 {
+        vos_store(slot,vos_word(head))
+        vos_store(head-16,1397506370)
+        vos_store(head-8,bin)
+        return vrt_zero_words(head,cap)
+    }
+    base: int = vos_word(ctl+16)
+    cur: int = vos_word(ctl+24)
+    total: int = cap+16
+    if base == 0 || cur+total > 262144 {
+        base = vrt_pages(262144)
+        if base <= 0 { vos_fail() }
+        vos_store(ctl+16,base)
+        cur = 0
+    }
+    vos_store(ctl+24,cur+total)
+    raw: int = base+cur
+    vos_store(raw,1397506370)
+    vos_store(raw+8,bin)
+    return raw+16
+}
+fn voidrt_free(p: int) -> int {
+    if p == 0 { return 0 }
+    tag: int = vos_word(p-16)
+    if tag == 1397506370 {
+        bin: int = vos_word(p-8)
+        if bin >= 0 && bin < 12 {
+            ctl: int = vos_ctl()
+            slot: int = ctl+32+bin*8
+            vos_store(p-16,1179796805)
+            vos_store(p,vos_word(slot))
+            vos_store(slot,p)
+        }
+        return 0
+    }
+    if tag == 1296912720 {
+        return vrt_release(p-16,vos_word(p-8))
+    }
+    return 0
+}
+fn voidrt_rmark() -> int {
+    ctl: int = vos_ctl()
+    if vos_word(ctl) == 0 {
+        rbase: int = vrt_pages(262144)
+        if rbase <= 0 { vos_fail() }
+        vos_store(ctl,rbase)
+        vos_store(ctl+8,0)
+    }
+    return vos_word(ctl+8)
+}
+fn voidrt_rleave(mark: int, val: int) -> int {
+    vos_store(vos_ctl()+8,mark)
+    return val
+}
+fn vrt_ralloc(n: int) -> int {
+    if n < 0 { vos_fail() }
+    sz: int = ((n+15)/16)*16
+    if sz < 16 { sz = 16 }
+    ctl: int = vos_ctl()
+    rbase: int = vos_word(ctl)
+    if rbase == 0 {
+        voidrt_rmark()
+        rbase = vos_word(ctl)
+    }
+    cur: int = vos_word(ctl+8)
+    if cur+sz+16 > 262144 { return vrt_alloc(n) }
+    vos_store(ctl+8,cur+sz+16)
+    raw: int = rbase+cur
+    vos_store(raw,1380404786)
+    vos_store(raw+8,sz)
+    return vrt_zero_words(raw+16,sz)
+}
+fn voidrt_rpromote(mark: int, retp: int) -> int {
+    ctl: int = vos_ctl()
+    rbase: int = vos_word(ctl)
+    cur: int = vos_word(ctl+8)
+    if retp < rbase+mark+16 || retp >= rbase+cur {
+        vos_store(ctl+8,mark)
+        return retp
+    }
+    sz: int = vos_word(retp-8)
+    if mark == 0 {
+        dst: int = vrt_copy(vrt_alloc(sz),retp,sz)
+        vos_store(ctl+8,0)
+        return dst
+    }
+    dst = rbase+mark+16
+    if dst != retp { vrt_copy(dst,retp,sz) }
+    vos_store(dst-16,1380404786)
+    vos_store(dst-8,sz)
+    vos_store(ctl+8,mark+16+sz)
+    return dst
+}
+fn voidrt_strlen(s: int) -> int {
+    i: int = 0
+    while vos_get(s+i) != 0 { i = i+1 }
+    return i
+}
+fn voidrt_rconcat(a: int, b: int) -> int {
+    n: int = voidrt_strlen(a)
+    m: int = voidrt_strlen(b)
+    p: int = vrt_ralloc(n+m+1)
+    vrt_copy(p,a,n)
+    vrt_copy(p+n,b,m)
+    return p
+}
+fn voidrt_rsubstr(s: int, i: int, j: int) -> int {
+    if i < 0 || i > j || j > voidrt_strlen(s) { vos_fail() }
+    return vrt_copy(vrt_ralloc(j-i+1),s+i,j-i)
+}
+fn voidrt_equal(a: int, b: int) -> int {
+    i: int = 0
+    while vos_get(a+i) == vos_get(b+i) {
+        if vos_get(a+i) == 0 { return 1 }
+        i = i+1
+    }
+    return 0
+}
+fn voidrt_unequal(a: int, b: int) -> int => 1-voidrt_equal(a,b)
+fn voidrt_concat(a: int, b: int) -> int {
+    n: int = voidrt_strlen(a)
+    m: int = voidrt_strlen(b)
+    p: int = vrt_alloc(n+m+1)
+    vrt_copy(p,a,n)
+    vrt_copy(p+n,b,m)
+    return p
+}
+fn voidrt_substr(s: int, i: int, j: int) -> int {
+    if i < 0 || i > j || j > voidrt_strlen(s) { vos_fail() }
+    return vrt_copy(vrt_alloc(j-i+1),s+i,j-i)
+}
+fn vrt_write_all(fd: int, p: int, n: int) -> int {
+    i: int = 0
+    while i < n {
+        k: int = vos_write(fd,p+i,n-i)
+        if k == -4 { continue }
+        if k <= 0 { return -1 }
+        i = i+k
+    }
+    return i
+}
+fn voidrt_str(s: int) -> int => vrt_write_all(1,s,voidrt_strlen(s))
+fn voidrt_write(path: int, s: int) -> int {
+    fd: int = vos_open(path,1)
+    if fd < 0 { return -1 }
+    n: int = vrt_write_all(fd,s,voidrt_strlen(s))
+    if vos_close(fd) != 0 { return -1 }
+    return n
+}
+fn voidrt_read(path: int) -> int {
+    fd: int = vos_open(path,0)
+    if fd < 0 { return vrt_alloc(1) }
+    cap: int = 4096
+    p: int = vrt_alloc(cap+1)
+    n: int = 0
+    while 1 {
+        if n == cap {
+            cap = cap*2
+            q: int = vrt_copy(vrt_alloc(cap+1),p,n)
+            voidrt_free(p)
+            p = q
+        }
+        k: int = vos_read(fd,p+n,cap-n)
+        if k == -4 { continue }
+        if k <= 0 { break }
+        n = n+k
+    }
+    vos_close(fd)
+    return p
+}
+fn voidrt_char(ch: int) -> int { return vrt_write_all(1,&ch,1) }
+fn voidrt_newline() -> int {
+    ch: int = 10
+    return vrt_write_all(1,&ch,1)
+}
+fn voidrt_int(v: int) -> int {
+    // Keep the magnitude nonpositive so INT64_MIN is printable.
+    n: int = v
+    if n > 0 { n = 0-n }
+    buf: int = vrt_alloc(24)
+    i: int = 23
+    while 1 {
+        i = i-1
+        vos_put(buf+i,48-n%10)
+        n = n/10
+        if n == 0 { break }
+    }
+    if v < 0 {
+        i = i-1
+        vos_put(buf+i,45)
+    }
+    vrt_write_all(1,buf+i,23-i)
+    return voidrt_free(buf)
+}
+fn voidrt_uint(v: int) -> int {
+    if v >= 0 { return voidrt_int(v) }
+    // floor(v/2) fits signed int, including UINT64_MAX.
+    half: int = (v >> 1) & 9223372036854775807
+    voidrt_int(half/5)
+    ch: int = 48+(half%5)*2+(v & 1)
+    return vrt_write_all(1,&ch,1)
+}
+fn vrt_decimal(bits: int) -> int {
+    // Recover the integral and six fractional digits from IEEE-754 bits.
+    power: int = ((bits >> 52) & 2047)-1023
+    mantissa: int = (bits & 4503599627370495)+4503599627370496
+    if power == 1024 {
+        if mantissa != 4503599627370496 {
+            nantext: int = 7233902
+            return vrt_write_all(1,&nantext,3)
+        }
+    }
+    if bits < 0 {
+        sign: int = 45
+        vrt_write_all(1,&sign,1)
+    }
+    if power == 1024 {
+        infinity: int = 6712937
+        return vrt_write_all(1,&infinity,3)
+    }
+    // Decimal long division avoids a 64-bit overflow for large exponents.
+    buf: int = vrt_alloc(336)
+    for i in 0..335 { vos_put(buf+i,48) }
+    pos: int = 328
+    while mantissa > 0 {
+        vos_put(buf+pos,48+mantissa%10)
+        mantissa = mantissa/10
+        pos = pos-1
+    }
+    steps: int = power-52
+    while steps > 0 {
+        carry: int = 0
+        for j in 0..335 {
+            d: int = 2*(vos_get(buf+334-j)-48)+carry
+            vos_put(buf+334-j,48+d%10)
+            carry = d/10
+        }
+        steps = steps-1
+    }
+    while steps < 0 && steps >= -80 {
+        rem: int = 0
+        for j in 0..335 {
+            digit: int = vos_get(buf+j)-48+rem*10
+            vos_put(buf+j,48+digit/2)
+            rem = digit%2
+        }
+        steps = steps+1
+    }
+    if steps < -80 { for k in 310..335 { vos_put(buf+k,48) } }
+    first: int = 0
+    while first < 328 && vos_get(buf+first) == 48 { first = first+1 }
+    vrt_write_all(1,buf+first,329-first)
+    dot: int = 46
+    vrt_write_all(1,&dot,1)
+    vrt_write_all(1,buf+329,6)
+    return voidrt_free(buf)
+}
+fn voidrt_vec(n: int) -> int {
+    if n < 0 || n > 144115188075855871 { vos_fail() }
+    s: int = vrt_alloc(24)
+    vos_store(s+8,n)
+    vos_store(s+16,vrt_alloc(n*8))
+    return s
+}
+fn voidrt_array(n: int) -> int {
+    p: int = voidrt_vec(n)
+    vos_store(p,n)
+    return p
+}
+fn voidrt_destroy(p: int) -> int {
+    if p != 0 {
+        voidrt_free(vos_word(p+16))
+        voidrt_free(p)
+    }
+    return 0
+}
+fn voidrt_length(s: int) -> int => vos_word(s)
+fn vrt_at(s: int, i: int) -> int {
+    if i < 0 || i >= vos_word(s) { vos_fail() }
+    return vos_word(s+16)+8*i
+}
+fn voidrt_get(s: int, i: int) -> int => vos_word(vrt_at(s,i))
+fn voidrt_set(s: int, i: int, v: int) -> int {
+    vos_store(vrt_at(s,i),v)
+    return s
+}
+fn voidrt_push(s: int, v: int) -> int {
+    n: int = vos_word(s)
+    if n == vos_word(s+8) {
+        cap: int = n*2
+        if n == 0 { cap = 1 }
+        if cap > 144115188075855871 { vos_fail() }
+        old: int = vos_word(s+16)
+        p: int = vrt_copy(vrt_alloc(cap*8),old,n*8)
+        vos_store(s+8,cap)
+        vos_store(s+16,p)
+        voidrt_free(old)
+    }
+    vos_store(vos_word(s+16)+n*8,v)
+    vos_store(s,n+1)
+    return n+1
+}
+fn voidrt_pop(s: int) -> int {
+    n: int = vos_word(s)
+    if n == 0 { return 0 }
+    v: int = voidrt_get(s,n-1)
+    vos_store(s,n-1)
+    return v
+}
+fn voidrt_slice(s: int, i: int, j: int) -> int {
+    if i < 0 || i > j || j > vos_word(s) { vos_fail() }
+    q: int = voidrt_array(j-i)
+    vrt_copy(vos_word(q+16),vos_word(s+16)+i*8,(j-i)*8)
+    return q
+}
+
+// --- Full Void language runtime support on Unix (x86_64 + ARM64) ---
+fn voidrt_init_args(ac: int, av: int) -> int {
+    ctl: int = vos_ctl()
+    vos_store(ctl+128,ac)
+    vos_store(ctl+136,av)
+    return 0
+}
+fn voidrt_argc() -> int => vos_word(vos_ctl()+128)
+fn voidrt_argv(i: int) -> int {
+    ctl: int = vos_ctl()
+    ac: int = vos_word(ctl+128)
+    if i < 0 || i >= ac { return vrt_alloc(1) }
+    return vos_word(vos_word(ctl+136)+i*8)
+}
+fn voidrt_char_at(s: int, i: int) -> int {
+    if i < 0 || i >= voidrt_strlen(s) { return 0 }
+    return vos_get(s+i)
+}
+fn voidrt_itos(v: int) -> int {
+    n: int = v
+    if n > 0 { n = 0-n }
+    buf: int = vrt_alloc(24)
+    i: int = 23
+    while 1 {
+        i = i-1
+        vos_put(buf+i,48-n%10)
+        n = n/10
+        if n == 0 { break }
+    }
+    if v < 0 {
+        i = i-1
+        vos_put(buf+i,45)
+    }
+    out: int = vrt_copy(vrt_alloc(24-i),buf+i,23-i)
+    voidrt_free(buf)
+    return out
+}
+fn voidrt_str_find(s: int, sub: int) -> int {
+    n: int = voidrt_strlen(s)
+    m: int = voidrt_strlen(sub)
+    if m == 0 { return 0 }
+    if m > n { return -1 }
+    for i in 0..n-m+1 {
+        ok: int = 1
+        for j in 0..m {
+            if vos_get(s+i+j) != vos_get(sub+j) { ok = 0 break }
+        }
+        if ok { return i }
+    }
+    return -1
+}
+fn voidrt_readline() -> int {
+    cap: int = 256
+    p: int = vrt_alloc(cap+1)
+    n: int = 0
+    ch: int = 0
+    while 1 {
+        k: int = vos_read(0,&ch,1)
+        if k == -4 { continue }
+        if k <= 0 { break }
+        b: int = ch & 255
+        if b == 10 { break }
+        if b == 13 { continue }
+        if n == cap {
+            cap = cap*2
+            q: int = vrt_copy(vrt_alloc(cap+1),p,n)
+            voidrt_free(p)
+            p = q
+        }
+        vos_put(p+n,b)
+        n = n+1
+    }
+    vos_put(p+n,0)
+    return p
+}
+fn voidrt_write_bytes(path: int, v: int) -> int {
+    n: int = vos_word(v)
+    data: int = vos_word(v+16)
+    buf: int = vrt_alloc(n+1)
+    for i in 0..n { vos_put(buf+i,vos_word(data+i*8) & 255) }
+    fd: int = vos_open(path,1)
+    if fd < 0 { voidrt_free(buf) return -1 }
+    r: int = vrt_write_all(fd,buf,n)
+    vos_close(fd)
+    voidrt_free(buf)
+    return r
+}
+// Reserve a zero word after the slots for missing string values.
+// Canonical layout matching PE codegen and std.maps:
+//   int-map: [cap=64][count] then 64 x (key, val) at +16, key == -1 is empty.
+fn voidrt_map_len(m: int) -> int => vos_word(m+8)
+fn voidrt_map_new() -> int {
+    m: int = vrt_alloc(16+64*16+8)
+    vos_store(m, 64)
+    vos_store(m+8, 0)
+    for i in 0..64 {
+        vos_store(m+16+i*16, 0-1)
+    }
+    return m
+}
+fn voidrt_map_set(m: int, k: int, v: int) -> int {
+    h: int = (k*2654435761) & 63
+    for step in 0..64 {
+        slot: int = m+16+((h+step) & 63)*16
+        cur: int = vos_word(slot)
+        if cur+1 == 0 {
+            vos_store(slot,k)
+            vos_store(slot+8,v)
+            vos_store(m+8,vos_word(m+8)+1)
+            return v
+        }
+        if cur == k {
+            vos_store(slot+8,v)
+            return v
+        }
+    }
+    return v
+}
+fn voidrt_map_get(m: int, k: int) -> int {
+    h: int = (k*2654435761) & 63
+    for step in 0..64 {
+        slot: int = m+16+((h+step) & 63)*16
+        cur: int = vos_word(slot)
+        if cur+1 == 0 { return 0 }
+        if cur == k { return vos_word(slot+8) }
+    }
+    return 0
+}
+fn voidrt_map_has(m: int, k: int) -> int {
+    h: int = (k*2654435761) & 63
+    for step in 0..64 {
+        slot: int = m+16+((h+step) & 63)*16
+        cur: int = vos_word(slot)
+        if cur+1 == 0 { return 0 }
+        if cur == k { return 1 }
+    }
+    return 0
+}
+fn vrt_str_hash(s: int) -> int {
+    h: int = 2166136261
+    i: int = 0
+    while 1 {
+        c: int = vos_get(s+i)
+        if c == 0 { break }
+        h = ((h^c)*16777619) & 2147483647
+        i = i+1
+    }
+    return h & 1023
+}
+// Canonical layout matching PE codegen and std.maps:
+//   smap: [count] then 1024 x (key, val) at +8, key == 0 is empty.
+fn voidrt_smap_new() -> int => vrt_alloc(8+1024*16+8)
+fn voidrt_smap_set(m: int, k: int, v: int) -> int {
+    h: int = vrt_str_hash(k)
+    for step in 0..1024 {
+        slot: int = m+8+((h+step) & 1023)*16
+        cur: int = vos_word(slot)
+        if cur == 0 {
+            vos_store(slot,k)
+            vos_store(slot+8,v)
+            vos_store(m,vos_word(m)+1)
+            return v
+        }
+        if voidrt_equal(cur,k) {
+            vos_store(slot+8,v)
+            return v
+        }
+    }
+    return v
+}
+fn voidrt_smap_get(m: int, k: int) -> int {
+    h: int = vrt_str_hash(k)
+    for step in 0..1024 {
+        slot: int = m+8+((h+step) & 1023)*16
+        cur: int = vos_word(slot)
+        if cur == 0 { return 0 }
+        if voidrt_equal(cur,k) { return vos_word(slot+8) }
+    }
+    return 0
+}
+fn voidrt_map_str_get(m: int, k: int) -> int {
+    v: int = voidrt_map_get(m,k)
+    if v == 0 { return m+16+64*16 }
+    return v
+}
+fn voidrt_smap_str_get(m: int, k: int) -> int {
+    v: int = voidrt_smap_get(m,k)
+    if v == 0 { return m+8+1024*16 }
+    return v
+}
+fn voidrt_smap_has(m: int, k: int) -> int {
+    h: int = vrt_str_hash(k)
+    for step in 0..1024 {
+        slot: int = m+8+((h+step) & 1023)*16
+        cur: int = vos_word(slot)
+        if cur == 0 { return 0 }
+        if voidrt_equal(cur,k) { return 1 }
+    }
+    return 0
+}
+
+// args() includes the executable, just like argv(0). Strings are borrowed.
+fn voidrt_args() -> int {
+    n: int = voidrt_argc()
+    out: int = voidrt_array(n)
+    for j in 0..n { voidrt_set(out,j,voidrt_argv(j)) }
+    return out
+}
+fn voidrt_copy(s: int) -> int => voidrt_slice(s,0,voidrt_length(s))
+fn voidrt_strdup(s: int) -> int => voidrt_substr(s,0,voidrt_strlen(s))
+// @end03

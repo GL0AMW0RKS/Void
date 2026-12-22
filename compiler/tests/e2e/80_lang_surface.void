@@ -1,0 +1,60 @@
+// char literals
+print('A')
+print('0')
+print('\n')
+
+// write without newline
+write("hello ")
+print("world")
+
+// as casts
+f: float = 3.9
+print(f as int)
+n: int = 4
+print(n as float)
+
+// for x in array and for i, x in vec
+xs = [10, 20, 30]
+sum = 0
+for x in xs {
+    sum += x
+}
+print(sum)
+
+v = vec(2)
+push(v, 5)
+push(v, 6)
+push(v, 7)
+wsum = 0
+for i, val in v {
+    wsum += i * 10 + val
+}
+print(wsum)
+
+// string ordering
+print("apple" < "banana")
+print("banana" < "apple")
+print("abc" <= "abc")
+print("xyz" > "abc")
+print("abc" >= "abd")
+
+// slicing
+s = "hello world"
+print(s[0..5])
+print(s[6..11])
+sub = xs[1..3]
+print(len(sub))
+print(sub[0])
+print(sub[1])
+vsub = v[1..3]
+print(vsub[0])
+print(vsub[1])
+
+// char_at, int_to_str, str_find
+print(char_at(s, 0))
+print(int_to_str(0))
+print(int_to_str(12345))
+print(int_to_str(-42))
+print("val=" + int_to_str(99))
+print(str_find(s, "world"))
+print(str_find(s, "xyz"))

@@ -1,0 +1,72 @@
+// ============================================================
+// 04 Functions
+// Block / Expression body / Generics / Closure / Default parameter / Named parameter / Variadic parameter / Recursion
+// ============================================================
+
+// Block function: The return value must be annotated
+fn add(a: int, b: int) -> int {
+    return a + b
+}
+
+// expression body
+fn square(x: int) -> int => x * x
+
+// No return value (omit ->).
+fn greet(name: string) {
+    print("hi " + name)
+}
+
+print(add(3, 4))
+print(square(5))
+greet("void")
+
+// Default parameter
+fn scale(x: int, factor: int = 10) -> int {
+    return x * factor
+}
+print(scale(3))
+print(scale(3, 2))
+
+// Named parameters (order-independent)
+fn rect(w: int, h: int) -> int {
+    return w * h
+}
+print(rect(h: 3, w: 4))
+
+// Variadic parameters (can be extended to C varargs like ordinary functions)
+fn count_args(first: int, ...) -> int {
+    return first
+}
+print(count_args(1, 2, 3))
+
+// Generic function: monomorphized at the call site
+fn identity<T>(x: T) -> T {
+    return x
+}
+print(identity(7))
+print(identity("text"))
+
+// Generic structure
+struct Box<T> {
+    value: T
+}
+bi: Box<int> = Box<int> { value: 99 }
+bs: Box<string> = Box<string> { value: "boxed" }
+print(bi.value)
+print(bs.value)
+bi.value = 100
+print(bi.value)
+
+// Closure: Capturing outer variables
+fn make_adder(n: int) -> fn(int) -> int {
+    return fn(x: int) -> int { return x + n }
+}
+add5: fn(int) -> int = make_adder(5)
+print(add5(10))
+
+// Recursion
+fn fact(n: int) -> int {
+    if n <= 1 { return 1 }
+    return n * fact(n - 1)
+}
+print(fact(6))

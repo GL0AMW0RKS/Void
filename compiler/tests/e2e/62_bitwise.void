@@ -1,0 +1,18 @@
+// Bitwise operators: and/or/xor/not, shifts, and precedence.
+print(12 & 10)
+print(12 | 3)
+print(12 ^ 10)
+print(~0)
+print(1 << 4)
+print(256 >> 3)
+
+a = 5
+b = 2
+print(a << b)
+print(a >> 1)
+print(~a & 255)
+
+// precedence: shifts bind tighter than bitwise-and, which is tighter than or
+print(1 | 2 & 3)
+print(1 + 2 << 3)
+print(255 & 15)

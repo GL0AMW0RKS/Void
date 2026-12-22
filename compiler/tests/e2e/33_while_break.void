@@ -1,0 +1,15 @@
+// break/continue also work inside while.
+i = 0
+seen = 0
+while i < 20 {
+    i = i + 1
+    if i == 4 {
+        continue
+    }
+    if i == 8 {
+        break
+    }
+    seen = seen + 1
+}
+print(seen)
+print(i)

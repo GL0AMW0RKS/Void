@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="vLeft" x1="15%" y1="10%" x2="85%" y2="95%">
+      <stop offset="0%" stop-color="#38BDF8"/>
+      <stop offset="100%" stop-color="#6366F1"/>
+    </linearGradient>
+    <linearGradient id="vRight" x1="85%" y1="10%" x2="15%" y2="95%">
+      <stop offset="0%" stop-color="#A78BFA"/>
+      <stop offset="100%" stop-color="#4F46E5"/>
+    </linearGradient>
+  </defs>
+  <!-- Exact 0-offset center (cx=128, cy=128) and 192x192 scale (21x21 Retina px, matching Seti Python) -->
+  <path d="M32 32 L80 32 L128 158 L128 224 Z" fill="url(#vLeft)"/>
+  <path d="M224 32 L176 32 L128 158 L128 224 Z" fill="url(#vRight)"/>
+</svg>

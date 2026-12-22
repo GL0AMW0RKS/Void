@@ -1,0 +1,11 @@
+import std.thread
+extern fn GetTickCount() -> u32
+n: int = 4
+print(n)
+print(atomic_add(&n,2))
+print(atomic_cas(&n,6,9))
+print(atomic_cas(&n,6,10))
+print(atomic_load(&n))
+print(GetTickCount() > 0)
+fn square(i: int) -> int { return i*i }
+print(parallel_sum(8,square))

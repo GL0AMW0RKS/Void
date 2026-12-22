@@ -1,0 +1,32 @@
+// @void03
+import std.thread
+
+visits: int = 0
+on_workers: int = 0
+extern fn vos_ctl()
+fn shard(n: int) -> int {
+    if vos_ctl() != vos_root() { atomic_add(&on_workers,1) }
+    atomic_add(&visits,1)
+    v = vec(8)
+    push(v,n)
+    result = v[0]*v[0]
+    free(v)
+    large = vec(8192)
+    free(large)
+    return result
+}
+fn offset(k: int) -> fn(int) -> int {
+    return fn(i) => i + k
+}
+print(parallel_sum(0,shard))
+print(parallel_sum(1,shard))
+print(parallel_sum(40,shard))
+print(atomic_load(&visits))
+print(atomic_load(&on_workers))
+print(parallel_sum(4,offset(9)))
+print(atomic_cas(&visits,41,5))
+print(atomic_cas(&visits,41,6))
+atomic_store(&visits,7)
+print(atomic_add(&visits,2))
+print(atomic_load(&visits))
+// @end03

@@ -1,0 +1,4 @@
+// top-level statements run first, then the function named main
+print("before")
+fn main() { print("in main") }
+print("after")

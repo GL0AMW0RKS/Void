@@ -1,0 +1,11 @@
+xs = [10, 20, 30]
+print(xs[0])
+print(xs[2])
+print(len(xs))
+xs[1] = 99
+print(xs[1])
+total = 0
+for i in 0..3 {
+    total = total + xs[i]
+}
+print(total)

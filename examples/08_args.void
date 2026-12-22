@@ -1,0 +1,6 @@
+// args()[0] is the executable path. User arguments start at index 1.
+arguments: [string] = args()
+print(len(arguments) - 1)
+for i in 1..len(arguments) {
+    print(arguments[i])
+}

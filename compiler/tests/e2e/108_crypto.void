@@ -1,0 +1,9 @@
+import std.crypto
+import std.str
+
+big: string = str_repeat("a", 1000)
+print(hex_bytes(sha256_bytes("")))
+print(hex_bytes(sha256_bytes("abc")))
+print(hex_bytes(sha256_bytes("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq")))
+print(hex_bytes(sha256_bytes(big)))
+print(hex_bytes(hmac_sha256("key", "The quick brown fox jumps over the lazy dog")))

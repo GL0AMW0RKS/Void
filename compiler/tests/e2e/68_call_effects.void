@@ -1,0 +1,40 @@
+calls = 0
+fn count(n) {
+    calls = calls + 1
+    return n
+}
+fn reduce(a,b,c,d) {
+    total = 0
+    for k in 0..3 {
+        total = total + a + 2*b + 3*c + 4*d
+    }
+    return total
+}
+fn wrapper(a,b,c,d) => reduce(a,b,c,d) + 1
+fn repeat(n) {
+    total = 0
+    for i in 0..n {
+        total = total + wrapper(1,2,3,count(i / 2))
+    }
+    return total
+}
+fn read(n) {
+    total = 0
+    for i in 0..n {
+        total = total + calls
+    }
+    return total
+}
+fn relay(n) => read(n)
+fn change(n) {
+    total = 0
+    for j in 0..n {
+        total = total + relay(2)
+        calls = calls + 1
+    }
+    return total
+}
+print(repeat(8))
+print(calls)
+print(change(3))
+print(calls)

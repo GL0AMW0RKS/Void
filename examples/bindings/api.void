@@ -1,0 +1,4 @@
+// @void03
+fn combine(a: int,b: int) => a * 5 + b
+fn scale(x: float) -> float { return x * 1.5 }
+// @end03

@@ -1,0 +1,63 @@
+﻿import "./contracts.a" as contracts
+
+fn add(a: i64, b: i64) -> i64 {
+    return a + b
+}
+
+fn loop_sum(limit: i64) -> i64 {
+    total: i64 = 0
+    i: i64 = 0
+    while i <= limit {
+        total = total + i
+        i = i + 1
+    }
+    return total
+}
+
+fn run(report: contracts.Report) {
+    suite = "foundations"
+
+    x: i64 = 42
+    y: i64 = 8
+    pi: f64 = 3.14
+    name: str = "Air"
+    flag: bool = true
+
+    contracts.expect_eq_i64(report, suite, "variable_i64", x, 42)
+    contracts.expect_true(report, suite, "variable_bool", flag, "bool literal")
+    contracts.expect_eq_str(report, suite, "variable_str", name, "Air")
+
+    contracts.expect_eq_i64(report, suite, "arithmetic_add", x + y, 50)
+    contracts.expect_eq_i64(report, suite, "arithmetic_sub", x - y, 34)
+    contracts.expect_eq_i64(report, suite, "arithmetic_mul", y * 3, 24)
+    contracts.expect_eq_i64(report, suite, "arithmetic_div", x / 2, 21)
+    contracts.expect_true(report, suite, "float_compare", pi > 3.0, "f64 compare")
+
+    label = x > 40 ? "large" : "small"
+    contracts.expect_eq_str(report, suite, "ternary", label, "large")
+
+    if x > 100 {
+        contracts.record(report, suite, "if_branch", false, "wrong branch")
+    } elif x > 40 {
+        contracts.record(report, suite, "if_branch", true, "elif branch executed")
+    } else {
+        contracts.record(report, suite, "if_branch", false, "else branch executed")
+    }
+
+    loop_total = loop_sum(5)
+    contracts.expect_eq_i64(report, suite, "while_loop_sum", loop_total, 15)
+
+    range_total: i64 = 0
+    for n in 1..4 {
+        range_total = range_total + n
+    }
+    contracts.expect_eq_i64(report, suite, "for_range", range_total, 6)
+
+    repeated: i64 = 0
+    loop 3 {
+        repeated = repeated + 1
+    }
+    contracts.expect_eq_i64(report, suite, "counted_loop", repeated, 3)
+
+    contracts.expect_eq_i64(report, suite, "function_call", add(9, 6), 15)
+}

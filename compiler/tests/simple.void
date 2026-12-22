@@ -1,0 +1,50 @@
+print("=== Void Language: 15 Math Test Problems ===")
+print("Current coverage: variables + basic arithmetic + printing")
+
+a = 5 + 3
+print("1. 5 + 3 =", a)
+
+a = 10 - 4
+print("2. 10 - 4 =", a)
+
+a = 6 * 7
+print("3. 6 * 7 =", a)
+
+a = 20 / 5
+print("4. 20 / 5 =", a)
+
+a = 100 + 25 * 2
+print("5. 100 + 25*2 =", a)
+
+a = (10 + 5) * 3
+print("6. (10+5)*3 =", a)
+
+a = 49 - 16 / 4
+print("7. 49 - 16/4 =", a)
+
+a = 9 * 9 - 50
+print("8. 9*9 - 50 =", a)
+
+a = 123 + 456
+print("9. 123 + 456 =", a)
+
+a = 1000 - 567
+print("10. 1000 - 567 =", a)
+
+a = 7 * 13
+print("11. 7 * 13 =", a)
+
+a = 81 / 9
+print("12. 81 / 9 =", a)
+
+a = 2 + 3 + 4 + 5 + 6
+print("13. 2+3+4+5+6 =", a)
+
+a = 10 * 2 - 3 * 4
+print("14. 10*2 - 3*4 =", a)
+
+a = (8 + 8) * (8 - 3)
+print("15. (8+8)*(8-3) =", a)
+
+print("=== Tests Complete ===")
+print("The Void language is running correctly!")

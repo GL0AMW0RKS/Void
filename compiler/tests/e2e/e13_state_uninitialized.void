@@ -1,0 +1,6 @@
+state jobs(team,id,priority)
+query next = min(priority) by team[1] tie id
+for i in 0..8 { let slot = rand() % 8 }
+let first = 0
+let reused = reused
+print(reused)

@@ -1,0 +1,9 @@
+initial: char = 'h'
+name: string = "void"
+greeting: string = "hello, ${name}"
+print(greeting)
+print(len(greeting))
+print(char_at(greeting, 0) == initial)
+report: string = """hello, void!
+"""
+print(report)

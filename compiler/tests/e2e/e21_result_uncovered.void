@@ -1,0 +1,1 @@
+match ok(1) { ok(v) => print(v) }

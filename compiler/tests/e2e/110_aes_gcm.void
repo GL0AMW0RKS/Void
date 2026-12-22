@@ -1,0 +1,38 @@
+import std.aes
+import std.crypto
+
+// FIPS-197 AES-128 block vector
+k1: vec = vec(16)
+for i in 0..16 { push(k1, i) }
+b1: vec = vec(16)
+for i in 0..16 { push(b1, i * 17) }
+print(hex_bytes(aes128_encrypt_block(aes128_expand(k1), b1)))
+
+// NIST GCM: empty plaintext / empty AAD
+z16: vec = vec(16)
+for i in 0..16 { push(z16, 0) }
+z12: vec = vec(12)
+for i in 0..12 { push(z12, 0) }
+empty: vec = vec(0)
+print(hex_bytes(aes_gcm_seal(z16, z12, empty, empty)))
+
+// NIST GCM: 16 zero bytes of plaintext
+p16: vec = vec(16)
+for i in 0..16 { push(p16, 0) }
+print(hex_bytes(aes_gcm_seal(z16, z12, p16, empty)))
+
+// Round trip with AAD
+msg: string = "void aes gcm test"
+pt: vec = vec(len(msg))
+for i in 0..len(msg) { push(pt, char_at(msg, i)) }
+aad: vec = vec(3)
+push(aad, 104)
+push(aad, 100)
+push(aad, 114)
+sealed: vec = aes_gcm_seal(k1, z12, pt, aad)
+print(hex_bytes(sealed))
+print(hex_bytes(aes_gcm_open(k1, z12, sealed, aad)))
+tampered: vec = vec(len(sealed))
+for i in 0..len(sealed) { push(tampered, sealed[i]) }
+tampered[32] = tampered[32] ^ 1
+print(len(aes_gcm_open(k1, z12, tampered, aad)))

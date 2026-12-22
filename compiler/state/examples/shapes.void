@@ -1,0 +1,20 @@
+// Scores drift modulo 2^32. Change one secondary key, then restore it.
+// Every row, including the altered key, participates in the final dump.
+state items(g,id,score,delta)
+query best = min(score) by g[1] tie id
+for i in 0..32768 {
+    put items[i] = (0,i+13,i*2654435761,i*123457+991)
+}
+for epoch in 0..16 {
+    for tick in 0..12 {
+        each items.score += delta
+        print(best(0))
+    }
+    items[1023].id = 1
+    for tick in 0..12 {
+        each items.score += delta
+        print(best(0))
+    }
+    items[1023].id = 1036
+}
+dump items

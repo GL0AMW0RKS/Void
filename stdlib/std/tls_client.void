@@ -1,0 +1,217 @@
+// @void03
+/// TLS 1.3 client handshake on top of std.tls building blocks.
+import std.tls
+import std.crypto
+import std.curve25519
+import std.net
+import std.kdf
+import std.bytes
+
+pub fn lcg(seed: int, n: int) -> vec {
+    out = vec(n)
+    x = (seed + 1) * 6364136223846793005 + 1442695040888963407
+    for i in 0..n {
+        x = (x * 6364136223846793005 + 1442695040888963407) & 9223372036854775807
+        push(out, (x >> 33) & 255)
+    }
+    return out
+}
+
+pub fn base9() -> vec {
+    b: vec = vec(32)
+    for i in 0..32 { push(b, 0) }
+    b[0] = 9
+    return b
+}
+
+pub fn fill(sock: int, want: int) -> vec {
+    out = vec(want)
+    for i in 0..want { push(out, 0) }
+    got = 0
+    while got < want {
+        tmp = vec(want - got)
+        for i in 0..want - got { push(tmp, 0) }
+        m = tcp_recv_vec(sock, tmp, want - got)
+        if m <= 0 { break }
+        for i in 0..m { out[got + i] = tmp[i] }
+        got = got + m
+    }
+    return out
+}
+
+pub fn read_record(sock: int) -> vec {
+    hdr = fill(sock, 5)
+    ln = (hdr[3] << 8) | hdr[4]
+    if ln == 0 { return vec(0) }
+    body = fill(sock, ln)
+    out = vec(5 + ln)
+    for i in 0..5 { push(out, hdr[i]) }
+    for i in 0..ln { push(out, body[i]) }
+    return out
+}
+
+pub fn body_of(rec: vec) -> vec {
+    out = vec(len(rec) - 5)
+    for i in 5..len(rec) { push(out, rec[i]) }
+    return out
+}
+
+pub fn hs_msg(buf: vec, off: int) -> vec {
+    ln = (buf[off + 1] << 16) | (buf[off + 2] << 8) | buf[off + 3]
+    out = vec(4 + ln)
+    for i in 0..4 + ln { push(out, buf[off + i]) }
+    return out
+}
+
+pub fn hs_len(buf: vec, off: int) -> int {
+    return 4 + ((buf[off + 1] << 16) | (buf[off + 2] << 8) | buf[off + 3])
+}
+
+/// ClientHello + ServerHello exchange; returns [priv32, transcript, share32, ecdhe32].
+pub fn tls_hello(sock: int, host: string, seed: int) -> vec {
+    priv = lcg(seed, 32)
+    pubkey = x25519(priv, base9())
+    rnd = lcg(seed + 7, 32)
+    sess = lcg(seed + 13, 32)
+    ch = client_hello(host, rnd, sess, pubkey)
+    transcript = vec(len(ch) + 1024)
+    for i in 0..len(ch) { push(transcript, ch[i]) }
+    crec0 = record_hello(ch)
+    sent = tcp_send_vec(sock, crec0)
+
+    sh_rec = read_record(sock)
+    if len(sh_rec) < 10 { return vec(0) }
+    sh = hs_msg(body_of(sh_rec), 0)
+    share = parse_server_hello(sh)
+    if len(share) != 32 { return vec(0) }
+    for i in 0..len(sh) { push(transcript, sh[i]) }
+    ecdhe = x25519(priv, share)
+    out = vec(96 + len(transcript))
+    for i in 0..32 { push(out, priv[i]) }
+    for i in 0..32 { push(out, share[i]) }
+    for i in 0..32 { push(out, ecdhe[i]) }
+    for i in 0..len(transcript) { push(out, transcript[i]) }
+    return out
+}
+
+pub fn slice(v: vec, off: int, n: int) -> vec {
+    out = vec(n)
+    for i in 0..n { push(out, v[off + i]) }
+    return out
+}
+
+
+
+
+/// Decrypts server handshake messages until Finished; validates Certificate
+/// DER structure and Finished HMAC. Returns
+/// [hs_secret32, c_hs32, s_hs32, transcript] or empty on failure.
+pub fn tls_server_finish(sock: int, hello: vec) -> vec {
+    tr_len = len(hello) - 96
+    transcript = vec(tr_len + 1024)
+    for i in 0..tr_len { push(transcript, hello[96 + i]) }
+    ecdhe = slice(hello, 64, 32)
+    sec = handshake_secrets(ecdhe, transcript)
+    hs = slice(sec, 0, 32)
+    c_hs = slice(sec, 32, 32)
+    s_hs = slice(sec, 64, 32)
+    s_keys = traffic_keys(s_hs)
+    s_key = slice(s_keys, 0, 16)
+    s_iv = slice(s_keys, 16, 12)
+    snum = 0
+    pending = vec(1024)
+    p_off = 0
+    verified = 0
+    certs_ok = 0
+    gcnt = 0
+    while gcnt < 12 && verified == 0 {
+        rec = read_record(sock)
+        if len(rec) >= 21 && rec[0] == 23 {
+            dec = record_decrypt13(rec, s_key, s_iv, snum)
+            snum = snum + 1
+            if len(dec) > 1 && dec[0] == 22 {
+                for i in 1..len(dec) { push(pending, dec[i]) }
+                more = 1
+                while more == 1 && verified == 0 && p_off + 4 <= len(pending) {
+                    mlen = hs_len(pending, p_off)
+                    if p_off + mlen > len(pending) {
+                        more = 0
+                    } else {
+                        msg = hs_msg(pending, p_off)
+                        p_off = p_off + mlen
+                        if msg[0] == 11 {
+                            if parse_certificate_msg(msg) > 0 { certs_ok = 1 }
+                        }
+                        if msg[0] == 20 {
+                            want = finished_verify(s_hs, transcript)
+                            same = 1
+                            for i in 0..32 {
+                                if msg[4 + i] != want[i] { same = 0 }
+                            }
+                            if same == 1 { verified = 1 }
+                        }
+                        for i in 0..len(msg) { push(transcript, msg[i]) }
+                    }
+                }
+            }
+        }
+        gcnt = gcnt + 1
+    }
+    if verified == 0 || certs_ok == 0 { return vec(0) }
+    out = vec(96 + len(transcript))
+    for i in 0..32 { push(out, hs[i]) }
+    for i in 0..32 { push(out, c_hs[i]) }
+    for i in 0..32 { push(out, s_hs[i]) }
+    for i in 0..len(transcript) { push(out, transcript[i]) }
+    return out
+}
+
+/// Sends the client Finished and derives application traffic keys.
+pub fn tls_client_finish(sock: int, fin: vec) -> vec {
+    hs = slice(fin, 0, 32)
+    c_hs = slice(fin, 32, 32)
+    transcript = slice(fin, 96, len(fin) - 96)
+    c_keys = traffic_keys(c_hs)
+    c_key = slice(c_keys, 0, 16)
+    c_iv = slice(c_keys, 16, 12)
+    cv = finished_verify(c_hs, transcript)
+    cf = handshake(20, cv)
+    crec = record_encrypt13(22, cf, c_key, c_iv, 0)
+    tcp_send_vec(sock, crec)
+
+    zeros = vec(32)
+    for i in 0..32 { push(zeros, 0) }
+    eh = transcript_hash(vec(0))
+    derived = hkdf_expand_label(hs, "derived", eh, 32)
+    master = hkdf_extract(derived, zeros)
+    th = transcript_hash(transcript)
+    c_ap = hkdf_expand_label(master, "c ap traffic", th, 32)
+    s_ap = hkdf_expand_label(master, "s ap traffic", th, 32)
+    ck = traffic_keys(c_ap)
+    sk = traffic_keys(s_ap)
+    st = vec(56)
+    for i in 0..16 { push(st, ck[i]) }
+    for i in 0..12 { push(st, ck[16 + i]) }
+    for i in 0..16 { push(st, sk[i]) }
+    for i in 0..12 { push(st, sk[16 + i]) }
+    return st
+}
+
+/// Sends one encrypted application record (sequence 0).
+pub fn tls_app_send(sock: int, st: vec, plain: vec) -> int {
+    ck = slice(st, 0, 16)
+    civ = slice(st, 16, 12)
+    arec = record_encrypt13(23, plain, ck, civ, 0)
+    return tcp_send_vec(sock, arec)
+}
+
+/// Reads one application record and decrypts it (sequence 0).
+pub fn tls_app_recv(sock: int, st: vec) -> vec {
+    rec = read_record(sock)
+    if len(rec) < 21 { return vec(0) }
+    sk = slice(st, 28, 16)
+    siv = slice(st, 44, 12)
+    dec = record_decrypt13(rec, sk, siv, 0)
+    if len(dec) <= 1 { return vec(0) }
+    return slice(dec, 1, len(dec) - 1)
+}

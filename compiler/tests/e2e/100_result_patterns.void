@@ -1,0 +1,12 @@
+fn f(n: int) -> Result<int,int> {
+    if n == 0 { return err(7) }
+    return ok(n+3)
+}
+fn value(n: int) -> int {
+    return match f(n) {
+        ok(v) => v,
+        err(e) => 0-e
+    }
+}
+print(value(39))
+print(value(0))

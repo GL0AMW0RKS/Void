@@ -1,0 +1,276 @@
+// @void03
+/// Void Standard Networking Library (Native POSIX TCP sockets for macOS & Linux).
+extern fn vos_is_darwin() -> int
+extern fn vos_map(n: int) -> int
+extern fn vos_unmap(p: int, n: int) -> int
+extern fn vos_put(p: int, v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn socket(domain: int, kind: int, proto: int) -> i32
+extern fn setsockopt(fd: int, level: int, opt: int, val: int, vlen: int) -> i32
+extern fn bind(fd: int, addr: int, alen: int) -> i32
+extern fn listen(fd: int, backlog: int) -> i32
+extern fn accept(fd: int, addr: int, alen: int) -> i32
+extern fn connect(fd: int, addr: int, alen: int) -> i32
+extern fn send(fd: int, buf: int, n: int, flags: int) -> int
+extern fn recv(fd: int, buf: int, n: int, flags: int) -> int
+extern fn close(fd: int) -> i32
+extern fn open(path: string, flags: int) -> i32
+extern fn read(fd: int, buf: int, n: int) -> int
+extern fn lseek(fd: int, off: int, whence: int) -> int
+extern fn getsockname(fd: int, addr: int, alen: int) -> i32
+extern fn inet_addr(ip: string) -> u32
+extern fn signal(sig: int, handler: int) -> int
+
+pub struct Bytes {
+    buf: vec
+}
+
+impl Bytes {
+    pub fn new(cap: int = 64) -> Bytes {
+        return Bytes { buf: vec(cap) }
+    }
+    pub fn push_byte(self, b: int) {
+        push(self.buf, b & 255)
+    }
+    pub fn len(self) -> int {
+        return len(self.buf)
+    }
+    pub fn get(self, i: int) -> int {
+        return self.buf[i]
+    }
+}
+
+pub fn net_htonl(v: int) -> int {
+    b0 = (v >> 24) & 255
+    b1 = (v >> 16) & 255
+    b2 = (v >> 8) & 255
+    b3 = v & 255
+    return (b3 << 24) | (b2 << 16) | (b1 << 8) | b0
+}
+
+pub fn net_ntohl(v: int) -> int {
+    return net_htonl(v)
+}
+
+fn fill_sockaddr(buf: int, ip: int, port: int) {
+    for i in 0..16 { vos_put(buf + i, 0) }
+    if vos_is_darwin() != 0 {
+        vos_put(buf, 16)
+        vos_put(buf + 1, 2)
+    } else {
+        vos_put(buf, 2)
+        vos_put(buf + 1, 0)
+    }
+    vos_put(buf + 2, (port >> 8) & 255)
+    vos_put(buf + 3, port & 255)
+    vos_put(buf + 4, ip & 255)
+    vos_put(buf + 5, (ip >> 8) & 255)
+    vos_put(buf + 6, (ip >> 16) & 255)
+    vos_put(buf + 7, (ip >> 24) & 255)
+}
+
+pub fn tcp_listen(port: int) -> int {
+    // Ignore SIGPIPE (13 -> SIG_IGN=1) process-wide so browser disconnects never kill HTTP servers.
+    signal(13, 1)
+    fd = socket(2, 1, 0) as int
+    if fd < 0 { return -1 }
+    buf = vos_map(4096)
+    vos_put(buf + 64, 1)
+    vos_put(buf + 65, 0)
+    vos_put(buf + 66, 0)
+    vos_put(buf + 67, 0)
+    if vos_is_darwin() != 0 {
+        setsockopt(fd, 65535, 4, buf + 64, 4)
+    } else {
+        setsockopt(fd, 1, 2, buf + 64, 4)
+    }
+    fill_sockaddr(buf, 0, port)
+    rc = bind(fd, buf, 16) as int
+    vos_unmap(buf, 4096)
+    if rc < 0 {
+        close(fd)
+        return -1
+    }
+    if (listen(fd, 64) as int) < 0 {
+        close(fd)
+        return -1
+    }
+    return fd
+}
+
+pub fn tcp_port(listener: int) -> int {
+    buf = vos_map(4096)
+    for i in 0..32 { vos_put(buf + i, 0) }
+    vos_put(buf + 32, 16)
+    rc = getsockname(listener, buf, buf + 32) as int
+    hi = vos_get(buf + 2)
+    lo = vos_get(buf + 3)
+    vos_unmap(buf, 4096)
+    if rc < 0 { return -1 }
+    return (hi << 8) | lo
+}
+
+fn set_client_opts(fd: int) {
+    buf = vos_map(4096)
+    for i in 0..32 { vos_put(buf + i, 0) }
+    // struct timeval { tv_sec = 0 (8B), tv_usec = 150000 = 0x000249f0 (4B/8B) }
+    vos_put(buf + 8, 240)
+    vos_put(buf + 9, 73)
+    vos_put(buf + 10, 2)
+    vos_put(buf + 11, 0)
+    // 1-byte int = 1 at buf + 32 for SO_NOSIGPIPE
+    vos_put(buf + 32, 1)
+    if vos_is_darwin() != 0 {
+        // SOL_SOCKET = 0xffff (65535), SO_NOSIGPIPE = 0x1022 (4130), SO_RCVTIMEO = 0x1006 (4102)
+        setsockopt(fd, 65535, 4130, buf + 32, 4)
+        setsockopt(fd, 65535, 4102, buf, 16)
+    } else {
+        // SOL_SOCKET = 1, SO_RCVTIMEO = 20
+        setsockopt(fd, 1, 20, buf, 16)
+    }
+    vos_unmap(buf, 4096)
+}
+
+pub fn tcp_accept(listener: int) -> int {
+    conn = accept(listener, 0, 0) as int
+    if conn >= 0 {
+        set_client_opts(conn)
+    }
+    return conn
+}
+
+pub fn tcp_connect(host: string, port: int) -> int {
+    signal(13, 1)
+    fd = socket(2, 1, 0) as int
+    if fd < 0 { return -1 }
+    if vos_is_darwin() != 0 {
+        buf0 = vos_map(4096)
+        vos_put(buf0, 1)
+        vos_put(buf0 + 1, 0)
+        vos_put(buf0 + 2, 0)
+        vos_put(buf0 + 3, 0)
+        setsockopt(fd, 65535, 4130, buf0, 4)
+        vos_unmap(buf0, 4096)
+    }
+    ip_str = host
+    if host == "localhost" { ip_str = "127.0.0.1" }
+    ip = inet_addr(ip_str) as int
+    buf = vos_map(4096)
+    fill_sockaddr(buf, ip, port)
+    rc = connect(fd, buf, 16) as int
+    vos_unmap(buf, 4096)
+    if rc < 0 {
+        close(fd)
+        return -1
+    }
+    return fd
+}
+
+pub fn tcp_send(sock: int, data: string) -> int {
+    flags = 0
+    if vos_is_darwin() == 0 { flags = 16384 }
+    return send(sock, data as int, len(data), flags)
+}
+
+pub fn tcp_recv(sock: int, max_len: int) -> string {
+    cap = max_len + 16
+    if cap < 4096 { cap = 4096 }
+    buf = vos_map(cap)
+    n = recv(sock, buf, max_len, 0)
+    if n <= 0 {
+        vos_put(buf, 0)
+        return buf as string
+    }
+    vos_put(buf + n, 0)
+    return buf as string
+}
+
+pub fn tcp_close(sock: int) -> int {
+    return close(sock) as int
+}
+
+/// Send every element of a byte vec (0..255) as raw bytes; NUL-safe.
+pub fn tcp_send_vec(sock: int, v: vec) -> int {
+    n = len(v)
+    if n <= 0 { return 0 }
+    cap = n + 16
+    if cap < 4096 { cap = 4096 }
+    buf = vos_map(cap)
+    for i in 0..n { vos_put(buf + i, v[i] & 255) }
+    sent = send(sock, buf, n, 0)
+    vos_unmap(buf, cap)
+    return sent
+}
+
+fn tcp_send_raw_all(sock: int, buf: int, total: int) -> int {
+    flags = 0
+    if vos_is_darwin() == 0 {
+        flags = 16384
+    }
+    off = 0
+    while off < total {
+        n = send(sock, buf + off, total - off, flags)
+        if n <= 0 { return -1 }
+        off += n
+    }
+    return off
+}
+
+/// Stream any binary or text file over an accepted HTTP socket with exact Content-Length & MIME.
+/// Returns file size (>= 0) if streamed, or -1 if the file could not be opened.
+pub fn tcp_stream_http_file(sock: int, path: string, mime: string, attach: int) -> int {
+    fd = open(path, 0) as int
+    if fd < 0 { return -1 }
+    size = lseek(fd, 0, 2)
+    if size < 0 {
+        close(fd)
+        return -1
+    }
+    lseek(fd, 0, 0)
+    if vos_is_darwin() != 0 {
+        optbuf = vos_map(4096)
+        vos_put(optbuf, 1)
+        vos_put(optbuf + 1, 0)
+        vos_put(optbuf + 2, 0)
+        vos_put(optbuf + 3, 0)
+        setsockopt(sock, 65535, 4130, optbuf, 4)
+        vos_unmap(optbuf, 4096)
+    }
+    hdr = "HTTP/1.1 200 OK\r\nContent-Type: " + mime + "\r\nContent-Length: " + int_to_str(size) + "\r\nCache-Control: no-cache\r\nConnection: close\r\n"
+    if attach != 0 {
+        hdr = hdr + "Content-Disposition: attachment\r\n"
+    }
+    hdr = hdr + "\r\n"
+    if tcp_send_raw_all(sock, hdr as int, len(hdr)) < 0 {
+        close(fd)
+        return size
+    }
+    chunk = vos_map(65536)
+    rem = size
+    while rem > 0 {
+        want = 65536
+        if rem < want { want = rem }
+        got = read(fd, chunk, want)
+        if got <= 0 { break }
+        if tcp_send_raw_all(sock, chunk, got) < 0 { break }
+        rem -= got
+    }
+    vos_unmap(chunk, 65536)
+    close(fd)
+    return size
+}
+
+/// Receive up to max_len raw bytes into a preallocated byte vec; returns count.
+pub fn tcp_recv_vec(sock: int, v: vec, max_len: int) -> int {
+    if max_len <= 0 { return 0 }
+    cap = max_len + 16
+    if cap < 4096 { cap = 4096 }
+    buf = vos_map(cap)
+    n = recv(sock, buf, max_len, 0)
+    if n > 0 {
+        for i in 0..n { v[i] = vos_get(buf + i) }
+    }
+    vos_unmap(buf, cap)
+    return n
+}
+// @end03

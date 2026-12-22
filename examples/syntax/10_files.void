@@ -1,0 +1,46 @@
+// ============================================================
+// 10 files
+// Underlying function write_file / read_file, file object File.open + mode + positioning
+// ============================================================
+
+// Low level: Write / read the entire file (write_file is a statement, the return value will be discarded)
+write_file("/tmp/void_demo.txt", "line one\nline two\n")
+text: string = read_file("/tmp/void_demo.txt")
+print(len(text))
+print(text)
+
+// File objects: mode "r" read, "w" overwrite write, "a" append
+import std.file
+
+w: File = File.open("/tmp/void_obj.txt", "w")
+w.put("hello ")
+w.put("void")
+w.flush()                      // Writes to disk (without flush, the file cannot be opened with content in the same process).
+print(w.tell())                // Current offset = 11.
+w.close()
+
+// Append Mode
+a1: File = File.open("/tmp/void_obj.txt", "a")
+a1.writeln("!")
+a1.flush()
+a1.close()
+
+// Read All Back
+r: File = File.open("/tmp/void_obj.txt", "r")
+all: string = r.read()
+print(len(all))
+print(all)
+r.close()
+
+// Positioning: seek to the specified offset and then read
+sf: File = File.open("/tmp/void_obj.txt", "r")
+sf.seek(6)
+part: string = sf.read()
+print(part)
+sf.close()
+
+// Line-level operations (std.fs)
+import std.fs
+append_file("/tmp/void_lines.txt", "third")
+tail: string = read_file("/tmp/void_lines.txt")
+print(len(tail) > 0)

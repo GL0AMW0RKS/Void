@@ -1,0 +1,43 @@
+// ============================================================
+// 11 Modules and Standard Library
+// import standard library / import local file / pub visibility
+// ============================================================
+
+// Standard Library: Mathematics
+import std.math
+print(min(12, 7))
+print(max(12, 7))
+print(clamp(25, 0, 10))
+print(pow_int(2, 10))
+print(gcd(48, 18))
+print(lcm(12, 18))
+print(abs(-9))
+
+// Standard Library: Strings
+import std.str
+print(str_contains("hello void", "void"))
+print(starts_with("hello void", "hello"))
+print(ends_with("hello void", "void"))
+print(str_repeat("ab", 3))
+
+// Standard Library: Collection Tools
+import std.collections
+v: list = list()
+push(v, 3)
+push(v, 9)
+push(v, 1)
+print(vec_sum(v))
+print(vec_max(v))
+print(vec_min(v))
+print(vec_contains(v, 9))
+print(join_ints(v, ","))
+vec_reverse(v)
+print(join_ints(v, "-"))
+
+// Local module: only pub items are visible
+import "lib_shapes.void"
+print(PI_X100)
+sz: Size = Size { w: 3, h: 4 }
+print(sz.area())
+print(perimeter(3, 4))
+print(twice_hidden(21))

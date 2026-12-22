@@ -1,0 +1,24 @@
+// Frozen workload from tools/state_bench. All values are u32.
+state units(id, team, hp, x, y, dx, dy)
+query weakest = min(hp) by team[32] tie id
+seed 20261211
+let next_id = 0
+for slot in 0..100000 {
+    put units[slot] = (next_id, rand() % 32, rand() % 1000, rand(), rand(), rand() % 9, rand() % 9)
+    next_id = next_id + 1
+}
+for tick in 0..120 {
+    each units.x += dx
+    each units.y += dy
+    for i in 0..32 {
+        let slot = rand() % 100000
+        units[slot].hp = rand() % 1000
+    }
+    for i in 0..16 {
+        let slot = rand() % 100000
+        put units[slot] = (next_id, rand() % 32, rand() % 1000, rand(), rand(), rand() % 9, rand() % 9)
+        next_id = next_id + 1
+    }
+    batch 64 print(weakest(rand() % 32))
+}
+dump units

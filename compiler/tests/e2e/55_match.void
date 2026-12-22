@@ -1,0 +1,37 @@
+// match: integer arms plus a wildcard, desugared into if/else at parse time.
+fn describe(n) {
+    match n {
+        0 {
+            print("zero")
+        }
+        1 {
+            print("one")
+        }
+        _ {
+            print("many")
+        }
+    }
+}
+describe(0)
+describe(1)
+describe(7)
+
+// the matched expression is evaluated exactly once
+fn next() {
+    return 2
+}
+match next() {
+    1 {
+        print("one")
+    }
+    2 {
+        print("two")
+    }
+    _ {
+        print("other")
+    }
+}
+
+// identifiers may contain underscores now
+my_value = 42
+print(my_value)

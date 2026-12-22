@@ -1,0 +1,19 @@
+enum E { Bad, Other = 7 }
+fn error_value(n: int) -> Result<int,E> {
+    if n == 0 { return err(E.Bad) }
+    if n == 1 { return err(E.Other) }
+    return ok(42)
+}
+print(err_code(error_value(0)))
+print(err_code(error_value(1)))
+print(err_code(error_value(2)))
+print(is_ok(error_value(0)))
+print(is_ok(error_value(2)))
+match error_value(0) {
+    ok(n) => print(n),
+    err(code) => print(code)
+}
+c: char = 'A'
+print(c)
+print(c as int)
+print(sizeof(char))

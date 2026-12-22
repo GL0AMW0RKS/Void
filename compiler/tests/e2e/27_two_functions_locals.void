@@ -1,0 +1,13 @@
+// Each function has its own local namespace for the same name.
+fn a() {
+    let x = 1
+    return x
+}
+
+fn b() {
+    let x = 2
+    return x
+}
+
+print(a())
+print(b())

@@ -1,0 +1,25 @@
+seed 20261212 cycles 1 events 9493 input 815eb3ed66f212867f16acfa729945e8a56bd313231ccd231631a266a35490dc
+12 equal output streams of 1256548 bytes SHA256 99d4efeaa9cba88746d257f454390a3a540d770d26b6ebf24f998d7ade405bb4
+training median ms, dense retire local end-to-end
+scan 1.192458 437.105375 35.414750 474.673750
+tree 0.717709 0.423625 1.753042 3.489667
+b16 0.976000 0.340666 0.343458 2.169875
+b128 1.188083 1.194583 0.314417 3.150500
+b512 1.162125 3.781000 0.547209 5.949333
+training stage-only gap 1.209x, smallest worst-stage regret 1.360x
+training fixed b16 oracle tree b16 b16 candidate schedules 4 including rebuilds
+seed 20261213 cycles 4 events 34852 input f8818001cb3aa536175fa08fc1de05f18f2d62755cf80fd1a13ddca110d2cab2
+12 equal output streams of 1413983 bytes SHA256 c80de7d3b3f07454221704ffff57c940d265378719b08346145a15bb6ffa9cb2
+untimed mode, samples, searches, winner, uses, misses, rejects 2 12 43 3 42255 0 0 generated uses 42250 dense batches 62
+test median ms, empty trace with initialization and dump F, estimated f, control/Void
+b16: 7.570188 F=0.447771 f=0.941 1.079x, wins 24/24, paired 1.073x bootstrap95 [1.066,1.087]
+adaptive: 6.762980 F=0.443520 f=0.934 0.964x, wins 3/24, paired 0.964x bootstrap95 [0.955,0.974]
+oracle: 6.653729 F=0.442979 f=0.933 0.949x, wins 2/24, paired 0.948x bootstrap95 [0.937,0.963]
+Void: 7.014292 F=0.383541 f=0.945 
+scalar: 19.851895 F=0.379271 f=0.981 2.830x, wins 24/24, paired 2.824x bootstrap95 [2.798,2.860]
+staticjit: 10.858667 F=0.383563 f=0.965 1.548x, wins 24/24, paired 1.550x bootstrap95 [1.537,1.568]
+flat: 133.432500 F=0.385937 f=0.997 19.023x, wins 24/24, paired 19.010x bootstrap95 [18.886,19.149]
+blocked: 8.041270 F=0.579542 f=0.928 1.146x, wins 24/24, paired 1.144x bootstrap95 [1.133,1.169]
+training distinct stage winners 3, longest/shortest best phase 2.283x
+qualification FAIL
+phases2 performance or workload target missed

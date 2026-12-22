@@ -1,0 +1,5 @@
+// 8 arguments: 4 in registers, 4 on the stack.
+fn eight(a, b, c, d, e, f, g, h) {
+    return a * 10000000 + b * 1000000 + c * 100000 + d * 10000 + e * 1000 + f * 100 + g * 10 + h
+}
+print(eight(1, 2, 3, 4, 5, 6, 7, 8))

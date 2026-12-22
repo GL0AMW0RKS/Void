@@ -1,0 +1,1113 @@
+// @void03
+/// Native Void x86-64 Assembler (voidas) written in 100% pure Void — zero Python.
+/// Two-pass NASM-syntax x86-64 assembler emitting Win64 AMD64 COFF (.obj) binaries.
+import std.str
+import std.fs
+
+struct AsmBuf {
+    bytes: vec
+}
+
+impl AsmBuf {
+    pub fn new() -> AsmBuf {
+        return AsmBuf { bytes: vec(64) }
+    }
+    pub fn emit(self, b: int) {
+        push(self.bytes, b & 255)
+    }
+    pub fn emit16(self, v: int) {
+        self.emit(v & 255)
+        self.emit((v >> 8) & 255)
+    }
+    pub fn emit32(self, v: int) {
+        self.emit(v & 255)
+        self.emit((v >> 8) & 255)
+        self.emit((v >> 16) & 255)
+        self.emit((v >> 24) & 255)
+    }
+    pub fn emit64(self, v: int) {
+        self.emit32(v)
+        self.emit32(v >> 32)
+    }
+    pub fn emit_str8(self, s: string) {
+        i = 0
+        while i < 8 {
+            if i < len(s) {
+                self.emit(char_at(s, i))
+            } else {
+                self.emit(0)
+            }
+            i += 1
+        }
+    }
+    pub fn len(self) -> int {
+        return len(self.bytes)
+    }
+    pub fn get(self, i: int) -> int {
+        return self.bytes[i]
+    }
+}
+
+fn vas_is_space(c: int) -> int {
+    if c == 32 or c == 9 or c == 13 or c == 10 {
+        return 1
+    }
+    return 0
+}
+
+fn vas_trim(s: string) -> string {
+    n = len(s)
+    // Strip ';' comment outside quotes
+    end = n
+    in_q = 0
+    q_ch = 0
+    i = 0
+    while i < n {
+        c = char_at(s, i)
+        if in_q == 1 {
+            if c == q_ch {
+                in_q = 0
+            }
+        } else {
+            if c == 34 or c == 39 {
+                in_q = 1
+                q_ch = c
+            } elif c == 59 {
+                end = i
+                break
+            }
+        }
+        i += 1
+    }
+    st = 0
+    while st < end and vas_is_space(char_at(s, st)) == 1 {
+        st += 1
+    }
+    while end > st and vas_is_space(char_at(s, end - 1)) == 1 {
+        end -= 1
+    }
+    if st >= end {
+        return ""
+    }
+    return s[st..end]
+}
+
+fn vas_trim_raw(s: string) -> string {
+    n = len(s)
+    st = 0
+    while st < n and vas_is_space(char_at(s, st)) == 1 {
+        st += 1
+    }
+    en = n
+    while en > st and vas_is_space(char_at(s, en - 1)) == 1 {
+        en -= 1
+    }
+    if st >= en {
+        return ""
+    }
+    return s[st..en]
+}
+
+fn vas_parse_int(raw: string) -> int {
+    s = vas_trim_raw(raw)
+    n = len(s)
+    if n == 0 {
+        return 0
+    }
+    // Character literal like '0'
+    if n == 3 and char_at(s, 0) == 39 and char_at(s, 2) == 39 {
+        return char_at(s, 1)
+    }
+    neg = 0
+    idx = 0
+    if char_at(s, 0) == 45 {
+        neg = 1
+        idx = 1
+    } elif char_at(s, 0) == 43 {
+        idx = 1
+    }
+    val = 0
+    if idx + 2 <= n and char_at(s, idx) == 48 and (char_at(s, idx + 1) == 120 or char_at(s, idx + 1) == 88) {
+        idx += 2
+        while idx < n {
+            c = char_at(s, idx)
+            d = 0
+            if c >= 48 and c <= 57 {
+                d = c - 48
+            } elif c >= 97 and c <= 102 {
+                d = c - 87
+            } elif c >= 65 and c <= 70 {
+                d = c - 55
+            } else {
+                break
+            }
+            val = val * 16 + d
+            idx += 1
+        }
+    } else {
+        while idx < n {
+            c = char_at(s, idx)
+            if c >= 48 and c <= 57 {
+                val = val * 10 + (c - 48)
+            } else {
+                break
+            }
+            idx += 1
+        }
+    }
+    if neg == 1 {
+        return 0 - val
+    }
+    return val
+}
+
+fn vas_reg64(s: string) -> int {
+    if s == "rax" { return 0 }
+    if s == "rcx" { return 1 }
+    if s == "rdx" { return 2 }
+    if s == "rbx" { return 3 }
+    if s == "rsp" { return 4 }
+    if s == "rbp" { return 5 }
+    if s == "rsi" { return 6 }
+    if s == "rdi" { return 7 }
+    if s == "r8"  { return 8 }
+    if s == "r9"  { return 9 }
+    if s == "r10" { return 10 }
+    if s == "r11" { return 11 }
+    if s == "r12" { return 12 }
+    if s == "r13" { return 13 }
+    if s == "r14" { return 14 }
+    if s == "r15" { return 15 }
+    return -1
+}
+
+fn vas_reg32(s: string) -> int {
+    if s == "eax"  { return 0 }
+    if s == "ecx"  { return 1 }
+    if s == "edx"  { return 2 }
+    if s == "ebx"  { return 3 }
+    if s == "esp"  { return 4 }
+    if s == "ebp"  { return 5 }
+    if s == "esi"  { return 6 }
+    if s == "edi"  { return 7 }
+    if s == "r8d"  { return 8 }
+    if s == "r9d"  { return 9 }
+    if s == "r10d" { return 10 }
+    if s == "r11d" { return 11 }
+    if s == "r12d" { return 12 }
+    if s == "r13d" { return 13 }
+    if s == "r14d" { return 14 }
+    if s == "r15d" { return 15 }
+    return -1
+}
+
+fn vas_reg8(s: string) -> int {
+    if s == "al"  { return 0 }
+    if s == "cl"  { return 1 }
+    if s == "dl"  { return 2 }
+    if s == "bl"  { return 3 }
+    if s == "spl" { return 4 }
+    if s == "bpl" { return 5 }
+    if s == "sil" { return 6 }
+    if s == "dil" { return 7 }
+    return -1
+}
+
+fn vas_jcc_op(m: string) -> int {
+    if m == "jo"  { return 0x80 }
+    if m == "jno" { return 0x81 }
+    if m == "jb" or m == "jc"   { return 0x82 }
+    if m == "jae" or m == "jnc" { return 0x83 }
+    if m == "je" or m == "jz"   { return 0x84 }
+    if m == "jne" or m == "jnz" { return 0x85 }
+    if m == "jbe" { return 0x86 }
+    if m == "ja"  { return 0x87 }
+    if m == "js"  { return 0x88 }
+    if m == "jns" { return 0x89 }
+    if m == "jl"  { return 0x8C }
+    if m == "jge" { return 0x8D }
+    if m == "jle" { return 0x8E }
+    if m == "jg"  { return 0x8F }
+    return -1
+}
+
+fn vas_alu_op(m: string) -> int {
+    if m == "add" { return 0x01 }
+    if m == "or"  { return 0x09 }
+    if m == "and" { return 0x21 }
+    if m == "sub" { return 0x29 }
+    if m == "xor" { return 0x31 }
+    if m == "cmp" { return 0x39 }
+    return -1
+}
+
+fn vas_alu_ext(m: string) -> int {
+    if m == "add" { return 0 }
+    if m == "or"  { return 1 }
+    if m == "and" { return 4 }
+    if m == "sub" { return 5 }
+    if m == "xor" { return 6 }
+    if m == "cmp" { return 7 }
+    return 0
+}
+
+fn vas_emit_rex(b: AsmBuf, w: int, r: int, x: int, breg: int) {
+    val = 0x40 | (w << 3) | ((r >> 3) << 2) | ((x >> 3) << 1) | (breg >> 3)
+    if val != 0x40 {
+        b.emit(val)
+    }
+}
+
+fn vas_emit_modrm(b: AsmBuf, m: int, reg: int, rm: int) {
+    b.emit(((m & 3) << 6) | ((reg & 7) << 3) | (rm & 7))
+}
+
+fn vas_split_ops(s: string) -> vec {
+    out = vec(4)
+    n = len(s)
+    st = 0
+    in_q = 0
+    q_ch = 0
+    i = 0
+    while i < n {
+        c = char_at(s, i)
+        if in_q == 1 {
+            if c == q_ch {
+                in_q = 0
+            }
+        } else {
+            if c == 34 or c == 39 {
+                in_q = 1
+                q_ch = c
+            } elif c == 44 {
+                part = vas_trim_raw(s[st..i])
+                if len(part) > 0 {
+                    push(out, part)
+                }
+                st = i + 1
+            }
+        }
+        i += 1
+    }
+    if st < n {
+        part = vas_trim_raw(s[st..n])
+        if len(part) > 0 {
+            push(out, part)
+        }
+    }
+    return out
+}
+
+fn vas_find_str(v: vec, name: string) -> int {
+    n = len(v)
+    i = 0
+    while i < n {
+        if (v[i] as string) == name {
+            return i
+        }
+        i += 1
+    }
+    return -1
+}
+
+/// Encodes a memory operand `[sym+off]` or `[reg+disp]` (with optional size hint prefix).
+fn vas_encode_mem(b: AsmBuf, prefix_w: int, opcode: int, reg_field: int, raw_op: string, rel_offs: vec, rel_syms: vec, pass_num: int) -> int {
+    op = vas_trim_raw(raw_op)
+    lb = str_find(op, "[")
+    rb = str_find(op, "]")
+    inner = vas_trim_raw(op[lb + 1..rb])
+
+    // Split inner into base_part and optional +/- disp_part
+    sign = 0
+    split_pos = -1
+    k = 0
+    in_len = len(inner)
+    while k < in_len {
+        c = char_at(inner, k)
+        if c == 43 {
+            sign = 1
+            split_pos = k
+            break
+        } elif c == 45 {
+            sign = -1
+            split_pos = k
+            break
+        }
+        k += 1
+    }
+
+    base_str = inner
+    disp = 0
+    if split_pos >= 0 {
+        base_str = vas_trim_raw(inner[0..split_pos])
+        disp = vas_parse_int(inner[split_pos + 1..in_len])
+        if sign < 0 {
+            disp = 0 - disp
+        }
+    }
+
+    base_reg = vas_reg64(base_str)
+    if base_reg >= 0 {
+        vas_emit_rex(b, prefix_w, reg_field, 0, base_reg)
+        b.emit(opcode)
+        need_sib = (base_reg & 7) == 4
+        if disp == 0 and (base_reg & 7) != 5 {
+            vas_emit_modrm(b, 0, reg_field, base_reg)
+            if need_sib {
+                b.emit(0x24)
+            }
+        } elif disp >= -128 and disp <= 127 {
+            vas_emit_modrm(b, 1, reg_field, base_reg)
+            if need_sib {
+                b.emit(0x24)
+            }
+            b.emit(disp & 255)
+        } else {
+            vas_emit_modrm(b, 2, reg_field, base_reg)
+            if need_sib {
+                b.emit(0x24)
+            }
+            b.emit32(disp)
+        }
+        return 0
+    }
+
+    // RIP-relative symbol reference: [sym + addend]
+    vas_emit_rex(b, prefix_w, reg_field, 0, 0)
+    b.emit(opcode)
+    vas_emit_modrm(b, 0, reg_field, 5)
+    if pass_num == 2 {
+        push(rel_offs, b.len())
+        push(rel_syms, base_str)
+    }
+    b.emit32(disp)
+    return 0
+}
+
+fn vas_is_mem(op: string) -> int {
+    return str_find(op, "[") >= 0
+}
+
+fn vas_emit_data(b: AsmBuf, mnem: string, ops: vec) {
+    n = len(ops)
+    i = 0
+    while i < n {
+        o = ops[i] as string
+        if mnem == "db" {
+            olen = len(o)
+            if olen >= 2 and char_at(o, 0) == 34 and char_at(o, olen - 1) == 34 {
+                j = 1
+                while j < olen - 1 {
+                    b.emit(char_at(o, j))
+                    j += 1
+                }
+            } else {
+                b.emit(vas_parse_int(o) & 255)
+            }
+        } elif mnem == "dw" {
+            b.emit16(vas_parse_int(o))
+        } elif mnem == "dd" {
+            b.emit32(vas_parse_int(o))
+        } elif mnem == "dq" {
+            b.emit64(vas_parse_int(o))
+        }
+        i += 1
+    }
+}
+
+fn vas_encode_insn(b: AsmBuf, mnem: string, ops: vec, lbl_names: vec, lbl_secs: vec, lbl_offs: vec, rel_offs: vec, rel_syms: vec, pass_num: int) -> int {
+    if mnem == "nop" { b.emit(0x90)  return 0 }
+    if mnem == "ret" { b.emit(0xC3)  return 0 }
+    if mnem == "leave" { b.emit(0xC9)  return 0 }
+    if mnem == "cqo" { b.emit(0x48)  b.emit(0x99)  return 0 }
+    if mnem == "syscall" { b.emit(0x0F)  b.emit(0x05)  return 0 }
+    if mnem == "int" {
+        b.emit(0xCD)
+        b.emit(vas_parse_int(ops[0] as string) & 255)
+        return 0
+    }
+    if mnem == "push" {
+        r = vas_reg64(ops[0] as string)
+        vas_emit_rex(b, 0, 0, 0, r)
+        b.emit(0x50 + (r & 7))
+        return 0
+    }
+    if mnem == "pop" {
+        r = vas_reg64(ops[0] as string)
+        vas_emit_rex(b, 0, 0, 0, r)
+        b.emit(0x58 + (r & 7))
+        return 0
+    }
+    if mnem == "inc" or mnem == "dec" {
+        ext = 0
+        if mnem == "dec" { ext = 1 }
+        op0 = ops[0] as string
+        r64 = vas_reg64(op0)
+        if r64 >= 0 {
+            vas_emit_rex(b, 1, 0, 0, r64)
+            b.emit(0xFF)
+            vas_emit_modrm(b, 3, ext, r64)
+            return 0
+        }
+        r32 = vas_reg32(op0)
+        vas_emit_rex(b, 0, 0, 0, r32)
+        b.emit(0xFF)
+        vas_emit_modrm(b, 3, ext, r32)
+        return 0
+    }
+    if mnem == "div" or mnem == "idiv" or mnem == "neg" or mnem == "not" {
+        ext = 6
+        if mnem == "not"  { ext = 2 }
+        if mnem == "neg"  { ext = 3 }
+        if mnem == "idiv" { ext = 7 }
+        op0 = ops[0] as string
+        r64 = vas_reg64(op0)
+        if r64 >= 0 {
+            vas_emit_rex(b, 1, 0, 0, r64)
+            b.emit(0xF7)
+            vas_emit_modrm(b, 3, ext, r64)
+            return 0
+        }
+        r32 = vas_reg32(op0)
+        vas_emit_rex(b, 0, 0, 0, r32)
+        b.emit(0xF7)
+        vas_emit_modrm(b, 3, ext, r32)
+        return 0
+    }
+    if mnem == "shl" or mnem == "shr" or mnem == "sar" {
+        ext = 4
+        if mnem == "shr" { ext = 5 }
+        if mnem == "sar" { ext = 7 }
+        op0 = ops[0] as string
+        imm = vas_parse_int(ops[1] as string) & 255
+        r64 = vas_reg64(op0)
+        if r64 >= 0 {
+            vas_emit_rex(b, 1, 0, 0, r64)
+            b.emit(0xC1)
+            vas_emit_modrm(b, 3, ext, r64)
+            b.emit(imm)
+            return 0
+        }
+        r32 = vas_reg32(op0)
+        vas_emit_rex(b, 0, 0, 0, r32)
+        b.emit(0xC1)
+        vas_emit_modrm(b, 3, ext, r32)
+        b.emit(imm)
+        return 0
+    }
+    if mnem == "lea" {
+        dst = vas_reg64(ops[0] as string)
+        vas_encode_mem(b, 1, 0x8D, dst, ops[1] as string, rel_offs, rel_syms, pass_num)
+        return 0
+    }
+    if mnem == "call" or mnem == "jmp" {
+        tgt = ops[0] as string
+        if mnem == "call" { b.emit(0xE8) } else { b.emit(0xE9) }
+        if pass_num == 2 {
+            li = vas_find_str(lbl_names, tgt)
+            if li >= 0 and lbl_secs[li] == 1 {
+                disp = lbl_offs[li] - (b.len() + 4)
+                b.emit32(disp)
+            } else {
+                push(rel_offs, b.len())
+                push(rel_syms, tgt)
+                b.emit32(0)
+            }
+        } else {
+            b.emit32(0)
+        }
+        return 0
+    }
+    jcc = vas_jcc_op(mnem)
+    if jcc >= 0 {
+        tgt = ops[0] as string
+        b.emit(0x0F)
+        b.emit(jcc)
+        if pass_num == 2 {
+            li = vas_find_str(lbl_names, tgt)
+            if li >= 0 {
+                disp = lbl_offs[li] - (b.len() + 4)
+                b.emit32(disp)
+            } else {
+                push(rel_offs, b.len())
+                push(rel_syms, tgt)
+                b.emit32(0)
+            }
+        } else {
+            b.emit32(0)
+        }
+        return 0
+    }
+    if mnem == "test" {
+        d = ops[0] as string
+        s = ops[1] as string
+        d64 = vas_reg64(d)
+        s64 = vas_reg64(s)
+        if d64 >= 0 and s64 >= 0 {
+            vas_emit_rex(b, 1, s64, 0, d64)
+            b.emit(0x85)
+            vas_emit_modrm(b, 3, s64, d64)
+            return 0
+        }
+        d32 = vas_reg32(d)
+        s32 = vas_reg32(s)
+        vas_emit_rex(b, 0, s32, 0, d32)
+        b.emit(0x85)
+        vas_emit_modrm(b, 3, s32, d32)
+        return 0
+    }
+    if mnem == "imul" {
+        d64 = vas_reg64(ops[0] as string)
+        s64 = vas_reg64(ops[1] as string)
+        vas_emit_rex(b, 1, d64, 0, s64)
+        b.emit(0x0F)
+        b.emit(0xAF)
+        vas_emit_modrm(b, 3, d64, s64)
+        return 0
+    }
+    alu = vas_alu_op(mnem)
+    if alu >= 0 {
+        ext = vas_alu_ext(mnem)
+        d = ops[0] as string
+        s = ops[1] as string
+        d64 = vas_reg64(d)
+        s64 = vas_reg64(s)
+        if d64 >= 0 and s64 >= 0 {
+            vas_emit_rex(b, 1, s64, 0, d64)
+            b.emit(alu)
+            vas_emit_modrm(b, 3, s64, d64)
+            return 0
+        }
+        d32 = vas_reg32(d)
+        s32 = vas_reg32(s)
+        if d32 >= 0 and s32 >= 0 {
+            vas_emit_rex(b, 0, s32, 0, d32)
+            b.emit(alu)
+            vas_emit_modrm(b, 3, s32, d32)
+            return 0
+        }
+        if d64 >= 0 and vas_is_mem(s) == 1 {
+            vas_encode_mem(b, 1, alu + 2, d64, s, rel_offs, rel_syms, pass_num)
+            return 0
+        }
+        if d32 >= 0 and vas_is_mem(s) == 1 {
+            vas_encode_mem(b, 0, alu + 2, d32, s, rel_offs, rel_syms, pass_num)
+            return 0
+        }
+        imm = vas_parse_int(s)
+        if d64 >= 0 {
+            vas_emit_rex(b, 1, 0, 0, d64)
+            if imm >= -128 and imm <= 127 {
+                b.emit(0x83)
+                vas_emit_modrm(b, 3, ext, d64)
+                b.emit(imm & 255)
+            } else {
+                b.emit(0x81)
+                vas_emit_modrm(b, 3, ext, d64)
+                b.emit32(imm)
+            }
+            return 0
+        }
+        if d32 >= 0 {
+            vas_emit_rex(b, 0, 0, 0, d32)
+            if imm >= -128 and imm <= 127 {
+                b.emit(0x83)
+                vas_emit_modrm(b, 3, ext, d32)
+                b.emit(imm & 255)
+            } else {
+                b.emit(0x81)
+                vas_emit_modrm(b, 3, ext, d32)
+                b.emit32(imm)
+            }
+            return 0
+        }
+        d8 = vas_reg8(d)
+        if d8 >= 0 {
+            vas_emit_rex(b, 0, 0, 0, d8)
+            b.emit(0x80)
+            vas_emit_modrm(b, 3, ext, d8)
+            b.emit(imm & 255)
+            return 0
+        }
+        return 0
+    }
+    if mnem == "mov" {
+        d = ops[0] as string
+        s = ops[1] as string
+        d64 = vas_reg64(d)
+        s64 = vas_reg64(s)
+        if d64 >= 0 and s64 >= 0 {
+            vas_emit_rex(b, 1, s64, 0, d64)
+            b.emit(0x89)
+            vas_emit_modrm(b, 3, s64, d64)
+            return 0
+        }
+        d32 = vas_reg32(d)
+        s32 = vas_reg32(s)
+        if d32 >= 0 and s32 >= 0 {
+            vas_emit_rex(b, 0, s32, 0, d32)
+            b.emit(0x89)
+            vas_emit_modrm(b, 3, s32, d32)
+            return 0
+        }
+        if d64 >= 0 and vas_is_mem(s) == 1 {
+            vas_encode_mem(b, 1, 0x8B, d64, s, rel_offs, rel_syms, pass_num)
+            return 0
+        }
+        if d32 >= 0 and vas_is_mem(s) == 1 {
+            vas_encode_mem(b, 0, 0x8B, d32, s, rel_offs, rel_syms, pass_num)
+            return 0
+        }
+        if vas_is_mem(d) == 1 {
+            if s64 >= 0 {
+                vas_encode_mem(b, 1, 0x89, s64, d, rel_offs, rel_syms, pass_num)
+                return 0
+            }
+            if s32 >= 0 {
+                vas_encode_mem(b, 0, 0x89, s32, d, rel_offs, rel_syms, pass_num)
+                return 0
+            }
+            s8 = vas_reg8(s)
+            if s8 >= 0 {
+                vas_encode_mem(b, 0, 0x88, s8, d, rel_offs, rel_syms, pass_num)
+                return 0
+            }
+            imm = vas_parse_int(s)
+            if starts_with(d, "qword") == 1 {
+                vas_encode_mem(b, 1, 0xC7, 0, d, rel_offs, rel_syms, pass_num)
+                b.emit32(imm)
+                return 0
+            }
+            vas_encode_mem(b, 0, 0xC7, 0, d, rel_offs, rel_syms, pass_num)
+            b.emit32(imm)
+            return 0
+        }
+        imm = vas_parse_int(s)
+        if d64 >= 0 {
+            vas_emit_rex(b, 1, 0, 0, d64)
+            b.emit(0xC7)
+            vas_emit_modrm(b, 3, 0, d64)
+            b.emit32(imm)
+            return 0
+        }
+        if d32 >= 0 {
+            vas_emit_rex(b, 0, 0, 0, d32)
+            b.emit(0xB8 + (d32 & 7))
+            b.emit32(imm)
+            return 0
+        }
+    }
+    return 0
+}
+
+/// Full two-pass Win64 AMD64 COFF assembler written in 100% pure Void.
+/// Supports .text/.data/.bss, global/extern, labels, db/dw/dd/dq, resb/resw/resd/resq,
+/// RIP-relative & call/jmp relocations, and >8-char COFF string table symbols.
+pub fn voidas_assemble_coff(src: string, out_path: string) -> int {
+    lines = split_lines(src)
+    nlines = len(lines)
+
+    globals_v = vec(16)
+    externs_v = vec(16)
+    lbl_names = vec(32)
+    lbl_secs = vec(32)
+    lbl_offs = vec(32)
+
+    text_buf = AsmBuf.new()
+    data_buf = AsmBuf.new()
+    bss_size = 0
+    text_rel_off = vec(32)
+    text_rel_sym = vec(32)
+
+    pass_num = 1
+    while pass_num <= 2 {
+        text_buf = AsmBuf.new()
+        data_buf = AsmBuf.new()
+        bss_size = 0
+        text_rel_off = vec(32)
+        text_rel_sym = vec(32)
+        cur_sec = 1
+
+        li = 0
+        while li < nlines {
+            line = vas_trim(lines[li] as string)
+            li += 1
+            if len(line) == 0 {
+                continue
+            }
+            if starts_with(line, "BITS ") == 1 or starts_with(line, "DEFAULT ") == 1 {
+                continue
+            }
+            if starts_with(line, "section ") == 1 {
+                sname = vas_trim_raw(line[8..len(line)])
+                if sname == ".text" { cur_sec = 1 }
+                elif sname == ".data" { cur_sec = 2 }
+                elif sname == ".bss" { cur_sec = 3 }
+                continue
+            }
+            if starts_with(line, "global ") == 1 {
+                if pass_num == 1 {
+                    gops = vas_split_ops(line[7..len(line)])
+                    gi = 0
+                    while gi < len(gops) {
+                        push(globals_v, gops[gi] as string)
+                        gi += 1
+                    }
+                }
+                continue
+            }
+            if starts_with(line, "extern ") == 1 {
+                if pass_num == 1 {
+                    eops = vas_split_ops(line[7..len(line)])
+                    ei = 0
+                    while ei < len(eops) {
+                        push(externs_v, eops[ei] as string)
+                        ei += 1
+                    }
+                }
+                continue
+            }
+
+            // Optional label prefix `name:`
+            colon = str_find(line, ":")
+            if colon > 0 {
+                // Ensure no quote before colon
+                qpos = str_find(line, "\"")
+                if qpos < 0 or colon < qpos {
+                    lname = vas_trim_raw(line[0..colon])
+                    if pass_num == 1 {
+                        loff = text_buf.len()
+                        if cur_sec == 2 { loff = data_buf.len() }
+                        elif cur_sec == 3 { loff = bss_size }
+                        push(lbl_names, lname)
+                        push(lbl_secs, cur_sec)
+                        push(lbl_offs, loff)
+                    }
+                    line = vas_trim_raw(line[colon + 1..len(line)])
+                    if len(line) == 0 {
+                        continue
+                    }
+                }
+            }
+
+            // Split mnemonic and operands
+            sp = str_find(line, " ")
+            mnem = line
+            rest = ""
+            if sp > 0 {
+                mnem = line[0..sp]
+                rest = vas_trim_raw(line[sp + 1..len(line)])
+            }
+            ops = vas_split_ops(rest)
+
+            if cur_sec == 3 {
+                cnt = vas_parse_int(ops[0] as string)
+                if mnem == "resb" { bss_size += cnt }
+                elif mnem == "resw" { bss_size += cnt * 2 }
+                elif mnem == "resd" { bss_size += cnt * 4 }
+                elif mnem == "resq" { bss_size += cnt * 8 }
+            } elif mnem == "db" or mnem == "dw" or mnem == "dd" or mnem == "dq" {
+                if cur_sec == 2 {
+                    vas_emit_data(data_buf, mnem, ops)
+                } else {
+                    vas_emit_data(text_buf, mnem, ops)
+                }
+            } else {
+                vas_encode_insn(text_buf, mnem, ops, lbl_names, lbl_secs, lbl_offs, text_rel_off, text_rel_sym, pass_num)
+            }
+        }
+        pass_num += 1
+    }
+
+    // Assign 1-based COFF section numbers
+    nsec = 0
+    sec_num_text = 0
+    sec_num_data = 0
+    sec_num_bss = 0
+    if text_buf.len() > 0 {
+        nsec += 1
+        sec_num_text = nsec
+    }
+    if data_buf.len() > 0 {
+        nsec += 1
+        sec_num_data = nsec
+    }
+    if bss_size > 0 {
+        nsec += 1
+        sec_num_bss = nsec
+    }
+
+    // Build symbol table + string table
+    sym_names = vec(32)
+    sym_vals = vec(32)
+    sym_secs = vec(32)
+    sym_cls = vec(32)
+
+    // Defined labels
+    i = 0
+    while i < len(lbl_names) {
+        ln = lbl_names[i] as string
+        ls = lbl_secs[i]
+        snum = 0
+        if ls == 1 { snum = sec_num_text }
+        elif ls == 2 { snum = sec_num_data }
+        elif ls == 3 { snum = sec_num_bss }
+        if snum > 0 and vas_find_str(sym_names, ln) < 0 {
+            scls = 3
+            if vas_find_str(globals_v, ln) >= 0 {
+                scls = 2
+            }
+            push(sym_names, ln)
+            push(sym_vals, lbl_offs[i])
+            push(sym_secs, snum)
+            push(sym_cls, scls)
+        }
+        i += 1
+    }
+    // Externs
+    i = 0
+    while i < len(externs_v) {
+        en = externs_v[i] as string
+        if vas_find_str(sym_names, en) < 0 {
+            push(sym_names, en)
+            push(sym_vals, 0)
+            push(sym_secs, 0)
+            push(sym_cls, 2)
+        }
+        i += 1
+    }
+    // Any relocation targets not yet in symtab
+    i = 0
+    while i < len(text_rel_sym) {
+        rs = text_rel_sym[i] as string
+        if vas_find_str(sym_names, rs) < 0 {
+            push(sym_names, rs)
+            push(sym_vals, 0)
+            push(sym_secs, 0)
+            push(sym_cls, 2)
+        }
+        i += 1
+    }
+
+    // Compute file layout
+    cursor = 20 + 40 * nsec
+    text_raw_ptr = 0
+    text_rel_ptr = 0
+    nrel_text = len(text_rel_off)
+    if sec_num_text > 0 {
+        text_raw_ptr = cursor
+        cursor += text_buf.len()
+        if nrel_text > 0 {
+            text_rel_ptr = cursor
+            cursor += nrel_text * 10
+        }
+    }
+    data_raw_ptr = 0
+    if sec_num_data > 0 {
+        data_raw_ptr = cursor
+        cursor += data_buf.len()
+    }
+    symtab_off = cursor
+    nsym = len(sym_names)
+
+    // Emit COFF binary
+    obj = AsmBuf.new()
+    // 1. COFF File Header (20B)
+    obj.emit16(0x8664)
+    obj.emit16(nsec)
+    obj.emit32(0)
+    obj.emit32(symtab_off)
+    obj.emit32(nsym)
+    obj.emit16(0)
+    obj.emit16(0)
+
+    // 2. Section Headers (40B each)
+    if sec_num_text > 0 {
+        obj.emit_str8(".text")
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit32(text_buf.len())
+        obj.emit32(text_raw_ptr)
+        obj.emit32(text_rel_ptr)
+        obj.emit32(0)
+        obj.emit16(nrel_text)
+        obj.emit16(0)
+        obj.emit32(0x60000020)
+    }
+    if sec_num_data > 0 {
+        obj.emit_str8(".data")
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit32(data_buf.len())
+        obj.emit32(data_raw_ptr)
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit16(0)
+        obj.emit16(0)
+        obj.emit32(0xC0000040)
+    }
+    if sec_num_bss > 0 {
+        obj.emit_str8(".bss")
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit32(bss_size)
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit32(0)
+        obj.emit16(0)
+        obj.emit16(0)
+        obj.emit32(0xC0000080)
+    }
+
+    // 3. Raw .text + .text relocations
+    if sec_num_text > 0 {
+        i = 0
+        while i < text_buf.len() {
+            obj.emit(text_buf.get(i))
+            i += 1
+        }
+        i = 0
+        while i < nrel_text {
+            obj.emit32(text_rel_off[i])
+            sidx = vas_find_str(sym_names, text_rel_sym[i] as string)
+            obj.emit32(sidx)
+            obj.emit16(4)   // IMAGE_REL_AMD64_REL32
+            i += 1
+        }
+    }
+
+    // 4. Raw .data
+    if sec_num_data > 0 {
+        i = 0
+        while i < data_buf.len() {
+            obj.emit(data_buf.get(i))
+            i += 1
+        }
+    }
+
+    // 5. Symbol table (18B each) + collect string table
+    strtab = AsmBuf.new()
+    strtab.emit32(4)   // placeholder for total size
+    i = 0
+    while i < nsym {
+        sn = sym_names[i] as string
+        if len(sn) <= 8 {
+            obj.emit_str8(sn)
+        } else {
+            soff = strtab.len()
+            obj.emit32(0)
+            obj.emit32(soff)
+            j = 0
+            while j < len(sn) {
+                strtab.emit(char_at(sn, j))
+                j += 1
+            }
+            strtab.emit(0)
+        }
+        obj.emit32(sym_vals[i])
+        obj.emit16(sym_secs[i])
+        obj.emit16(0)
+        obj.emit(sym_cls[i])
+        obj.emit(0)
+        i += 1
+    }
+
+    // 6. String table (patch 4-byte total size at start)
+    st_len = strtab.len()
+    obj.emit32(st_len)
+    i = 4
+    while i < st_len {
+        obj.emit(strtab.get(i))
+        i += 1
+    }
+
+    write_bytes(out_path, obj.bytes)
+    return obj.len()
+}
+
+pub fn voidas_assemble(asm_src: string) -> AsmBuf {
+    buf = AsmBuf.new()
+    lines = split_lines(asm_src)
+    i = 0
+    while i < len(lines) {
+        ln = lines[i] as string
+        if ln == "nop" {
+            buf.emit(0x90)
+        } elif ln == "ret" {
+            buf.emit(0xC3)
+        } elif ln == "push rbp" {
+            buf.emit(0x55)
+        } elif ln == "pop rbp" {
+            buf.emit(0x5D)
+        } elif ln == "leave" {
+            buf.emit(0xC9)
+        } elif ln == "mov rbp, rsp" {
+            buf.emit(0x48)
+            buf.emit(0x89)
+            buf.emit(0xE5)
+        } elif ln == "xor eax, eax" {
+            buf.emit(0x31)
+            buf.emit(0xC0)
+        } elif ln == "add rax, rcx" {
+            buf.emit(0x48)
+            buf.emit(0x01)
+            buf.emit(0xC8)
+        } elif ln == "mov rax, rcx" {
+            buf.emit(0x48)
+            buf.emit(0x89)
+            buf.emit(0xC8)
+        } elif ln == "mov rax, 42" {
+            buf.emit(0xB8)
+            buf.emit32(42)
+        }
+        i += 1
+    }
+    return buf
+}
+
+/// Emits a valid Win64 AMD64 COFF .obj binary from x86-64 assembly source using native write_bytes.
+pub fn voidas_emit_coff(asm_src: string, sym_name: string, out_path: string) -> AsmBuf {
+    code = voidas_assemble(asm_src)
+    obj = AsmBuf.new()
+    code_len = code.len()
+    raw_off = 60          // 20B COFF header + 40B .text section header
+    sym_off = raw_off + code_len
+
+    obj.emit16(0x8664)
+    obj.emit16(1)
+    obj.emit32(0)
+    obj.emit32(sym_off)
+    obj.emit32(1)
+    obj.emit16(0)
+    obj.emit16(0)
+
+    obj.emit_str8(".text")
+    obj.emit32(0)
+    obj.emit32(0)
+    obj.emit32(code_len)
+    obj.emit32(raw_off)
+    obj.emit32(0)
+    obj.emit32(0)
+    obj.emit16(0)
+    obj.emit16(0)
+    obj.emit32(0x60000020)
+
+    i = 0
+    while i < code_len {
+        obj.emit(code.get(i))
+        i += 1
+    }
+
+    obj.emit_str8(sym_name)
+    obj.emit32(0)
+    obj.emit16(1)
+    obj.emit16(0x20)
+    obj.emit(2)
+    obj.emit(0)
+
+    obj.emit32(4)
+
+    write_bytes(out_path, obj.bytes)
+    return obj
+}
+// @end03

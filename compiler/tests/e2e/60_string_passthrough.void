@@ -1,0 +1,23 @@
+// Strings can flow through functions: literal returns and parameter pass-through.
+fn greet() {
+    return "hello"
+}
+print(greet())
+print(len(greet()))
+
+fn identity(s) {
+    return s
+}
+print(identity("world"))
+x = identity("abc")
+print(x)
+print(len(x))
+
+fn pick(name, flag) {
+    if flag == 1 {
+        return name
+    }
+    return "none"
+}
+print(pick("chosen", 1))
+print(pick("chosen", 0))

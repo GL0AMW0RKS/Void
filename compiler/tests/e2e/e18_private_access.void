@@ -1,0 +1,3 @@
+import "modules/p04_lib.void"
+
+print(hidden_helper(5))

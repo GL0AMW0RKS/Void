@@ -1,0 +1,61 @@
+// Ternary expression
+score = 88
+print(score >= 60 ? "Pass" : "Fail")
+print(score < 60 ? "Fail" : (score >= 85 ? "A" : "B"))
+
+// P1-5: default parameters & named arguments
+fn calc(a: int, b: int = 2, c: int = 10) -> int {
+    return a * 100 + b * 10 + c
+}
+print(calc(1))
+print(calc(1, 5))
+print(calc(b: 3, a: 4))
+print(calc(c=7, a=2, b=6))
+
+// P1-6: varargs
+fn log_sum(prefix: string, ...) -> int {
+    print(prefix)
+    total = 0
+    i = 0
+    while i < va_count() {
+        total += va_arg(i)
+        i += 1
+    }
+    return total
+}
+print(log_sum("empty"))
+print(log_sum("three", 10, 20, 30))
+
+// P1-7: match string constants, ranges, guards
+fn match_str(s: string) -> int {
+    return match s {
+        "ok" => 200,
+        "missing" => 404,
+        _ => 500
+    }
+}
+print(match_str("ok"))
+print(match_str("missing"))
+print(match_str("other"))
+
+fn match_range(n: int) -> string {
+    return match n {
+        0..10 => "small",
+        10..20 => "medium",
+        _ => "large"
+    }
+}
+print(match_range(5))
+print(match_range(15))
+print(match_range(25))
+
+fn match_guard(n: int) -> string {
+    return match n {
+        x if x > 0 => "pos",
+        x if x < 0 => "neg",
+        _ => "zero"
+    }
+}
+print(match_guard(7))
+print(match_guard(-3))
+print(match_guard(0))

@@ -1,0 +1,53 @@
+// @void03
+/// Void Standard Library: std.str
+/// String helpers built on Void string primitives.
+
+/// Returns 1 if s contains sub, else 0.
+pub fn str_contains(s: string, sub: string) -> int {
+    return str_find(s, sub) >= 0
+}
+
+/// Returns 1 if s starts with prefix, else 0.
+pub fn starts_with(s: string, prefix: string) -> int {
+    plen: int = len(prefix)
+    if len(s) < plen {
+        return 0
+    }
+    return s[0..plen] == prefix
+}
+
+/// Returns 1 if s ends with suffix, else 0.
+pub fn ends_with(s: string, suffix: string) -> int {
+    slen: int = len(s)
+    suflen: int = len(suffix)
+    if slen < suflen {
+        return 0
+    }
+    return s[slen - suflen..slen] == suffix
+}
+
+/// Repeats string s count times.
+pub fn str_repeat(s: string, count: int) -> string {
+    out: string = ""
+    for i in 0..count {
+        out = out + s
+    }
+    return out
+}
+
+/// Joins elements of a vec of integers with separator sep.
+pub fn join_ints(xs: vec, sep: string) -> string {
+    out: string = ""
+    n: int = len(xs)
+    for i in 0..n {
+        if i > 0 {
+            out = out + sep
+        }
+        out = out + int_to_str(xs[i])
+    }
+    return out
+}
+
+
+
+// @end03

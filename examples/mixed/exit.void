@@ -1,0 +1,8 @@
+// @void03
+fn double_value(x) => x * 2
+fn main() {
+    answer = double_value(21)
+    print(answer)
+    return answer
+}
+// @end03

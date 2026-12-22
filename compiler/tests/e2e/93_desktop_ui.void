@@ -1,0 +1,33 @@
+import std.ui
+
+// Design doc section 15: Login Window + Widgets + Grid + Dialog
+window = Window.new("Login", width: 350, height: 200)
+
+Label.new(window, text: "Username:").grid(row: 0, column: 0)
+username = Input.new(window).grid(row: 0, column: 1)
+username.set_value("admin")
+
+Label.new(window, text: "Password:").grid(row: 1, column: 0)
+password = Input.new(window, password: true).grid(row: 1, column: 1)
+password.set_value("1234")
+
+darkMode = Checkbox.new(window, text: "Dark Mode", checked: true).pack()
+lang = RadioGroup.new(window)
+lang.add("English", value: "en")
+lang.add("Chinese", value: "zh")
+lang.pack()
+
+Button.new(window, text: "Login").on_click(fn() -> int {
+    if username.value == "admin" and password.value == "1234" {
+        print("Login successful")
+    } else {
+        print("Invalid credentials")
+    }
+    print(darkMode.checked)
+    print(lang.selected)
+    return 0
+}).grid(row: 2, column: 0, colspan: 2)
+
+print(window.widget_count)
+window.run()
+Dialog.info("Done", "Welcome to Void Desktop")

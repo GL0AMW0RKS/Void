@@ -1,0 +1,4 @@
+// @void03
+extern fn cpp_score(n)
+fn calculate(n) => cpp_score(n) + 2
+// @end03

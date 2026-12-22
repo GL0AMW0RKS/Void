@@ -1,0 +1,10 @@
+// Opaque depth test for a 64 x 32 tile. Input records in raster order.
+// Smaller depth wins. Equal depths use the lower primitive identifier.
+state fragments(pixel,depth,primitive)
+query visible = min(depth) by pixel[2048] tie primitive
+for i in 0..input() {
+    put fragments[i] = (input(),input(),input())
+}
+for pixel in 0..2048 {
+    print(visible(pixel))
+}

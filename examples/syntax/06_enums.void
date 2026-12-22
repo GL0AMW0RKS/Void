@@ -1,0 +1,73 @@
+// ============================================================
+// 06 Enums and match
+// Enumeration / Explicit value / Payload / match expression arm / Range / Guard / String
+// ============================================================
+
+enum Color {
+    Red,
+    Green,
+    Blue
+}
+
+// Explicit value retrieval
+enum ErrKind {
+    NotFound = 404,
+    Denied = 403,
+    Timeout = 504
+}
+
+// Enumerations with payloads (sum type)
+enum Shape {
+    Circle(float),
+    Rect(float, float),
+    Empty
+}
+
+c: Color = Color.Green
+match c {
+    Color.Red => print("red"),
+    Color.Green => print("green"),
+    Color.Blue => print("blue")
+}
+
+e: ErrKind = ErrKind.NotFound
+print(e as int)
+
+// Load decomposition
+s1: Shape = Shape.Circle(2.0)
+s2: Shape = Shape.Rect(3.0, 4.0)
+s3: Shape = Shape.Empty
+
+match s1 {
+    Shape.Circle(r) => print(r * r * 3.0),
+    Shape.Rect(w, h) => print(w * h),
+    Shape.Empty => print(0.0)
+}
+
+match s2 {
+    Shape.Circle(r) => print(r * r * 3.0),
+    Shape.Rect(w, h) => print(w * h),
+    Shape.Empty => print(0.0)
+}
+
+// Integer match: constant / range / guard / string
+n: int = 42
+match n {
+    0 => print("zero"),
+    1..10 => print("small"),
+    41..50 => print("answer"),
+    _ => print("other")
+}
+
+m: int = 7
+match m {
+    x if x % 2 == 0 => print("even"),
+    x if x > 5 => print("odd big"),
+    _ => print("odd small")
+}
+
+name: string = "void"
+match name {
+    "void" => print("matched void"),
+    _ => print("other name")
+}

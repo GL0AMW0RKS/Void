@@ -1,0 +1,18 @@
+import "tools/voidc_cli.void"
+
+web_src = """component Counter {
+    state count = 0
+    template { <button @click={count += 1}>Count: {count}</button> }
+}
+mount(Counter, "#app")"""
+
+write_file("/web/counter.void", web_src)
+ok = voidc_build_web("/web/counter.void", "/web_out")
+print(ok)
+
+html = read_file("/web_out/index.html")
+js = read_file("/web_out/app.js")
+print(str_contains(html, "<title>Counter</title>"))
+print(str_contains(js, "VoidWeb.mount(Counter, \"#app\")"))
+print(str_contains(js, "count: 0"))
+print(str_contains(js, "state.count += 1"))

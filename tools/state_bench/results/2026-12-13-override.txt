@@ -1,0 +1,16 @@
+verified two complete streams per implementation and a failed write
+Void: 0.152458 ms  1.000x
+packed: 9.288750 ms  60.926x
+split: 2.582084 ms  16.936x
+sparse: 1.368416 ms  8.976x
+analytic: 0.239125 ms  1.568x
+table: 0.128396 ms  0.842x
+jit: 1.744063 ms  11.440x
+plain: 0.549271 ms  3.603x
+eager: 0.403375 ms  2.646x
+delayed: 0.288917 ms  1.895x
+exceptions: 0.194813 ms  1.278x
+physical: 0.204833 ms  1.344x
+triplets: 0.177167 ms  1.162x
+vs fastest C++ table, 11/156 wins, median paired ratio 0.842x
+in-process hand-tuned speedup target missed

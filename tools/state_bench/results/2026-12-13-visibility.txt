@@ -1,0 +1,18 @@
+triangles 0 fragments 0 SHA256 fb1d66906ccbd87c801548768f618513b94e3f017c36a1b6be75669acd09f20a
+empty trace ms {'branch': 0.0055, 'select': 0.0055, 'Void': 0.0310205, 'material': 0.0335}
+triangles 16 fragments 4825 SHA256 683c08f5b244c07470e54b24fa7b4e38ba9b0a4e970248ba8c11430f14098a5f
+branch: 0.007333 ms F=0.005500 f=0.250 0.239x, wins 0/100, paired 0.235x bootstrap95 [0.231,0.239]
+select: 0.007208 ms F=0.005500 f=0.237 0.235x, wins 0/100, paired 0.230x bootstrap95 [0.227,0.235]
+Void: 0.030667 ms F=0.031020 f=-0.012 
+material: 0.069000 ms F=0.033500 f=0.514 2.250x, wins 100/100, paired 2.240x bootstrap95 [2.221,2.256]
+triangles 128 fragments 27483 SHA256 399887a877df8a76e1b3ae80c1e53657568dc457338af31a10d6deee427b8bb4
+branch: 0.017833 ms F=0.005500 f=0.692 0.411x, wins 0/100, paired 0.410x bootstrap95 [0.408,0.413]
+select: 0.018208 ms F=0.005500 f=0.698 0.419x, wins 0/100, paired 0.417x bootstrap95 [0.414,0.420]
+Void: 0.043417 ms F=0.031020 f=0.286 
+material: 0.243958 ms F=0.033500 f=0.863 5.619x, wins 100/100, paired 5.654x bootstrap95 [5.622,5.682]
+triangles 384 fragments 97935 SHA256 c7388d21a0d4ae1ea7746eb6edcce778d564bd56c0ec3ef028e9b9650812d3ef
+branch: 0.049250 ms F=0.005500 f=0.888 0.665x, wins 0/100, paired 0.665x bootstrap95 [0.662,0.669]
+select: 0.048917 ms F=0.005500 f=0.888 0.660x, wins 1/100, paired 0.660x bootstrap95 [0.657,0.664]
+Void: 0.074062 ms F=0.031020 f=0.581 
+material: 0.780167 ms F=0.033500 f=0.957 10.534x, wins 100/100, paired 10.601x bootstrap95 [10.501,10.654]
+visibility hand-tuned target missed

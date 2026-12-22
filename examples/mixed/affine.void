@@ -1,0 +1,17 @@
+fn roll(n: int) -> int {
+    v: int = 17
+    for i in 0..n { v = 13 * v + i * 5 - 7 }
+    return v
+}
+fn tagged(n: int) -> int => roll(n) + 23
+fn wrapped(n: int) -> int => tagged(n) + 4
+fn series(n: int) -> int {
+    v: int = 9
+    for k in 0..n { v = v + 3 * (k - 5) }
+    return v
+}
+fn replace(n: int) -> int {
+    v: int = 101
+    for k in 0..n { v = k * 9 - 3 }
+    return v
+}

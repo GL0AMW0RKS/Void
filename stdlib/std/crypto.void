@@ -1,0 +1,310 @@
+// @void03
+/// Void crypto primitives: SHA-256 and HMAC-SHA256 (FIPS 180-4 / RFC 2104).
+/// Building blocks for TLS; SHA-1/Base64 live in std.ws.
+import std.bytes
+import std.str
+
+const SHA256_K0 = 1116352408
+const SHA256_K1 = 1899447441
+const SHA256_K2 = 3049323471
+const SHA256_K3 = 3921009573
+const SHA256_K4 = 961987163
+const SHA256_K5 = 1508970993
+const SHA256_K6 = 2453635748
+const SHA256_K7 = 2870763221
+const SHA256_K8 = 3624381080
+const SHA256_K9 = 310598401
+const SHA256_K10 = 607225278
+const SHA256_K11 = 1426881987
+const SHA256_K12 = 1925078388
+const SHA256_K13 = 2162078206
+const SHA256_K14 = 2614888103
+const SHA256_K15 = 3248222580
+const SHA256_K16 = 3835390401
+const SHA256_K17 = 4022224774
+const SHA256_K18 = 264347078
+const SHA256_K19 = 604807628
+const SHA256_K20 = 770255983
+const SHA256_K21 = 1249150122
+const SHA256_K22 = 1555081692
+const SHA256_K23 = 1996064986
+const SHA256_K24 = 2554220882
+const SHA256_K25 = 2821834349
+const SHA256_K26 = 2952996808
+const SHA256_K27 = 3210313671
+const SHA256_K28 = 3336571891
+const SHA256_K29 = 3584528711
+const SHA256_K30 = 113926993
+const SHA256_K31 = 338241895
+const SHA256_K32 = 666307205
+const SHA256_K33 = 773529912
+const SHA256_K34 = 1294757372
+const SHA256_K35 = 1396182291
+const SHA256_K36 = 1695183700
+const SHA256_K37 = 1986661051
+const SHA256_K38 = 2177026350
+const SHA256_K39 = 2456956037
+const SHA256_K40 = 2730485921
+const SHA256_K41 = 2820302411
+const SHA256_K42 = 3259730800
+const SHA256_K43 = 3345764771
+const SHA256_K44 = 3516065817
+const SHA256_K45 = 3600352804
+const SHA256_K46 = 4094571909
+const SHA256_K47 = 275423344
+const SHA256_K48 = 430227734
+const SHA256_K49 = 506948616
+const SHA256_K50 = 659060556
+const SHA256_K51 = 883997877
+const SHA256_K52 = 958139571
+const SHA256_K53 = 1322822218
+const SHA256_K54 = 1537002063
+const SHA256_K55 = 1747873779
+const SHA256_K56 = 1955562222
+const SHA256_K57 = 2024104815
+const SHA256_K58 = 2227730452
+const SHA256_K59 = 2361852424
+const SHA256_K60 = 2428436474
+const SHA256_K61 = 2756734187
+const SHA256_K62 = 3204031479
+const SHA256_K63 = 3329325298
+
+pub fn sha_rotr(x: int, n: int) -> int {
+    return ((x >> n) | (x << (32 - n))) & 4294967295
+}
+
+pub fn sha_ch(x: int, y: int, z: int) -> int {
+    return ((x & y) ^ ((~x) & z)) & 4294967295
+}
+
+pub fn sha_maj(x: int, y: int, z: int) -> int {
+    return ((x & y) ^ (x & z) ^ (y & z)) & 4294967295
+}
+
+pub fn sha_ep0(x: int) -> int {
+    return (sha_rotr(x, 2) ^ sha_rotr(x, 13) ^ sha_rotr(x, 22)) & 4294967295
+}
+
+pub fn sha_ep1(x: int) -> int {
+    return (sha_rotr(x, 6) ^ sha_rotr(x, 11) ^ sha_rotr(x, 25)) & 4294967295
+}
+
+pub fn sha_sig0(x: int) -> int {
+    return (sha_rotr(x, 7) ^ sha_rotr(x, 18) ^ (x >> 3)) & 4294967295
+}
+
+pub fn sha_sig1(x: int) -> int {
+    return (sha_rotr(x, 17) ^ sha_rotr(x, 19) ^ (x >> 10)) & 4294967295
+}
+
+pub fn sha256_k(i: int) -> int {
+    if i < 8 {
+        if i == 0 { return SHA256_K0 }
+        if i == 1 { return SHA256_K1 }
+        if i == 2 { return SHA256_K2 }
+        if i == 3 { return SHA256_K3 }
+        if i == 4 { return SHA256_K4 }
+        if i == 5 { return SHA256_K5 }
+        if i == 6 { return SHA256_K6 }
+        return SHA256_K7
+    }
+    if i < 16 {
+        if i == 8 { return SHA256_K8 }
+        if i == 9 { return SHA256_K9 }
+        if i == 10 { return SHA256_K10 }
+        if i == 11 { return SHA256_K11 }
+        if i == 12 { return SHA256_K12 }
+        if i == 13 { return SHA256_K13 }
+        if i == 14 { return SHA256_K14 }
+        return SHA256_K15
+    }
+    if i < 32 {
+        if i == 16 { return SHA256_K16 }
+        if i == 17 { return SHA256_K17 }
+        if i == 18 { return SHA256_K18 }
+        if i == 19 { return SHA256_K19 }
+        if i == 20 { return SHA256_K20 }
+        if i == 21 { return SHA256_K21 }
+        if i == 22 { return SHA256_K22 }
+        if i == 23 { return SHA256_K23 }
+        if i == 24 { return SHA256_K24 }
+        if i == 25 { return SHA256_K25 }
+        if i == 26 { return SHA256_K26 }
+        if i == 27 { return SHA256_K27 }
+        if i == 28 { return SHA256_K28 }
+        if i == 29 { return SHA256_K29 }
+        if i == 30 { return SHA256_K30 }
+        return SHA256_K31
+    }
+    if i == 32 { return SHA256_K32 }
+    if i == 33 { return SHA256_K33 }
+    if i == 34 { return SHA256_K34 }
+    if i == 35 { return SHA256_K35 }
+    if i == 36 { return SHA256_K36 }
+    if i == 37 { return SHA256_K37 }
+    if i == 38 { return SHA256_K38 }
+    if i == 39 { return SHA256_K39 }
+    if i == 40 { return SHA256_K40 }
+    if i == 41 { return SHA256_K41 }
+    if i == 42 { return SHA256_K42 }
+    if i == 43 { return SHA256_K43 }
+    if i == 44 { return SHA256_K44 }
+    if i == 45 { return SHA256_K45 }
+    if i == 46 { return SHA256_K46 }
+    if i == 47 { return SHA256_K47 }
+    if i == 48 { return SHA256_K48 }
+    if i == 49 { return SHA256_K49 }
+    if i == 50 { return SHA256_K50 }
+    if i == 51 { return SHA256_K51 }
+    if i == 52 { return SHA256_K52 }
+    if i == 53 { return SHA256_K53 }
+    if i == 54 { return SHA256_K54 }
+    if i == 55 { return SHA256_K55 }
+    if i == 56 { return SHA256_K56 }
+    if i == 57 { return SHA256_K57 }
+    if i == 58 { return SHA256_K58 }
+    if i == 59 { return SHA256_K59 }
+    if i == 60 { return SHA256_K60 }
+    if i == 61 { return SHA256_K61 }
+    if i == 62 { return SHA256_K62 }
+    return SHA256_K63
+}
+
+/// SHA-256 digest of a byte vector (0..255 per element, NUL-safe).
+pub fn sha256_vec(data: vec) -> vec {
+    n = len(data)
+    h0 = 1779033703
+    h1 = 3144134277
+    h2 = 1013904242
+    h3 = 2773480762
+    h4 = 1359893119
+    h5 = 2600822924
+    h6 = 528734635
+    h7 = 1541459225
+    total = n + 9
+    if total % 64 != 0 { total = total + (64 - total % 64) }
+    bitlo = (n * 8) & 4294967295
+    bithi = n / 536870912
+    block = 0
+    while block < total {
+        w = vec(64)
+        for i in 0..64 { push(w, 0) }
+        for i in 0..16 {
+            word = 0
+            for k in 0..4 {
+                idx = block + i * 4 + k
+                byte = 0
+                if idx < n {
+                    byte = data[idx]
+                } elif idx == n {
+                    byte = 128
+                } elif idx >= total - 8 {
+                    off = idx - (total - 8)
+                    if off < 4 { byte = (bithi >> (8 * (3 - off))) & 255 }
+                    else { byte = (bitlo >> (8 * (7 - off))) & 255 }
+                }
+                word = ((word << 8) | byte) & 4294967295
+            }
+            w[i] = word
+        }
+        for i in 16..64 {
+            w[i] = (sha_sig1(w[i - 2]) + w[i - 7] + sha_sig0(w[i - 15]) + w[i - 16]) & 4294967295
+        }
+        a = h0
+        b = h1
+        c = h2
+        d = h3
+        e = h4
+        f = h5
+        g = h6
+        h = h7
+        for i in 0..64 {
+            t1 = (h + sha_ep1(e) + sha_ch(e, f, g) + sha256_k(i) + w[i]) & 4294967295
+            t2 = (sha_ep0(a) + sha_maj(a, b, c)) & 4294967295
+            h = g
+            g = f
+            f = e
+            e = (d + t1) & 4294967295
+            d = c
+            c = b
+            b = a
+            a = (t1 + t2) & 4294967295
+        }
+        h0 = (h0 + a) & 4294967295
+        h1 = (h1 + b) & 4294967295
+        h2 = (h2 + c) & 4294967295
+        h3 = (h3 + d) & 4294967295
+        h4 = (h4 + e) & 4294967295
+        h5 = (h5 + f) & 4294967295
+        h6 = (h6 + g) & 4294967295
+        h7 = (h7 + h) & 4294967295
+        block = block + 64
+    }
+    out = vec(32)
+    for i in 0..32 { push(out, 0) }
+    hs = vec(8)
+    push(hs, h0)
+    push(hs, h1)
+    push(hs, h2)
+    push(hs, h3)
+    push(hs, h4)
+    push(hs, h5)
+    push(hs, h6)
+    push(hs, h7)
+    for i in 0..8 {
+        out[i * 4] = (hs[i] >> 24) & 255
+        out[i * 4 + 1] = (hs[i] >> 16) & 255
+        out[i * 4 + 2] = (hs[i] >> 8) & 255
+        out[i * 4 + 3] = hs[i] & 255
+    }
+    return out
+}
+
+/// SHA-256 digest of a byte string, returned as 32 byte values.
+pub fn sha256_bytes(data: string) -> vec {
+    v = vec(len(data))
+    for i in 0..len(data) { push(v, char_at(data, i)) }
+    return sha256_vec(v)
+}
+
+/// Lowercase hex encoding of a byte vector (for test vectors and debug output).
+pub fn hex_bytes(v: vec) -> string {
+    digits = "0123456789abcdef"
+    out = ""
+    for i in 0..len(v) {
+        b = v[i]
+        out += digits[(b >> 4) & 15..((b >> 4) & 15) + 1]
+        out += digits[b & 15..(b & 15) + 1]
+    }
+    return out
+}
+
+/// HMAC-SHA256 (RFC 2104) over byte vectors, NUL-safe.
+pub fn hmac_sha256_vec(key: vec, msg: vec) -> vec {
+    k = vec(0)
+    if len(key) > 64 {
+        k = sha256_vec(key)
+    } else {
+        for i in 0..len(key) { push(k, key[i]) }
+    }
+    while len(k) < 64 { push(k, 0) }
+    inner = vec(64)
+    outer = vec(64)
+    for i in 0..64 {
+        push(inner, k[i] ^ 54)
+        push(outer, k[i] ^ 92)
+    }
+    for i in 0..len(msg) { push(inner, msg[i]) }
+    inner_digest = sha256_vec(inner)
+    for i in 0..32 { push(outer, inner_digest[i]) }
+    return sha256_vec(outer)
+}
+
+/// HMAC-SHA256 with string key and message.
+pub fn hmac_sha256(key: string, msg: string) -> vec {
+    kv = vec(len(key))
+    for i in 0..len(key) { push(kv, char_at(key, i)) }
+    mv = vec(len(msg))
+    for i in 0..len(msg) { push(mv, char_at(msg, i)) }
+    return hmac_sha256_vec(kv, mv)
+}

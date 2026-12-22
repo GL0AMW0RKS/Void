@@ -1,0 +1,24 @@
+// These error codes belong to checked_length. They do not exit the process.
+fn checked_length(text: string) -> Result<int,int> {
+    empty: int = 1
+    reserved: int = 2
+    if len(text) == 0 { return err(empty) }
+    if text == "0" { return err(reserved) }
+    return ok(len(text))
+}
+
+fn score(text: string) -> Result<int,int> {
+    size: int = checked_length(text)?
+    return ok(size * 10)
+}
+
+fn show_score(text: string) {
+    match score(text) {
+        ok(points) => print("score ${points}"),
+        err(code) => print("error ${code}")
+    }
+}
+
+show_score("abc")
+show_score("")
+show_score("0")

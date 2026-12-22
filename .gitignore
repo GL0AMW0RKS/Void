@@ -1,0 +1,42 @@
+# Task tracking & web sites (excluded from source repo)
+docs/TASKS/
+web/
+web_void/
+
+# OS & editor junk
+.DS_Store
+Thumbs.db
+*.swp
+*.tmp
+
+# Scratch & backup artifacts
+backups/
+debug.log
+_t97.void
+x
+
+# Build outputs & compiled binaries
+build/
+dist/
+exe/
+nasm/
+*.o
+*.obj
+*.vir
+*.exe
+*.bin
+*.out
+__pycache__/
+*.pyc
+
+# Release installers & packages (published via GitHub Releases)
+Void-*-macOS.dmg
+Void-*-macOS.pkg
+Void-*-Linux.run
+Void-*-Windows-x64-Setup.exe
+Void-*-Windows-x64.exe
+Void-*-Windows-Kit.zip
+void-*.tar.gz
+void-*.zip
+*.tgz
+*.vsix

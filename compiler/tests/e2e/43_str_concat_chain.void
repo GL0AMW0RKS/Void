@@ -1,0 +1,6 @@
+greeting = "hello" + ", " + "world"
+print(greeting)
+print(greeting == "hello, world")
+long = greeting + "!"
+print(long)
+print(long == greeting)

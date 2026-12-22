@@ -1,0 +1,22 @@
+// `as int`: floats truncate, integer-like values (containers) pass through.
+f: float = 3.7
+print(f as int)
+neg: float = -2.9
+print(neg as int)
+
+x: int = 42
+print(x as int)
+
+m: {string: int} = map()
+m["a"] = 1
+addr: int = m as int
+print(addr > 0)
+
+l: list = list()
+push(l, 5)
+laddr: int = l as int
+print(laddr > 0)
+
+s: string = "abc"
+saddr: int = s as int
+print(saddr > 0)

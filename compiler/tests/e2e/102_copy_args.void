@@ -1,0 +1,9 @@
+items = [1, 2, 3]
+other = copy(items)
+other[1] = 8
+print(items[1])
+print(other[1])
+print(copy("abc"))
+av = args()
+print(len(av))
+print(av[1])
