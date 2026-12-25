@@ -1,0 +1,133 @@
+name: Build Void Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  unix-installers:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout release tag (SHA-256 compatible)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Install build dependencies
+        run: |
+          brew install nasm
+          arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
+      - name: Rebuild native hosts and macOS/Linux installers
+        run: bash scripts/build_release_unix.sh "$RUNNER_TEMP/void-unix-assets"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: void-unix-release
+          path: ${{ runner.temp }}/void-unix-assets/*
+          if-no-files-found: error
+
+  windows-installers:
+    needs: unix-installers
+    runs-on: windows-latest
+    steps:
+      - name: Checkout release tag (SHA-256 compatible)
+        shell: bash
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+      - uses: actions/download-artifact@v4
+        with:
+          name: void-unix-release
+          path: ${{ runner.temp }}/void-unix-assets
+      - name: Install build tools
+        shell: pwsh
+        run: |
+          choco install nasm -y
+          if (-not (Test-Path "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe")) { choco install innosetup -y }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build Win64 compiler from source
+        shell: cmd
+        run: |
+          if not exist build\obj mkdir build\obj
+          nasm -f win64 compiler\main.asm -o build\obj\main.obj || exit /b 1
+          nasm -f win64 compiler\parser.asm -o build\obj\parser.obj || exit /b 1
+          nasm -f win64 compiler\codegen.asm -o build\obj\codegen.obj || exit /b 1
+          nasm -f win64 compiler\pe.asm -o build\obj\pe.obj || exit /b 1
+          link /nologo /LARGEADDRESSAWARE:NO /subsystem:console /entry:_start /out:build\voidc.exe build\obj\main.obj build\obj\parser.obj build\obj\codegen.obj build\obj\pe.obj kernel32.lib || exit /b 1
+          build\voidc.exe examples\01_hello.void build\hello.exe || exit /b 1
+          build\hello.exe || exit /b 1
+      - name: Build Windows setup and prepare standalone compilers
+        shell: pwsh
+        run: |
+          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $source = Join-Path $env:RUNNER_TEMP "void-unix-assets\void-$version.zip"
+          $extracted = Join-Path $env:RUNNER_TEMP 'void-source-kit'
+          Expand-Archive $source $extracted
+          Move-Item (Join-Path $extracted "void-$version") dist
+          $assets = Join-Path $env:RUNNER_TEMP 'void-windows-assets'
+          New-Item -ItemType Directory -Force $assets | Out-Null
+          Copy-Item build\voidc.exe (Join-Path $assets "Void-$version-Windows-x64.exe")
+          Copy-Item dist\build\native\voidc-x86.exe (Join-Path $assets "Void-$version-Windows-x86.exe")
+          # The PE32 bootstrap uses input.void/output.exe in its working directory.
+          $smoke = Join-Path $env:RUNNER_TEMP 'void-x86-smoke'
+          New-Item -ItemType Directory -Force $smoke | Out-Null
+          Push-Location $smoke
+          try {
+            Set-Content -Encoding ascii input.void 'print("hello from x86 host!")'
+            & (Join-Path $assets "Void-$version-Windows-x86.exe")
+            if ($LASTEXITCODE -ne 0 -or -not (Test-Path output.exe)) { throw 'Win32 compiler smoke build failed' }
+            $result = (& .\output.exe | Out-String).Trim()
+            if ($LASTEXITCODE -ne 0 -or $result -ne 'hello from x86 host!') { throw "Win32 smoke output: $result" }
+          } finally { Pop-Location }
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" scripts\installers\void-windows.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item "Void-$version-Windows-x64-Setup.exe" $assets
+      - uses: actions/upload-artifact@v4
+        with:
+          name: void-windows-release
+          path: ${{ runner.temp }}/void-windows-assets/*
+          if-no-files-found: error
+
+  publish:
+    needs: [unix-installers, windows-installers]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: void-*-release
+          merge-multiple: true
+          path: release-assets
+      - name: Publish new release with checksums
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          cd release-assets
+          sha256sum * > SHA256SUMS.txt
+          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Void $version" --notes "Native compiler and linker updates, three-architecture instruction selection, State and runtime improvements, performance work, and rebuilt macOS/Linux/Windows distribution assets. See README and CHANGELOG for coverage and details." ./*
+          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets
+          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq '(.isDraft == false) and ((.assets | length) == 9)')" = true
+      - name: Remove explicitly superseded releases and tags after publication
+        if: github.ref_name == 'v1.1.1'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # One-time cleanup requested for this release. Never delete the new tag.
+          gh release delete v1.1.0 --repo "$GITHUB_REPOSITORY" --yes --cleanup-tag
+          for tag in v1.0.8 v1.0.7 v1.0.6; do
+            if gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$tag" >/dev/null 2>&1; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/git/refs/tags/$tag"
+            fi
+          done

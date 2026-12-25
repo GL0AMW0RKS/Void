@@ -2,7 +2,11 @@
 
 All notable changes to Void are documented in this file.
 
-## Unreleased
+## [1.1.1] - 2026-12-25
+
+### Compiler and platforms
+- Added native ARM64 host and linker paths, target and ABI models, IA-32/AMD64/AArch64 instruction selection, extended State VSI support, Win32 PE/COFF generation, and native archive and dynamic-library format work. Feature coverage and dependencies depend on the target and compilation path.
+- Expanded the cross-platform differential and regression suites; see `tools/check_u0_u12.py` and `tools/check_zero_legacy.py`.
 
 ### Performance
 - Phase 0: reproducible 20-run hyperfine benchmarks and Rust/Go reference cases. Apple M6 baseline: cold hello compile 141.947 ms, hot 143.882 ms, startup 1.461 ms, primes (100) 1.114 ms, sieve (10M) 228.985 ms, serial sum 27.328 ms, parallel sum 7.825 ms. Baseline recorded in `bench/baseline.json`.

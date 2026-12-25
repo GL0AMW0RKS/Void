@@ -1,33 +1,34 @@
 #!/usr/bin/env bash
-# Build native double-clickable installers for Void 1.1.0:
-#   - macOS : Void-1.1.0-macOS.pkg  (Installer.app GUI wizard, like Python)
-#             Void-1.1.0-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
-#   - Linux : Void-1.1.0-Linux.run  (Single-file self-extracting installer)
+# Build native double-clickable installers for Void 1.1.1:
+#   - macOS : Void-1.1.1-macOS.pkg  (Installer.app GUI wizard, like Python)
+#             Void-1.1.1-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
+#   - Linux : Void-1.1.1-Linux.run  (Single-file self-extracting installer)
 set -euo pipefail
+export COPYFILE_DISABLE=1
 
 cd "$(dirname "$0")/.."
-VERSION="1.1.0"
+VERSION="1.1.1"
 OUT_DIR="${1:-$PWD}"
 mkdir -p "$OUT_DIR"
 
-# 1. Ensure fresh dist/ and void-1.1.0.tar.gz
+# 1. Ensure fresh dist/ and void-1.1.1.tar.gz
 bash scripts/package.sh dist
 
 # 2. Build Linux single-file self-extracting installer (.run)
 LINUX_RUN="$OUT_DIR/Void-${VERSION}-Linux.run"
 cat >"$LINUX_RUN" <<'RUN_HEADER'
 #!/usr/bin/env bash
-# Void 1.1.0 Self-Extracting Installer for Linux / Unix
+# Void 1.1.1 Self-Extracting Installer for Linux / Unix
 set -euo pipefail
-echo "=== Void 1.1.0 Installer ==="
+echo "=== Void 1.1.1 Installer ==="
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$TMP_DIR"
-exec "$TMP_DIR/void-1.1.0/install.sh" "$@"
+exec "$TMP_DIR/void-1.1.1/install.sh" "$@"
 __ARCHIVE_BELOW__
 RUN_HEADER
-cat void-1.1.0.tar.gz >> "$LINUX_RUN"
+cat void-1.1.1.tar.gz >> "$LINUX_RUN"
 chmod +x "$LINUX_RUN"
 echo "[ok] Built Linux self-extracting installer: $LINUX_RUN"
 
@@ -56,7 +57,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
         cp build/native/voidlink-arm64 build/native/void-template-arm64 build/native/void-template-arm64-threads build/native/void-template-arm64-objects build/native/void-template-arm64-objects-threads build/native/void-template-arm64-state build/native/void-template-arm64-state-threads build/native/runtime-elf-arm64.o build/native/syscalls-elf-arm64.o build/native/syscalls-elf-arm64-threads.o build/native/elf-start-arm64.o "$PAYLOAD/usr/local/void/build/native/"
     fi
     cp build/native/runtime-{arm64,x86_64}{,-threads}.o "$PAYLOAD/usr/local/void/build/native/"
-    for bin in voidc-macos void-lower voidc-fused voidc-macos-arm64 void-lower-arm64 void-plan void-tools-arm64 void-state-arm64 void-state-vsi-arm64 void-state-vsi-x86-0 void-state-vsi-x86-1; do
+    for bin in voidc-macos void-x64 void-win32 void-lower voidc-fused voidc-macos-arm64 void-lower-arm64 void-plan void-tools-arm64 void-state-arm64 void-state-vsi-arm64 void-state-vsi-x86-0 void-state-vsi-x86-1; do
         if [[ -f "build/native/$bin" ]]; then
             cp "build/native/$bin" "$PAYLOAD/usr/local/void/build/native/"
         fi
@@ -75,7 +76,7 @@ set -euo pipefail
 LOG="/tmp/void-install.log"
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== Void 1.1.0 macOS postinstall ($(date)) ==="
+echo "=== Void 1.1.1 macOS postinstall ($(date)) ==="
 ARCH="$(uname -m)"
 CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -142,7 +143,7 @@ else
     bash /usr/local/void/scripts/install_editor_support.sh "$HOME" || true
 fi
 
-echo "Void 1.1.0 installation complete."
+echo "Void 1.1.1 installation complete."
 exit 0
 POSTINSTALL
     chmod +x "$SCRIPTS/postinstall"

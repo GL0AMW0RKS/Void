@@ -1,13 +1,13 @@
-# Void 1.1
+# Void 1.1.1
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/targets-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Web-purple.svg)](docs/PLATFORMS.md)
 
-**A self-contained, statically typed programming language with a zero-LLVM native compiler written in assembly, a 22-module batteries-included standard library, and a built-in Structure-of-Arrays (SoA) state engine.**
+**A self-contained, statically typed programming language with a zero-LLVM native compiler built in Void and handwritten assembly, a 22-module batteries-included standard library, and a built-in Structure-of-Arrays (SoA) state engine.**
 
-> **No LLVM. No C toolchain required. One tiny toolchain targeting macOS (arm64 / x86_64), Linux (x86_64 / arm64), Windows (PE32+ x64), and Web (`--target=web`).**
+> **No LLVM. Direct native machine-code generation with a self-hosted compiler and linker architecture. Targets include macOS (arm64 / x86_64), Linux (x86_64 / arm64), Windows (PE32+ x64 / PE32 x86), and Web (`--target=web`). Some source-build, bootstrap, and foreign-language linkage paths still require platform tools.**
 
 <!-- TODO: Replace with a 15-second terminal recording GIF (e.g. recorded via vhs or asciinema) showing: voidc new -> voidc run -> voidc build --target=web -->
 <!-- ![Void Demo](docs/assets/demo.gif) -->
@@ -20,9 +20,9 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 
 **Void is designed for instant native compilation, expressive static typing, and zero-dependency full-stack shipping:**
 
-| Capability | **Void 1.0** | Rust | Zig | Go |
+| Capability | **Void 1.1.1** | Rust | Zig | Go |
 |---|---|---|---|---|
-| **Compiler Backend** | **Direct native assembly** (`elf.asm` / `pe.asm` / `codegen.asm`, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
+| **Compiler Backend** | **Self-hosted IR + native machine code** (AArch64 / AMD64 / IA-32, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
 | **Algebraic `enum` + Exhaustive `match` + `Result<T, E>` (`?`)** | **Yes** | Yes | Partial (tagged unions) | No |
 | **Built-in Data-Oriented SoA Engine (`state`/`query`/`each`)** | **Yes (first-class syntax)** | External crate (ECS) | Manual | Manual |
 | **Batteries-Included TLS 1.3 + HTTP + WS + Embedded SQL + UI** | **Yes (22 stdlib modules)** | External crates | External packages | Partial (no SQL/UI) |
@@ -34,7 +34,7 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 ## Benchmarks & Proof (Reproducible)
 
 > Performance limits and benchmark context are documented in [`docs/PERFORMANCE_CEILING.md`](docs/PERFORMANCE_CEILING.md).
-> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · voidc 1.0.0 (native Void), rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using a local installed Native ARM64 launcher.
+> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · pre-release compiler identifying itself as voidc 1.0.0, rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using a local installed Native ARM64 launcher.
 
 | Benchmark | Void | Rust | Go |
 |---|---:|---:|---:|
@@ -53,7 +53,7 @@ python3 bench/run.py
 VOIDC=/path/to/installed/voidc python3 bench/run.py
 ```
 
-See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
+These are workload-specific pre-release measurements, not a guarantee of performance on every program or platform. See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
 
 ---
 
@@ -62,25 +62,41 @@ See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorith
 Void is **not** a transpiler wrapper or thin scripting shell. Its native compiler pipeline lives directly in [`compiler/`](compiler/) and emits executable machine code and object formats from scratch:
 
 ```text
-  .void source
+  .void source / project
        │
        ▼
-  [Parser & Surface Frontend]   compiler/parser.asm, compiler/surface.inc
+  Checked frontend & typed IR    compiler/unix/native_parser_arm64.void
+       │                          compiler/ir/ + compiler/state/ir/
+       ▼
+  Optimization & register allocation
+       │
+       ├──► AArch64 (NEON)       compiler/ir/isel_a64.inc
+       ├──► AMD64 (SSE2)        compiler/ir/isel_x64.inc, isel_win64.inc
+       └──► IA-32               compiler/ir/isel_ia32.inc, compiler/win32/
        │
        ▼
-  [Typed Void IR & Passes]      compiler/void_ir.asm, compiler/late_types.inc, compiler/state/
-       │
-       ▼
-  [Native Codegen]              compiler/codegen.asm, compiler/width_codegen.inc
-       │
-       ├──► ELF64 (Linux)       compiler/elf.asm
-       ├──► PE32+ (Windows)     compiler/pe.asm, compiler/win_extern.inc
-       ├──► Mach-O (macOS)      compiler/unix/
-       └──► Web Target          --target=web
+  Native object/linker formats  tools/voidlink/ + compiler/x64/ + compiler/win32/
+       ├──► Mach-O (macOS)
+       ├──► ELF (Linux)
+       ├──► PE/COFF (Windows)
+       └──► Web target (separate emitter)
 ```
 
+The original assembly compiler remains a bootstrap and compatibility implementation. Native linker and optimization coverage varies by target and language construct; consult the [platform guide](docs/PLATFORMS.md), [performance implementation](docs/PERFORMANCE_IMPLEMENTATION.md), and [Zero-Legacy audit](docs/ZERO_LEGACY_AUDIT.md) for scope and verification details.
+
+| Target | Machine code / format | Status |
+|---|---|---|
+| macOS Apple Silicon | AArch64 / Mach-O | Native frontend, lowerer and direct linker paths; separate native State support |
+| macOS Intel | AMD64 / Mach-O | Native output; bootstrap and newer x64 backend paths |
+| Linux ARM64 | AArch64 / ELF | Cross-bootstrap native compiler kit; native linker and State host paths |
+| Linux x64 | AMD64 / ELF | Native output, newer x64 backend plus compatibility paths |
+| Windows x64 | AMD64 / PE32+ | PE emitter and Win64 ABI work; Windows installer |
+| Windows x86 | IA-32 / PE32, COFF | New compiler and bootstrap host; coverage still under verification |
+
+A successful build for a target does not establish complete language, ABI, dynamic-library, or optimization parity across all six platforms.
+
 - Deep-dive documentation: [`docs/compiler_architecture_asm.md`](docs/compiler_architecture_asm.md) | [`docs/implementation_architecture.md`](docs/implementation_architecture.md) | [`docs/void_specification.md`](docs/void_specification.md)
-- Continuous Integration: Every push is verified by [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+- Continuous Integration: Every push triggers [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 
 ---
 
@@ -88,8 +104,8 @@ Void is **not** a transpiler wrapper or thin scripting shell. Its native compile
 
 | Layer | Technology |
 |---|---|
-| Compiler core | Handwritten x86-64 assembly in NASM syntax: parser, semantic checks, optimization passes, native code generation, and PE/ELF/Mach-O writers |
-| Unix and ARM64 backend | Void-source front ends under `compiler/unix/lower/`, plus a small assembly syscall layer and a C linking step |
+| Compiler core | Self-hosted Void frontends, IR optimizers, register allocation and native emitters, alongside the handwritten assembly bootstrap |
+| Unix and ARM64 backend | Native AArch64 frontend/lowerer, direct Mach-O and ELF linkers, plus Unix runtime and syscall layer; platform tooling for bootstrap and supported interop paths |
 | Runtime | Assembly runtime injected into Win64 PE images; pure Void runtime plus assembly syscalls on Unix; no LLVM, CRT, GC, or unwind tables |
 | Standard library | Void modules under `stdlib/std/` |
 | Generated programs | Standalone native binaries or Web output; no bundled runtime |
@@ -103,7 +119,7 @@ Void is **not** a transpiler wrapper or thin scripting shell. Its native compile
 
 ### At runtime
 
-- **`voidc` binaries**: standalone. No LLVM, Python, Node.js, C runtime, GC, or compiler toolchain is needed to run the compiler.
+- **`voidc` binaries**: standalone. No LLVM, Python, Node.js, or GC is required by the native compiler executable. Bootstrap and compatibility compilation paths may require platform tools.
 - **Generated programs**: native executables; they require only the target OS interface (system calls on Linux/macOS, `kernel32` on Windows, or `libc` when using Unix C interop).
 - **npm distribution**: Node.js **>=16** for the npm wrapper declared in `package.json`. The compiler it launches is a native binary.
 
@@ -115,7 +131,7 @@ Void is **not** a transpiler wrapper or thin scripting shell. Its native compile
 | **Bash** | Unix build, test, and packaging scripts | Used by `scripts/build_unix.sh`, `scripts/build_lower.sh`, and CI |
 | **C compiler (`cc`, Clang or GCC)** | Unix lowerer build and C interop examples | The Win64 compiler is built with MSVC instead |
 | **MSVC Build Tools and Windows SDK** (`link.exe`, `kernel32.lib`) | Building `voidc.exe` on Windows | Required for Win64 source builds; see `.github/workflows/ci.yml` |
-| **Rosetta 2** | Running the x86-64 host compiler on Apple Silicon | The native ARM64 backend still uses an x86-64 host `voidc` binary; Rosetta 2 is required on arm64 macOS |
+| **Rosetta 2** | Running the x86-64 host compiler on Apple Silicon | Needed for the x86-64 bootstrap and compatibility paths; the prebuilt ARM64 frontend and linker execute natively on Apple Silicon |
 | **Node.js >=16** | npm package, JavaScript/TypeScript bindings, optional local website | Not required for the native compiler or its output |
 | **Python 3 + `unicorn` + `capstone`** | Emulator test suite and performance benchmarks | Development-only; install with `python3 -m pip install unicorn capstone` |
 | **gdb** | Optional Linux debug/crash checks | Used by some CI/diagnostic paths |
@@ -126,6 +142,8 @@ Void is **not** a transpiler wrapper or thin scripting shell. Its native compile
 ---
 
 ## Install
+
+Download the latest release assets and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/GL0AMW0RKS/Void/releases/latest).
 
 ### Via npm (macOS, Linux, Windows)
 
@@ -142,9 +160,9 @@ voidc setup-ide
 
 ### Native Installers
 
-- **macOS**: Download `Void-1.1.0-macOS.dmg` or `Void-1.1.0-macOS.pkg`
-- **Linux**: Download and run `Void-1.1.0-Linux.run`
-- **Windows**: Download and run `Void-1.1.0-Windows-x64-Setup.exe`
+- **macOS**: Download `Void-1.1.1-macOS.dmg` or `Void-1.1.1-macOS.pkg`
+- **Linux**: Download and run `Void-1.1.1-Linux.run`
+- **Windows**: Download and run `Void-1.1.1-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
 
 All installers and standalone compiler binaries are published on [GitHub Releases](https://github.com/GL0AMW0RKS/Void/releases).
 
@@ -162,6 +180,11 @@ Build the Unix host compiler from a checkout:
 
 ```bash
 bash scripts/build_unix.sh
+bash scripts/build_lower.sh
+bash scripts/build_runtime.sh
+# Apple Silicon native frontend and linker:
+bash scripts/build_lower_arm64.sh
+bash scripts/build_native_linker.sh
 scripts/voidc version
 ```
 
@@ -209,6 +232,9 @@ Browse runnable samples in [`examples/`](examples/) (`01_hello.void` through `13
 - [Language Specification](docs/void_specification.md) & [Syntax Reference](docs/SYNTAX.md)
 - [Compiler Architecture (Assembly)](docs/compiler_architecture_asm.md)
 - [Platform Support](docs/PLATFORMS.md)
+- [ARM64 Backend](docs/ARM64_BACKEND_STATUS.md)
+- [Performance Implementation](docs/PERFORMANCE_IMPLEMENTATION.md)
+- [Zero-Legacy Audit](docs/ZERO_LEGACY_AUDIT.md)
 - [Changelog](CHANGELOG.md)
 
 ---

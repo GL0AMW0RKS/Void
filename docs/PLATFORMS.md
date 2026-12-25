@@ -109,4 +109,4 @@ scripts/voidc state-ir input.vsi output.o elf-object --symbol main
 # Symbolic external calls require a validated --symbols map.tsv.
 ```
 
-The source/installer kit includes the native frontend sources/templates and build scripts. npm payloads include those sources and scripts plus the host executables when built for the package. The current main branch does not contain the historical root installer templates. To build a legacy installer kit, provide an existing verified template directory explicitly: `VOID_INSTALLER_TEMPLATE_DIR=/path/to/templates bash scripts/package.sh /path/to/output`. No deleted root templates are restored automatically.
+The source/installer kit includes the native frontend sources/templates and build scripts. npm payloads include those sources and scripts plus the host executables when built for the package. Release installer templates live under `scripts/installers/templates/`, not the repository root. To override them with a verified custom template directory, use `VOID_INSTALLER_TEMPLATE_DIR=/path/to/templates bash scripts/package.sh /path/to/output`.

@@ -1,7 +1,7 @@
 {
   "name": "void-lang",
-  "version": "1.1.0",
-  "description": "Void 1.0 programming language — self-contained zero-LLVM native compiler, 22+ module standard library, SoA state engine, and full-stack toolchain",
+  "version": "1.1.1",
+  "description": "Void 1.0 programming language \u2014 self-contained zero-LLVM native compiler, 22+ module standard library, SoA state engine, and full-stack toolchain",
   "homepage": "https://github.com/GL0AMW0RKS/Void#readme",
   "repository": {
     "type": "git",
@@ -115,7 +115,10 @@
     "tools/experimental/arm64_object_writer.py",
     "tools/experimental/ARM64_STATE.md",
     "docs/PLATFORMS.md",
-    "docs/ARM64_BACKEND_STATUS.md"
+    "docs/ARM64_BACKEND_STATUS.md",
+    "build/native/voidc-x86.exe",
+    "build/native/void-x64",
+    "build/native/void-win32"
   ],
   "engines": {
     "node": ">=16"

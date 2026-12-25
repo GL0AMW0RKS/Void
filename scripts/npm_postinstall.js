@@ -46,6 +46,8 @@ if (process.platform !== "win32") {
     "scripts/package_arm64_code.sh",
     "scripts/package_arm64_object_native.sh",
     "build/native/voidc-macos",
+    "build/native/void-x64",
+    "build/native/void-win32",
     "build/native/voidc-linux",
     "build/native/void-lower",
     "build/native/voidc-fused",

@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Build a relocatable Unix source kit plus the Windows compiler objects.
 set -euo pipefail
+export COPYFILE_DISABLE=1
 cd "$(dirname "$0")/.."
 dest=${1:-dist}
 mkdir -p "$dest"
@@ -11,14 +12,11 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage"/{scripts,tools/state_bench,tools/experimental,tools/voidlink,build/native}
 bash scripts/assemble_win64.sh
 cp build/obj/{main,parser,codegen,pe}.obj "$stage/"
-if [[ -f build/native/voidc-x86.exe ]]; then
-    cp build/native/voidc-x86.exe "$stage/build/native/voidc-x86.exe"
-fi
 cp -R compiler examples docs stdlib vscode-void "$stage/"
 cp LICENSE NOTICE CHANGELOG.md "$stage/"
-# Main no longer tracks legacy root installer templates. Accept an explicit
-# existing template directory without restoring removed repo files.
-templates=${VOID_INSTALLER_TEMPLATE_DIR:-"$PWD"}
+# Installer templates live under scripts/installers; an explicit verified
+# template directory can be used for custom distribution builds.
+templates=${VOID_INSTALLER_TEMPLATE_DIR:-"$PWD/scripts/installers/templates"}
 for installer in install.sh install.ps1 uninstall.sh; do
     [[ -f "$templates/$installer" ]] || {
         echo "Missing $templates/$installer. Set VOID_INSTALLER_TEMPLATE_DIR to a verified existing installer template directory." >&2
@@ -48,7 +46,7 @@ chmod +x "$stage/scripts/install_editor_support.sh"
 find "$stage" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$stage" -name '.DS_Store' -delete
 cat >"$stage/README.md" <<'DOC'
-# Void 1.1.0
+# Void 1.1.1
 
 ## One-Command Install (Auto-Detects & Installs Dependencies)
 
@@ -86,6 +84,10 @@ if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
 fi
 # Ship clean source, installers, and Win64 objects. Build host-specific executables on install.
 rm -rf "$stage/build"
+if [[ -f build/native/voidc-x86.exe ]]; then
+    mkdir -p "$stage/build/native"
+    cp build/native/voidc-x86.exe "$stage/build/native/voidc-x86.exe"
+fi
 # Include a native ARM64 Linux kit when the release build provides one.
 if [[ -x build/native/voidc-linux-arm64 ]]; then
     mkdir -p "$stage/build/native"
@@ -103,17 +105,17 @@ cp -R "$stage/." "$dest/"
 
 # Create ready-to-distribute archives alongside dist/
 archive_root="$(dirname "$dest")"
-tar_path="$archive_root/void-1.1.0.tar.gz"
-zip_path="$archive_root/void-1.1.0.zip"
+tar_path="$archive_root/void-1.1.1.tar.gz"
+zip_path="$archive_root/void-1.1.1.zip"
 tmp_arc="$(mktemp -d)"
 trap 'rm -rf "$stage" "$tmp_arc"' EXIT
-cp -R "$dest" "$tmp_arc/void-1.1.0"
-(cd "$tmp_arc" && tar -czf "$tar_path" void-1.1.0)
+cp -R "$dest" "$tmp_arc/void-1.1.1"
+(cd "$tmp_arc" && tar -czf "$tar_path" void-1.1.1)
 if command -v zip >/dev/null 2>&1; then
     rm -f "$zip_path"
-    (cd "$tmp_arc" && zip -qr "$zip_path" void-1.1.0)
+    (cd "$tmp_arc" && zip -qr "$zip_path" void-1.1.1)
 fi
-echo "Void 1.1.0 installer kit ready:"
+echo "Void 1.1.1 installer kit ready:"
 echo "  directory : $dest"
 echo "  tar.gz    : $tar_path"
 [[ -f "$zip_path" ]] && echo "  zip       : $zip_path" || true
