@@ -23,6 +23,9 @@ if [[ $(cd "$prefix" && pwd) != "$root" ]]; then
         [[ ! -e $root/$item ]] || cp -R "$root/$item" "$prefix/"
     done
 fi
+# ZIP extraction and artifact transfers can discard the executable mode.
+# Restore it during installation, before the first ordinary-user invocation.
+chmod a+x "$prefix/scripts/voidc" "$prefix/build/native/"{voidc-linux-arm64,void-lower-linux-arm64,voidlink-linux-arm64,void-tools-linux-arm64,void-state-linux-arm64,void-state-vsi-linux-arm64}
 "$prefix/scripts/voidc" version
 hello=$(mktemp -d)
 trap 'rm -rf "$hello"' EXIT
