@@ -169,10 +169,6 @@ jobs:
 
           echo "Inspecting ARM64 object files"
           file cross_arm64/*.o
-          bash scripts/build_linux_arm64_host.sh
-          bash scripts/build_state_native_runtime.sh
-          mkdir -p cross_arm64/native-kit
-          cp build/native/{voidc-linux-arm64,void-lower-linux-arm64,voidlink-linux-arm64,void-tools-linux-arm64,void-state-linux-arm64,void-state-vsi-linux-arm64,runtime-elf-arm64.o,syscalls-elf-arm64.o,syscalls-elf-arm64-threads.o,elf-start-arm64.o,state-wrapper-elf-arm64.o,state-runtime-elf-arm64.o} cross_arm64/native-kit/
 
           for name in hello map_for_in union; do
             echo "Linking ${name} with VOID runtime and syscall layer"
