@@ -383,38 +383,6 @@ fn write_elf64_x64(code: vec, out_path: string) {
     voidrt_write_bytes(out_path, img as int)
 }
 
-/// Emit standalone macOS Intel x86-64 Mach-O executable (CPU_TYPE_X86_64 = 0x01000007)
-fn write_macho64_x64(code: vec, out_path: string) {
-    text_off = 4096
-    seg_sz = align_up(text_off + len(code), 4096)
-    img = vec(seg_sz + 16)
-    // mach_header_64 (32 bytes): MH_MAGIC_64, CPU_TYPE_X86_64, CPU_SUBTYPE_ALL, MH_EXECUTE=2, 3 cmds
-    cmd_sz = 72 + 152 + 184
-    u32(img, 0xfeedfacf) u32(img, 0x01000007) u32(img, 3) u32(img, 2)
-    u32(img, 3) u32(img, cmd_sz) u32(img, 1) u32(img, 0)
-    // LC_SEGMENT_64 __PAGEZERO (72 bytes)
-    u32(img, 25) u32(img, 72)
-    cstr(img, "__PAGEZERO") zeros(img, 5)
-    u64(img, 0) u64(img, 0x100000000) u64(img, 0) u64(img, 0) u32(img, 0) u32(img, 0) u32(img, 0) u32(img, 0)
-    // LC_SEGMENT_64 __TEXT (152 bytes)
-    u32(img, 25) u32(img, 152)
-    cstr(img, "__TEXT") zeros(img, 9)
-    u64(img, 0x100000000) u64(img, seg_sz) u64(img, 0) u64(img, seg_sz) u32(img, 7) u32(img, 5) u32(img, 1) u32(img, 0)
-    // section __text (80 bytes)
-    cstr(img, "__text") zeros(img, 9)
-    cstr(img, "__TEXT") zeros(img, 9)
-    u64(img, 0x100001000) u64(img, len(code)) u32(img, text_off) u32(img, 4) u32(img, 0) u32(img, 0) u32(img, 0x80000400) u32(img, 0) u32(img, 0) u32(img, 0)
-    // LC_UNIXTHREAD (184 bytes: cmd=5, cmdsize=184, flavor=4 x86_THREAD_STATE64, count=42, rip at reg 16)
-    u32(img, 5) u32(img, 184) u32(img, 4) u32(img, 42)
-    zeros(img, 128) // 16 regs * 8
-    u64(img, 0x100001000) // RIP
-    zeros(img, 32)  // rflags, cs, fs, gs
-    while len(img) < text_off { push(img, 0) }
-    for i in 0..len(code) { push(img, code[i] & 255) }
-    while len(img) < seg_sz { push(img, 0) }
-    voidrt_write_bytes(out_path, img as int)
-}
-
 /// Emit standalone Windows x64 PE32+ executable (Machine 0x8664, Magic 0x020B, kernel32 IAT at 0x140002000)
 fn write_pe64_x64(code: vec, out_path: string) {
     // Build .rdata with 64-bit IAT (0x2000), Import Dir (0x2040), ILT (0x2080), Hint/Names
@@ -473,13 +441,423 @@ fn write_pe64_x64(code: vec, out_path: string) {
     voidrt_write_bytes(out_path, img as int)
 }
 
+// Native SysV x86-64 macro encoder. The executable template contains the actual
+// Void runtime; text, data references and call relocations are resolved here.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_open(path: string,mode: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn lseek(fd: int,offset: int,whence: int) -> int
+extern fn CC_SHA256(data: int,n: int,digest: int) -> int
+extern fn exit(code: int) -> int
+
+mx_img: int=0
+mx_size: int=0
+mx_base: int=0
+mx_start: int=0
+mx_limit: int=0
+mx_signature: int=0
+mx_names: vec=vec()
+mx_values: vec=vec()
+mx_slots: vec=vec()
+mx_global_bytes: int=0
+mx_global_limit: int=0
+
+fn mx_hash(name: string) -> int {
+    h=2166136261 n=len(name) p=name as int
+    for i in 0..n {h=((h^vos_get(p+i))*16777619)&4294967295}
+    return h
+}
+fn mx_sym_index(name: string) -> int {
+    mask=len(mx_slots)-1 i=mx_hash(name)&mask
+    while mx_slots[i]!=0 {
+        k=mx_slots[i]-1 if (mx_names[k] as string)==name {return k+1}
+        i=(i+1)&mask
+    }
+    return 0
+}
+fn mx_sym_rehash(n: int) {
+    slots=vec(n) for i in 0..n {push(slots,0)}
+    mx_slots=slots mask=n-1
+    for k in 0..len(mx_names) {
+        i=mx_hash(mx_names[k] as string)&mask
+        while mx_slots[i]!=0 {i=(i+1)&mask}
+        mx_slots[i]=k+1
+    }
+}
+fn mx_sym_set(name: string,val: int) {
+    if len(mx_slots)==0 {mx_sym_rehash(256)}
+    k=mx_sym_index(name) if k!=0 {mx_values[k-1]=val return 0}
+    if len(mx_names)*2>=len(mx_slots) {mx_sym_rehash(len(mx_slots)*2)}
+    mask=len(mx_slots)-1 i=mx_hash(name)&mask
+    while mx_slots[i]!=0 {i=(i+1)&mask}
+    push(mx_names,name) push(mx_values,val) mx_slots[i]=len(mx_names)
+    return 0
+}
+fn mx_sym_get(name: string) -> int {k=mx_sym_index(name) if k==0 {return 0} return mx_values[k-1]}
+
+mx_fix_pos: vec=vec()
+mx_fix_name: vec=vec()
+mx_fix_add: vec=vec()
+
+fn mx_u32(p: int) -> int => vos_word(p)&4294967295
+fn mx_be32(p: int) -> int => (vos_get(p)<<24)|(vos_get(p+1)<<16)|(vos_get(p+2)<<8)|vos_get(p+3)
+fn mx_load(path: string) {
+    fd=vos_open(path,0)
+    mx_size=lseek(fd,0,2)
+    lseek(fd,0,0)
+    mx_img=vos_map(mx_size+16)
+    done=0
+    while done<mx_size { done+=vos_read(fd,mx_img+done,mx_size-done) }
+    vos_close(fd)
+    cur=mx_img+32
+    symoff=0 nsyms=0 stroff=0
+    for i in 0..mx_u32(mx_img+16) {
+        cmd=mx_u32(cur)
+        if cmd==25 && ((cur+8) as string)=="__TEXT" { mx_base=vos_word(cur+24) }
+        if cmd==2 { symoff=mx_u32(cur+8) nsyms=mx_u32(cur+12) stroff=mx_u32(cur+16) }
+        if cmd==29 { mx_signature=mx_img+mx_u32(cur+8) }
+        cur+=mx_u32(cur+4)
+    }
+    for i in 0..nsyms {
+        sym=mx_img+symoff+i*16
+        if (vos_get(sym+4)&14)==14 {
+            ptr=mx_img+stroff+mx_u32(sym)
+            if vos_get(ptr)==95 { mx_sym_set((ptr+1) as string,vos_word(sym+8)) }
+        }
+    }
+    mx_start=mx_sym_get("main")
+    mx_limit=mx_sym_get("void_payload_end")-mx_start
+    mx_sym_set("Lglobals",mx_sym_get("void_user_globals"))
+    mx_global_limit=mx_sym_get("void_user_globals_end")-mx_sym_get("Lglobals")
+}
+fn mx_fix(b: vec,name: string,add: int) {
+    push(mx_fix_pos,len(b)) push(mx_fix_name,name) push(mx_fix_add,add) u32(b,0)
+}
+fn mx_jump(b: vec,op: int,label: string) {
+    if op==233 || op==232 { u8(b,op) } else { u8(b,15) u8(b,128+op) }
+    mx_fix(b,label,0)
+}
+fn mx_mem(b: vec,op: int,r: int,base: int,disp: int) {
+    rex(b,1,r,base) u8(b,op) u8(b,128|((r&7)<<3)|(base&7))
+    if (base&7)==4 { u8(b,36) }
+    u32(b,disp)
+}
+fn mx_rip(b: vec,op: int,r: int,name: string,off: int) {
+    rex(b,1,r,5) u8(b,op) u8(b,((r&7)<<3)|5) mx_fix(b,name,off)
+}
+fn mx_inc(b: vec,r: int,sub: int) { rex(b,1,0,r) u8(b,255) u8(b,192|(sub<<3)|(r&7)) }
+fn mx_imm(b: vec,r: int,sub: int,n: int) { rex(b,1,0,r) u8(b,129) u8(b,192|(sub<<3)|(r&7)) u32(b,n) }
+fn mx_shift(b: vec,r: int,sub: int,n: int) { rex(b,1,0,r) u8(b,193) u8(b,192|(sub<<3)|(r&7)) u8(b,n) }
+fn mx_set(b: vec,cc: int) { u8(b,15) u8(b,144+cc) u8(b,192) u8(b,15) u8(b,182) u8(b,192) }
+fn mx_bool(b: vec,r: int,d: int) { x64_alu_rr(b,133,r,r) mx_set(b,5) x64_mov_rr(b,d,0) }
+fn mx_xmm_mem(b: vec,store: int,x: int,base: int,disp: int) {
+    if store==1 { u8(b,102) } else { u8(b,243) }
+    rex(b,0,x,base) u8(b,15)
+    if store==1 { u8(b,214) } else { u8(b,126) }
+    u8(b,128|((x&7)<<3)|(base&7)) if (base&7)==4 { u8(b,36) } u32(b,disp)
+}
+fn mx_xmm_gpr(b: vec,store: int,x: int,r: int) {
+    u8(b,102) rex(b,1,x,r) u8(b,15)
+    if store==1 { u8(b,126) } else { u8(b,110) }
+    u8(b,192|((x&7)<<3)|(r&7))
+}
+fn mx_fp_op(b: vec,op: int,rd: int,l: int,r: int) {
+    mx_xmm_gpr(b,0,0,l) mx_xmm_gpr(b,0,1,r)
+    if op<=4 {
+        v=88 if op==2 {v=92} if op==3 {v=89} if op==4 {v=94}
+        u8(b,242) u8(b,15) u8(b,v) u8(b,193) mx_xmm_gpr(b,1,0,rd)
+    } else {
+        u8(b,102) u8(b,15) u8(b,46) u8(b,193)
+        cc=4 if op==6 {cc=5} if op==7 {cc=2} if op==8 {cc=6} if op==9 {cc=7} if op==10 {cc=3}
+        mx_set(b,cc) x64_mov_rr(b,rd,0)
+    }
+}
+fn mx_width(b: vec,t: int) {
+    if t==20 { u8(b,72) u8(b,15) u8(b,190) u8(b,192) }
+    if t==21 { u8(b,72) u8(b,15) u8(b,191) u8(b,192) }
+    if t==22 { u8(b,72) u8(b,99) u8(b,192) }
+    if t==23 { u8(b,15) u8(b,182) u8(b,192) }
+    if t==24 { u8(b,15) u8(b,183) u8(b,192) }
+    if t==25 { u8(b,137) u8(b,192) }
+}
+fn mx_bin(b: vec,op: int,unsigned: int) {
+    if op==1 { x64_alu_rr(b,1,0,1) }
+    else if op==2 { x64_alu_rr(b,41,0,1) }
+    else if op==3 { x64_imul_rr(b,0,1) }
+    else if op==4 || op==11 {
+        if unsigned==1 { x64_alu_rr(b,49,2,2) } else { u8(b,72) u8(b,153) }
+        u8(b,72) u8(b,247) if unsigned==1 {u8(b,241)} else {u8(b,249)}
+        if op==11 { x64_mov_rr(b,0,2) }
+    } else if op>=5 && op<=10 {
+        x64_alu_rr(b,57,0,1)
+        cc=4 if op==6 {cc=5}
+        if unsigned==1 { if op==7 {cc=2} if op==8 {cc=6} if op==9 {cc=7} if op==10 {cc=3} }
+        else { if op==7 {cc=12} if op==8 {cc=14} if op==9 {cc=15} if op==10 {cc=13} }
+        mx_set(b,cc)
+    } else if op==12 { x64_alu_rr(b,33,0,1) }
+    else if op==13 { x64_alu_rr(b,9,0,1) }
+    else if op==14 { x64_alu_rr(b,49,0,1) }
+    else if op==15 || op==16 { u8(b,72) u8(b,211) if op==15 {u8(b,224)} else if unsigned==1 {u8(b,232)} else {u8(b,248)} }
+}
+fn mx_argreg(i: int) -> int { if i==0 {return 7} if i==1 {return 6} if i==2 {return 2} if i==3 {return 1} if i==4 {return 8} return 9 }
+fn mx_num(a: vec,i: int) -> int => parse_i64(a[i] as string)
+fn mx_reg(a: vec,i: int) -> int => reg_id(a[i] as string)
+fn mx_label(a: vec,i: int) -> string => "Lv"+(a[i] as string)
+fn mx_call(b: vec,name: string,n: int,fp: int) { u8(b,184) u32(b,fp) mx_jump(b,232,name) if n!=0 {x64_add_rsp(b,n)} }
+fn mx_vector(b: vec,op: string) {
+    if op=="LinVecLength" { mx_mem(b,139,0,7,0) }
+    else if op=="LinVecGet" {
+        // cmp rsi,[rdi]; jb +2; ud2; mov rax,[rdi+16]; mov rax,[rax+rsi*8]
+        mx_mem(b,59,6,7,0) u8(b,114) u8(b,2) u8(b,15) u8(b,11)
+        mx_mem(b,139,0,7,16) u8(b,72) u8(b,139) u8(b,4) u8(b,240)
+    } else if op=="LinVecPush" {
+        mx_mem(b,139,0,7,0) mx_mem(b,59,0,7,8)
+        j=x64_jcc(b,4)
+        mx_mem(b,139,1,7,16) u8(b,72) u8(b,137) u8(b,52) u8(b,193)
+        mx_inc(b,0,0) mx_mem(b,137,0,7,0)
+        endp=x64_jmp(b) p32(b,j,len(b)-(j+4))
+        mx_call(b,"voidrt_push",0,0) p32(b,endp,len(b)-(endp+4))
+    } else if op=="LinVecSet" {
+        mx_mem(b,59,6,7,8) u8(b,114) u8(b,2) u8(b,15) u8(b,11)
+        mx_mem(b,59,6,7,0) j=x64_jcc(b,2)
+        mx_mem(b,141,0,6,1) mx_mem(b,137,0,7,0) p32(b,j,len(b)-(j+4))
+        mx_mem(b,139,0,7,16) u8(b,72) u8(b,137) u8(b,20) u8(b,240) x64_mov_rr(b,0,7)
+    }
+}
+fn mx_mem_n(b: vec,store: int,r: int,base: int,n: int) {
+    if n==8 {m=139 if store==1 {m=137} mx_mem(b,m,r,base,0) return 0}
+    if store==1 {
+        rex(b,0,r,base) u8(b,136)
+    } else if n==4 {rex(b,0,r,base) u8(b,139)}
+    else {rex(b,1,r,base) u8(b,15) if n==1 {u8(b,182)} else {u8(b,183)}}
+    u8(b,128|((r&7)<<3)|(base&7)) if (base&7)==4 {u8(b,36)} u32(b,0)
+    return 0
+}
+fn mx_cmov(b: vec,cc: int,d: int,s: int) {rex(b,1,d,s) u8(b,15) u8(b,64+cc) u8(b,192|((d&7)<<3)|(s&7))}
+fn mx_sse(b: vec,op: int,d: int,s: int) {u8(b,102) rex(b,0,d,s) u8(b,15) u8(b,op) u8(b,192|((d&7)<<3)|(s&7))}
+fn mx_sse_shift(b: vec,op: int,sub: int,d: int,n: int) {u8(b,102) rex(b,0,0,d) u8(b,15) u8(b,op) u8(b,192|(sub<<3)|(d&7)) u8(b,n)}
+fn mx_sse_shuffle(b: vec,d: int,s: int,n: int) {mx_sse(b,112,d,s) u8(b,n)}
+fn mx_vecimm(b: vec,d: int,n: int) {x64_mov_ri(b,11,n) mx_xmm_gpr(b,0,d,11) mx_sse(b,108,d,d)}
+fn mx_vecbin(b: vec,op: int,d: int,r: int) {
+    if op==1 {mx_sse(b,212,d,r)} else if op==2 {mx_sse(b,251,d,r)}
+    else if op==3 {
+        mx_sse(b,111,12,d) mx_sse(b,244,12,r) mx_sse(b,111,13,d) mx_sse_shift(b,115,2,13,32) mx_sse(b,244,13,r)
+        mx_sse(b,111,14,r) mx_sse_shift(b,115,2,14,32) mx_sse(b,244,14,d) mx_sse(b,212,13,14) mx_sse_shift(b,115,6,13,32) mx_sse(b,212,12,13) mx_sse(b,111,d,12)
+    } else if op==30 || op==31 {
+        cc=15 if op==31 {cc=12}
+        mx_xmm_gpr(b,1,d,10) mx_xmm_gpr(b,1,r,11) x64_alu_rr(b,57,10,11) mx_cmov(b,cc,10,11) mx_xmm_gpr(b,0,12,10)
+        mx_sse_shuffle(b,13,d,78) mx_sse_shuffle(b,14,r,78) mx_xmm_gpr(b,1,13,10) mx_xmm_gpr(b,1,14,11)
+        x64_alu_rr(b,57,10,11) mx_cmov(b,cc,10,11) mx_xmm_gpr(b,0,13,10) mx_sse(b,108,12,13) mx_sse(b,111,d,12)
+    } else if op==12 {mx_sse(b,219,d,r)} else if op==13 {mx_sse(b,235,d,r)} else if op==14 {mx_sse(b,239,d,r)}
+}
+fn mx_redscalar(b: vec,op: int) {
+    if op==1 {x64_alu_rr(b,1,7,10)} else if op==3 {x64_imul_rr(b,7,10)}
+    else if op==30 || op==31 {cc=15 if op==31 {cc=12} x64_alu_rr(b,57,7,10) mx_cmov(b,cc,7,10)}
+    else if op==12 {x64_alu_rr(b,33,7,10)} else if op==13 {x64_alu_rr(b,9,7,10)} else {x64_alu_rr(b,49,7,10)}
+}
+fn mx_vec_load(b: vec,d: int,tail: int) {
+    u8(b,243) u8(b,66|(((d>>3)&1)<<2)) u8(b,15) if tail==1 {u8(b,126)} else {u8(b,111)} u8(b,((d&7)<<3)|4) u8(b,214)
+    if tail==1 {mx_sse(b,108,d,d)}
+}
+fn mx_reduction(b: vec,op: string,a: vec) -> int {
+    if op=="LinVecImm" {mx_vecimm(b,mx_num(a,0),mx_num(a,1))}
+    else if op=="LinVecIndex" {mx_sse(b,111,mx_num(a,0),0)}
+    else if op=="LinVecBin" {mx_vecbin(b,mx_num(a,0),mx_num(a,1),mx_num(a,2))}
+    else if op=="LinVecShift" {
+        d=mx_num(a,1) n=mx_num(a,2)
+        if n!=0 {if mx_num(a,0)==15 {mx_sse_shift(b,115,6,d,n)} else {mx_sse(b,111,15,d) mx_sse_shift(b,114,4,15,31) mx_sse_shuffle(b,15,15,245) mx_sse_shift(b,115,2,d,n) mx_sse_shift(b,115,6,15,64-n) mx_sse(b,235,d,15)}}
+    } else if op=="LinRedInit" {
+        off=mx_num(a,0) bop=mx_num(a,1) mx_mem(b,139,8,5,0-8-off) mx_mem(b,139,9,5,0-16-off) mx_mem(b,139,7,5,0-24-off)
+        if bop==12 {mx_sse(b,118,8,8)} else if bop==3 {mx_vecimm(b,8,1)} else if bop==30 {mx_vecimm(b,8,9223372036854775807)} else if bop==31 {mx_vecimm(b,8,-9223372036854775807-1)} else {mx_sse(b,239,8,8)}
+        mx_sse(b,111,9,8) mx_sse(b,111,10,8) mx_sse(b,111,11,8)
+    } else if op=="LinRedHead" {
+        mx_sym_set(mx_label(a,0),mx_start+len(b)) x64_alu_rr(b,57,8,9) mx_jump(b,13,mx_label(a,1)) x64_mov_rr(b,10,9) x64_alu_rr(b,41,10,8) mx_imm(b,10,7,8) mx_jump(b,2,mx_label(a,1))
+    } else if op=="LinRedIndex" {
+        mx_mem(b,141,10,8,mx_num(a,0)) mx_xmm_gpr(b,0,0,10) mx_inc(b,10,0) mx_xmm_gpr(b,0,15,10) mx_sse(b,108,0,15) mx_inc(b,10,1)
+    } else if op=="LinRedAcc" {mx_vecbin(b,mx_num(a,1),8+mx_num(a,0),1)}
+    else if op=="LinRedNext" {mx_imm(b,8,0,8) mx_jump(b,233,mx_label(a,0))}
+    else if op=="LinRedTailInit" {
+        mx_sym_set(mx_label(a,0),mx_start+len(b)) bop=mx_num(a,1) mx_vecbin(b,bop,8,9) mx_vecbin(b,bop,10,11) mx_vecbin(b,bop,8,10) mx_sse_shuffle(b,15,8,78) mx_vecbin(b,bop,8,15) mx_xmm_gpr(b,1,8,10) mx_redscalar(b,bop)
+    } else if op=="LinRedTailHead" {mx_sym_set(mx_label(a,0),mx_start+len(b)) x64_alu_rr(b,57,8,9) mx_jump(b,13,mx_label(a,1))}
+    else if op=="LinRedTailAcc" {mx_xmm_gpr(b,1,1,10) mx_redscalar(b,mx_num(a,0)) mx_inc(b,8,0) mx_jump(b,233,mx_label(a,1))}
+    else if op=="LinRedEnd" {mx_sym_set(mx_label(a,0),mx_start+len(b)) off=mx_num(a,1) mx_mem(b,137,7,5,0-8-off) mx_mem(b,137,8,5,0-16-off)}
+    else if op=="LinRedArray" {mx_mem(b,139,6,5,0-8-mx_num(a,0)) mx_mem(b,139,6,6,16)}
+    else if op=="LinRedCapture" {mx_mem(b,139,11,5,0-8-mx_num(a,0)) mx_xmm_gpr(b,0,7,11) mx_sse(b,108,7,7)}
+    else if op=="LinVecCapture" {mx_sse(b,111,mx_num(a,0),7)}
+    else if op=="LinVecLoad" {mx_vec_load(b,mx_num(a,0),0)}
+    else if op=="LinVecLoadTail" {mx_vec_load(b,mx_num(a,0),1)}
+    else {return 0}
+    return 1
+}
+fn mx_extra(b: vec,op: string,a: vec) -> int {
+    if op=="Vderef1" {mx_mem_n(b,0,0,0,1)} else if op=="Vderef2" {mx_mem_n(b,0,0,0,2)} else if op=="Vderef4" {mx_mem_n(b,0,0,0,4)}
+    else if op=="Vpoke" {mx_mem(b,139,1,4,0) x64_add_rsp(b,16) mx_mem(b,137,0,1,0)}
+    else if op=="Vpair" {mx_mem(b,139,10,0,16) mx_mem(b,139,0,10,0) x64_sub_rsp(b,16) mx_mem(b,137,0,4,0) mx_mem(b,139,0,10,8)}
+    else if op=="LinMemLoad" {mx_mem_n(b,0,mx_reg(a,0),mx_reg(a,1),mx_num(a,2))}
+    else if op=="LinMemStore" {mx_mem_n(b,1,mx_reg(a,1),mx_reg(a,0),mx_num(a,2))}
+    else if op=="Vaffine" {
+        v=mx_num(a,0) if v==0 {mx_inc(b,0,0)} else if v==1 {mx_inc(b,0,1)} else if v==2 {u8(b,72) u8(b,247) u8(b,216)} else if v==3 {x64_alu_rr(b,1,0,0)} else if v==4 {x64_alu_rr(b,1,0,1)} else if v==5 {x64_alu_rr(b,41,0,1)} else {x64_mov_rr(b,1,0)}
+    } else if op=="Vabs" {u8(b,72) u8(b,153) x64_alu_rr(b,49,0,2) x64_alu_rr(b,41,0,2)}
+    else if op=="Verr" {mx_shift(b,0,4,1) mx_imm(b,0,1,1)}
+    else if op=="Vok" {mx_shift(b,0,4,1)}
+    else if op=="Visok" {mx_imm(b,0,6,1) mx_imm(b,0,4,1)}
+    else if op=="Verrcode" {mx_shift(b,0,5,1)}
+    else if op=="Vtry" {u8(b,72) u8(b,247) u8(b,192) u32(b,1) mx_jump(b,5,mx_label(a,0)) mx_shift(b,0,5,1)}
+    else if op=="Vstatus" {x64_mov_rr(b,1,0) mx_shift(b,0,5,1) x64_mov_ri(b,2,-1) mx_cmov(b,4,0,2) x64_alu_rr(b,49,2,2) u8(b,246) u8(b,193) u8(b,1) mx_cmov(b,4,0,2)}
+    else if op=="Vicall" {mx_mem(b,139,11,4,mx_num(a,0)) mx_mem(b,139,10,11,16) mx_mem(b,139,10,10,0) u8(b,184) u32(b,mx_num(a,2)) u8(b,65) u8(b,255) u8(b,210) x64_add_rsp(b,mx_num(a,1))}
+    else if op=="Vqrstart" {x64_mov_rr(b,8,0)} else if op=="Vqroffset" {x64_mov_rr(b,9,0)}
+    else if op=="Vqrterm" {
+        x64_mov_rr(b,1,0) x64_mov_rr(b,0,8) x64_alu_rr(b,49,2,2) u8(b,72) u8(b,247) u8(b,241) x64_imul_rr(b,2,0) x64_mov_rr(b,10,2) mx_mem(b,141,11,0,-1) u8(b,73) u8(b,247) u8(b,227) u8(b,72) u8(b,15) u8(b,172) u8(b,208) u8(b,1) x64_imul_rr(b,0,1) x64_alu_rr(b,1,0,10)
+        if mx_num(a,0)==11 {x64_imul_rr(b,0,1) x64_alu_rr(b,41,9,0) x64_mov_rr(b,0,8) mx_mem(b,141,11,0,-1) u8(b,73) u8(b,247) u8(b,227) u8(b,72) u8(b,15) u8(b,172) u8(b,208) u8(b,1)}
+        x64_alu_rr(b,1,9,0)
+    } else if op=="Vqrfinish" {x64_alu_rr(b,1,0,9)}
+    else if op=="Vscan" {
+        mx_mem(b,139,1,5,0-8-mx_num(a,0)) mx_mem(b,139,2,5,0-8-mx_num(a,1)) mx_mem(b,139,8,5,0-8-mx_num(a,2))
+        u8(b,72) u8(b,141) u8(b,20) u8(b,202) x64_mov_rr(b,10,0) x64_alu_rr(b,41,10,1) x64_alu_rr(b,49,9,9)
+        scan_loop=len(b) x64_alu_rr(b,49,1,1) mx_mem(b,57,8,2,0) u8(b,15) u8(b,159) u8(b,193) x64_alu_rr(b,1,9,1) mx_imm(b,2,0,8) mx_inc(b,10,1) j=x64_jcc(b,5) p32(b,j,scan_loop-(j+4))
+    } else {return mx_reduction(b,op,a)}
+    return 1
+}
+
+fn mx_line(b: vec,ln: string) {
+    if len(ln)==0 || char_at(ln,0)==35 { return 0 }
+    if char_at(ln,len(ln)-1)==58 { mx_sym_set(ln[0..len(ln)-1],mx_start+len(b)) return 0 }
+    sp=str_find(ln," ") op=ln rest=""
+    if sp>=0 { op=ln[0..sp] rest=trim(ln[sp+1..len(ln)]) }
+    a=split_csv(rest)
+    if op==".byte" { for i in 0..len(a) {u8(b,mx_num(a,i))} return 0 }
+    if char_at(ln,0)==46 { return 0 }
+    if op=="Vbegin" || op=="LinBegin" {
+        mx_sym_set(a[0] as string,mx_start+len(b)) x64_push(b,5) x64_mov_rr(b,5,4) x64_sub_rsp(b,mx_num(a,1))
+    } else if op=="Vend" || op=="LinEnd" {
+        if op=="Vend" && mx_num(a,1)==4 {mx_xmm_gpr(b,0,0,0)} u8(b,201) u8(b,195)
+    } else if op=="Vglobals" {mx_global_bytes=mx_num(a,0)}
+    else if op=="Vrodata" {mx_sym_set("Lstrings",mx_start+len(b))}
+    else if op=="Vimm" {x64_mov_ri(b,0,mx_num(a,0))}
+    else if op=="LinImm" {x64_mov_ri(b,mx_reg(a,0),mx_num(a,1))}
+    else if op=="LinMove" {x64_mov_rr(b,mx_reg(a,0),mx_reg(a,1))}
+    else if op=="Vload" {mx_mem(b,139,0,5,0-8-mx_num(a,0))}
+    else if op=="Vstore" {mx_mem(b,137,0,5,0-8-mx_num(a,0))}
+    else if op=="Vaddr" {mx_mem(b,141,0,5,0-8-mx_num(a,0))}
+    else if op=="LinReload" || op=="LinLoad" {mx_mem(b,139,mx_reg(a,0),5,0-8-mx_num(a,1))}
+    else if op=="LinSpill" {mx_mem(b,137,mx_reg(a,0),5,0-8-mx_num(a,1))}
+    else if op=="LinAddr" {mx_mem(b,141,mx_reg(a,0),5,0-8-mx_num(a,1))}
+    else if op=="LinArg" {mx_mem(b,139,mx_argreg(mx_num(a,0)),5,0-8-mx_num(a,1))}
+    else if op=="LinFArg" {mx_xmm_mem(b,0,mx_num(a,0),5,0-8-mx_num(a,1))}
+    else if op=="Vgaddr" || op=="Vgload" || op=="Vgstore" {
+        m=141 if op=="Vgload" {m=139} if op=="Vgstore" {m=137} mx_rip(b,m,0,"Lglobals",mx_num(a,0))
+    } else if op=="LinGaddr" || op=="LinGload" || op=="LinGstore" {
+        m=141 if op=="LinGload" {m=139} if op=="LinGstore" {m=137} mx_rip(b,m,mx_reg(a,0),"Lglobals",mx_num(a,1))
+    } else if op=="Vstring" {mx_rip(b,141,0,"Lstrings",mx_num(a,0))}
+    else if op=="LinString" {mx_rip(b,141,mx_reg(a,0),"Lstrings",mx_num(a,1))}
+    else if op=="Vpush" {x64_sub_rsp(b,16) mx_mem(b,137,0,4,0)}
+    else if op=="Vreserve" {x64_sub_rsp(b,mx_num(a,0))}
+    else if op=="Vcall" || op=="LinCall" {mx_call(b,a[0] as string,mx_num(a,1),mx_num(a,2))}
+    else if op=="Vin" || op=="Vout" {
+        loc=mx_num(a,0) off=mx_num(a,1)
+        if op=="Vin" {
+            if loc<8 {mx_mem(b,137,mx_argreg(loc),5,0-8-off)}
+            else if loc<16 {mx_xmm_mem(b,1,loc-8,5,0-8-off)}
+            else {mx_mem(b,139,0,5,16+(loc-16)*8) mx_mem(b,137,0,5,0-8-off)}
+        } else {
+            if loc<8 {mx_mem(b,139,mx_argreg(loc),4,off)}
+            else if loc<16 {mx_xmm_mem(b,0,loc-8,4,off)}
+            else {mx_mem(b,139,0,4,off) mx_mem(b,137,0,4,(loc-16)*8)}
+        }
+    } else if op=="Vjump" {mx_jump(b,233,mx_label(a,0))}
+    else if op=="Vtest" {x64_alu_rr(b,133,0,0) cc=4 if mx_num(a,1)!=0 {cc=5} mx_jump(b,cc,mx_label(a,0))}
+    else if op=="LinBranch" {r=mx_reg(a,0) x64_alu_rr(b,133,r,r) cc=4 if mx_num(a,2)!=0 {cc=5} mx_jump(b,cc,mx_label(a,1))}
+    else if op=="Vglimit" {mx_rip(b,57,0,"Lglobals",mx_num(a,0)) mx_jump(b,13,mx_label(a,1))}
+    else if op=="Vgstep" {mx_rip(b,139,0,"Lglobals",mx_num(a,0)) mx_inc(b,0,0) mx_rip(b,137,0,"Lglobals",mx_num(a,0))}
+    else if op=="Vlimit" {mx_mem(b,57,0,5,0-8-mx_num(a,0)) mx_jump(b,13,mx_label(a,1))}
+    else if op=="Vstep" {mx_mem(b,139,0,5,0-8-mx_num(a,0)) mx_inc(b,0,0) mx_mem(b,137,0,5,0-8-mx_num(a,0))}
+    else if op=="Vbool" {mx_bool(b,0,0)}
+    else if op=="LinBool" {mx_bool(b,mx_reg(a,1),mx_reg(a,0))}
+    else if op=="Vop" || op=="Vuop" {
+        x64_mov_rr(b,1,0) mx_mem(b,139,0,4,0) x64_add_rsp(b,16)
+        if op=="Vop" && mx_num(a,1)!=0 {mx_fp_op(b,mx_num(a,0),0,0,1)} else {uns=0 if op=="Vuop" {uns=1} mx_bin(b,mx_num(a,0),uns)}
+    } else if op=="LinBin" || op=="LinUBin" {
+        x64_mov_rr(b,0,mx_reg(a,2)) x64_mov_rr(b,1,mx_reg(a,3)) uns=0 if op=="LinUBin" {uns=1} mx_bin(b,mx_num(a,0),uns) x64_mov_rr(b,mx_reg(a,1),0)
+    } else if op=="LinBinImm" {
+        r=mx_reg(a,1) x64_mov_rr(b,r,mx_reg(a,2)) bop=mx_num(a,0) n=mx_num(a,3)
+        if bop==1 {mx_imm(b,r,0,n)} else if bop==2 {mx_imm(b,r,5,n)} else if bop==15 {mx_shift(b,r,4,n)} else if bop==16 {mx_shift(b,r,7,n)}
+    } else if op=="LinFBin" {mx_fp_op(b,mx_num(a,0),mx_reg(a,1),mx_reg(a,2),mx_reg(a,3))}
+    else if op=="Vwidth" {mx_width(b,mx_num(a,0))}
+    else if op=="LinWidth" {x64_mov_rr(b,0,mx_reg(a,1)) mx_width(b,mx_num(a,2)) x64_mov_rr(b,mx_reg(a,0),0)}
+    else if op=="LinVecGet" || op=="LinVecSet" || op=="LinVecPush" || op=="LinVecLength" {mx_vector(b,op)}
+    else if op=="Vinitargs" {mx_jump(b,232,"voidrt_init_args")}
+    else if op=="Vfnaddr" {mx_rip(b,141,0,a[0] as string,0)}
+    else if op=="Vloadenv" {x64_mov_rr(b,0,11)}
+    else if op=="Vdataptr" {mx_mem(b,139,0,0,16)}
+    else if op=="Vderef" {mx_mem(b,139,0,0,0)}
+    else if op=="Vgetfp" {mx_xmm_gpr(b,1,0,0)}
+    else if op=="Vitof" || op=="LinItof" {
+        r=0 d=0 if op=="LinItof" {r=mx_reg(a,1) d=mx_reg(a,0)} u8(b,242) rex(b,1,0,r) u8(b,15) u8(b,42) u8(b,192|(r&7)) mx_xmm_gpr(b,1,0,d)
+    } else if op=="Vftoi" || op=="LinFtoi" {
+        r=0 d=0 if op=="LinFtoi" {r=mx_reg(a,1) d=mx_reg(a,0)} mx_xmm_gpr(b,0,0,r) u8(b,242) rex(b,1,d,0) u8(b,15) u8(b,44) u8(b,192|((d&7)<<3))
+    } else if op=="Vsqrt" || op=="LinFsqrt" {
+        r=0 d=0 if op=="LinFsqrt" {r=mx_reg(a,1) d=mx_reg(a,0)} mx_xmm_gpr(b,0,0,r) u8(b,242) u8(b,15) u8(b,81) u8(b,192) mx_xmm_gpr(b,1,0,d)
+    } else {if mx_extra(b,op,a)==0 {print("x64 unsupported instruction",ln) exit(2)}}
+    return 0
+}
+fn mx_rip_abs(b: vec,op: int,r: int,target: int) {
+    rex(b,1,r,5) u8(b,op) u8(b,((r&7)<<3)|5) u32(b,target-(mx_start+len(b)+4))
+}
+fn mx_import(b: vec,name: string) {
+    mx_sym_set(name,mx_start+len(b))
+    off=align_up(mx_global_bytes,8) mx_global_bytes=off+8
+    slot=mx_sym_get("Lglobals")+off
+    mx_rip_abs(b,139,11,slot) x64_alu_rr(b,133,11,11) cached=x64_jcc(b,5)
+    mx_rip_abs(b,141,10,slot)
+    rex(b,1,11,5) u8(b,141) u8(b,29) namepos=len(b) u32(b,0)
+    u8(b,233) u32(b,mx_sym_get("void_x64_resolve")-(mx_start+len(b)+4))
+    p32(b,cached,len(b)-(cached+4)) u8(b,65) u8(b,255) u8(b,227)
+    p32(b,namepos,len(b)-(namepos+4)) cstr(b,name)
+}
+fn mx_link(ir: string,template: string,out: string) {
+    mx_load(template)
+    b=vec(65536)
+    mx_jump(b,233,"main")
+    pos=0 n=len(ir) raw=ir as int
+    while pos<n {
+        endp=pos
+        while endp<n && vos_get(raw+endp)!=10 {endp+=1}
+        if endp<n {vos_put(raw+endp,0)}
+        mx_line(b,trim((raw+pos) as string)) pos=endp+1
+    }
+    for i in 0..len(mx_fix_pos) {
+        p=mx_fix_pos[i] name=mx_fix_name[i] as string
+        if mx_sym_get(name)==0 {
+            if name=="Lstrings" || name=="Lglobals" || (len(name)>2 && name[0..2]=="Lv") {print("x64 unresolved local symbol",name) exit(2)}
+            mx_import(b,name)
+        }
+        p32(b,p,mx_sym_get(name)+mx_fix_add[i]-(mx_start+p+4))
+    }
+    if mx_global_bytes>mx_global_limit {print("x64 globals exceed template allocation") exit(2)}
+    if len(b)>mx_limit {print("x64 payload exceeds template text allocation") exit(2)}
+    for i in 0..len(b) {vos_put(mx_img+mx_start-mx_base+i,b[i])}
+    if mx_signature!=0 {
+        cd=mx_signature+mx_be32(mx_signature+16)
+        hash_off=mx_be32(cd+16) count=mx_be32(cd+28) limit=mx_be32(cd+32) page=1<<vos_get(cd+39)
+        for i in 0..count {sz=limit-i*page if sz>page {sz=page} CC_SHA256(mx_img+i*page,sz,cd+hash_off+i*32)}
+    }
+    fd=vos_open(out,1) done=0
+    while done<mx_size {done+=vos_write(fd,mx_img+done,mx_size-done)}
+    vos_close(fd)
+}
+
 fn run_x64() -> int {
     if argc() < 4 { print("usage: void-x64 <--elf64|--macho64|--pe64> <in.S> <out>") return 2 }
     mode = argv(1)
     ir = read_file(argv(2))
     out = argv(3)
     if mode == "--elf64" { write_elf64_x64(assemble_ir_x64(ir, 0), out) return 0 }
-    if mode == "--macho64" { write_macho64_x64(assemble_ir_x64(ir, 1), out) return 0 }
+    if mode == "--macho64" { if argc()<5 {print("x64 Mach-O runtime template required") return 2} mx_link(ir,argv(4),out) return 0 }
     if mode == "--pe64" { write_pe64_x64(assemble_ir_x64(ir, 2), out) return 0 }
     return 2
 }

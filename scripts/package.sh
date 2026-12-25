@@ -27,9 +27,10 @@ done
 # Build runtime variants during installation from the source kit.
 if ! grep -q "scripts/build_runtime.sh" "$stage/install.sh"; then
     sed '/^[[:space:]]*bash scripts\/build_lower.sh[[:space:]]*$/a\
-        bash scripts/build_runtime.sh "$([[ $(uname -m) == aarch64 ]] && echo arm64 || uname -m)"\
+        if [[ $(uname -s) == Darwin ]]; then bash scripts/build_runtime.sh; else bash scripts/build_runtime.sh "$([[ $(uname -m) == aarch64 ]] && echo arm64 || uname -m)"; fi\
         bash scripts/build_lower_arm64.sh\
-        bash scripts/build_native_linker.sh
+        bash scripts/build_native_linker.sh\
+        bash scripts/build_x64_native.sh
 ' "$stage/install.sh" > "$stage/install.runtime.sh"
     mv "$stage/install.runtime.sh" "$stage/install.sh"
 fi
@@ -38,10 +39,10 @@ fi
 
 chmod +x "$stage/install.sh" "$stage/uninstall.sh"
 cp tools/{voidc_cli,cli_main}.void "$stage/tools/"
-cp tools/voidlink/{native_arm64.void,archive.void,object.void,raw_object.void,elf_dynamic.void,elf_start_arm64.S,template_arm64.S,hash_linux.S} "$stage/tools/voidlink/"
+cp tools/voidlink/{native_arm64.void,archive.void,object.void,raw_object.void,elf_dynamic.void,elf_start_arm64.S,template_arm64.S,template_x64.S,hash_linux.S} "$stage/tools/voidlink/"
 cp -R tools/state_bench/abi "$stage/tools/state_bench/"
 cp tools/experimental/{arm64_state_frontend.py,arm64_object_writer.py,ARM64_STATE.md} "$stage/tools/experimental/"
-cp scripts/{voidc,cli_commands.sh,host_entry.sh,build_unix.sh,build_lower.sh,build_runtime.sh,build_lower_arm64.sh,build_native_linker.sh,build_linux_arm64_host.sh,build_state_native_runtime.sh,install_linux_arm64.sh,build_arm64_state_frontend.sh,compile_state_ir_arm64.sh,build_state_vsi_host.sh,compile_neon_reduction_arm64.sh,package_arm64_code.sh,package_arm64_object_native.sh,check_state_arm64.sh,build_state_adapter.sh,compile_state_adapter.sh,build_simple.bat,assemble_win64.sh,check_examples.sh,install_editor_support.sh} "$stage/scripts/"
+cp scripts/{voidc,cli_commands.sh,host_entry.sh,build_unix.sh,build_lower.sh,build_runtime.sh,build_lower_arm64.sh,build_native_linker.sh,build_x64_native.sh,build_linux_arm64_host.sh,build_state_native_runtime.sh,install_linux_arm64.sh,build_arm64_state_frontend.sh,compile_state_ir_arm64.sh,build_state_vsi_host.sh,compile_neon_reduction_arm64.sh,package_arm64_code.sh,package_arm64_object_native.sh,check_state_arm64.sh,build_state_adapter.sh,compile_state_adapter.sh,build_simple.bat,assemble_win64.sh,check_examples.sh,install_editor_support.sh} "$stage/scripts/"
 chmod +x "$stage/scripts/install_editor_support.sh"
 find "$stage" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$stage" -name '.DS_Store' -delete

@@ -87,7 +87,7 @@ The original assembly compiler remains a bootstrap and compatibility implementat
 | Target | Machine code / format | Status |
 |---|---|---|
 | macOS Apple Silicon | AArch64 / Mach-O | Native frontend, lowerer and direct linker paths; separate native State support |
-| macOS Intel | AMD64 / Mach-O | Native output; bootstrap and newer x64 backend paths |
+| macOS Intel | AMD64 / Mach-O | Native Mach-O x64 encoder and prelinked Void runtime; verified via Rosetta on Apple Silicon |
 | Linux ARM64 | AArch64 / ELF | Cross-bootstrap native compiler kit; native linker and State host paths |
 | Linux x64 | AMD64 / ELF | Native output, newer x64 backend plus compatibility paths |
 | Windows x64 | AMD64 / PE32+ | PE emitter and Win64 ABI work; Windows installer |

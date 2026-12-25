@@ -5,6 +5,7 @@ All notable changes to Void are documented in this file.
 ## [1.1.1] - 2026-12-25
 
 ### Compiler and platforms
+- Fixed macOS x64 native code emission: real stack slots, calls, full runtime symbols, string/global relocation, lazy system imports, and SSE2 reduction macros.
 - Added native ARM64 host and linker paths, target and ABI models, IA-32/AMD64/AArch64 instruction selection, extended State VSI support, Win32 PE/COFF generation, and native archive and dynamic-library format work. Feature coverage and dependencies depend on the target and compilation path.
 - Expanded the cross-platform differential and regression suites; see `tools/check_u0_u12.py` and `tools/check_zero_legacy.py`.
 

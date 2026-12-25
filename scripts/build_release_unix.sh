@@ -15,7 +15,7 @@ bash scripts/build_arm64_state_frontend.sh
 bash scripts/build_state_vsi_host.sh
 bash scripts/build_state_native_runtime.sh
 bash scripts/build_linux_arm64_host.sh
-scripts/voidc build --allow-infer compiler/x64/native_x64.void -o build/native/void-x64
+bash scripts/build_x64_native.sh
 scripts/voidc build --allow-infer compiler/win32/main.void -o build/native/void-win32
 build/native/void-win32 bootstrap build/native/voidc-x86.exe
 scripts/voidc version

@@ -118,7 +118,10 @@
     "docs/ARM64_BACKEND_STATUS.md",
     "build/native/voidc-x86.exe",
     "build/native/void-x64",
-    "build/native/void-win32"
+    "build/native/void-win32",
+    "scripts/build_x64_native.sh",
+    "tools/voidlink/template_x64.S",
+    "build/native/void-template-x64"
   ],
   "engines": {
     "node": ">=16"

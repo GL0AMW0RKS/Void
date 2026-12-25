@@ -47,6 +47,8 @@ if (process.platform !== "win32") {
     "scripts/package_arm64_object_native.sh",
     "build/native/voidc-macos",
     "build/native/void-x64",
+    "build/native/void-template-x64",
+    "scripts/build_x64_native.sh",
     "build/native/void-win32",
     "build/native/voidc-linux",
     "build/native/void-lower",
@@ -90,6 +92,10 @@ if (process.platform !== "win32") {
   }
   const linked = spawnSync("bash", [path.join(pkgRoot, "scripts", "build_native_linker.sh")], { stdio: "inherit" });
   if (linked.status !== 0) process.exit(linked.status || 1);
+  if (process.platform === "darwin") {
+    const x64 = spawnSync("bash", [path.join(pkgRoot, "scripts/build_x64_native.sh")], { stdio: "inherit" });
+    if (x64.status !== 0) process.exit(x64.status || 1);
+  }
   const stateRuntime = spawnSync("bash", [path.join(pkgRoot, "scripts", "build_state_native_runtime.sh")], { stdio: "inherit" });
   if (stateRuntime.status !== 0) process.exit(stateRuntime.status || 1);
   if (process.platform === "darwin" && process.arch === "arm64") {

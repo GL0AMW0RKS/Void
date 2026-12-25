@@ -200,9 +200,14 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
                     if [[ ${VOID_SYSTEM_LINK:-0} != 1 && $fast_arch == x86_64 && ( $fast_target == mac || $fast_target == linux ) && -x "$root/build/native/void-x64" ]]; then
                         x64_tmp=$(mktemp)
                         printf '%s\n' "$assembly" > "$x64_tmp"
-                        x64_flag=--elf64; [[ $fast_target != mac ]] || x64_flag=--macho64
-                        "$root/build/native/void-x64" "$x64_flag" "$x64_tmp" "$fast_out" && rm -f "$x64_tmp" && chmod +x "$fast_out" && exit 0
+                        x64_flag=--elf64; x64_args=()
+                        if [[ $fast_target == mac ]]; then x64_flag=--macho64; x64_args=("$root/build/native/void-template-x64"); fi
+                        x64_rc=0
+                        "$root/build/native/void-x64" "$x64_flag" "$x64_tmp" "$fast_out" "${x64_args[@]+"${x64_args[@]}"}" || x64_rc=$?
                         rm -f "$x64_tmp"
+                        (( x64_rc == 0 )) || exit "$x64_rc"
+                        [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native x64 linker: direct machine code' >&2
+                        chmod +x "$fast_out"; exit 0
                     fi
                     [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system C compiler (${CC:-cc}) in fast path"
                     fast_objects=() fast_libs=() fast_flags=()
@@ -368,11 +373,13 @@ if [[ $kind == exe && $count == 1 && $arch == x86_64 && ( $target == mac || $tar
         x64_rc=$?
         set -e
         if [[ $x64_rc == 0 ]]; then
-            x64_flag=--elf64; [[ $target != mac ]] || x64_flag=--macho64
-            "$root/build/native/void-x64" "$x64_flag" "$tmp/x64.S" "$out" && chmod +x "$out" && {
-                if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
-                exit 0
-            }
+            x64_flag=--elf64; x64_args=()
+            if [[ $target == mac ]]; then x64_flag=--macho64; x64_args=("$root/build/native/void-template-x64"); fi
+            "$root/build/native/void-x64" "$x64_flag" "$tmp/x64.S" "$out" "${x64_args[@]+"${x64_args[@]}"}"
+            [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native x64 linker: direct machine code' >&2
+            chmod +x "$out"
+            if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
+            exit 0
         fi
     fi
 fi
