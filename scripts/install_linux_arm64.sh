@@ -38,6 +38,7 @@ printf 'fn add_one(x: int) -> int { return x + 1 }\n' > "$hello/lib.void"
 for tool in voidc-linux-arm64 voidlink-linux-arm64 void-lower-linux-arm64 void-state-linux-arm64 void-state-vsi-linux-arm64; do
     [[ -x "$prefix/build/native/$tool" ]] || { echo "missing native tool: $tool" >&2; exit 2; }
 done
+touch "$prefix/build/native/.installed"
 if [[ $install_bin == 1 ]]; then
     mkdir -p "$bindir"
     ln -sfn "$prefix/scripts/voidc" "$bindir/voidc"

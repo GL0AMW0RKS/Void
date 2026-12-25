@@ -12,6 +12,7 @@ if (process.env.VOID_SKIP_POSTINSTALL === "1") {
 const pkgRoot = path.resolve(__dirname, "..");
 
 if (process.platform !== "win32") {
+  fs.rmSync(path.join(pkgRoot, "build/native/.installed"), { force: true });
   // Ensure prebuilt native binaries and launcher scripts are executable
   const execPaths = [
     "bin/voidc.js",
@@ -57,6 +58,7 @@ if (process.platform !== "win32") {
     "build/native/void-state-arm64",
     "build/native/void-plan",
     "build/native/void-tools-arm64",
+    "build/native/void-tools-x86_64",
   ];
   for (const rel of execPaths) {
     const full = path.join(pkgRoot, rel);
@@ -99,11 +101,21 @@ if (process.platform !== "win32") {
   }
   const stateRuntime = spawnSync("bash", [path.join(pkgRoot, "scripts", "build_state_native_runtime.sh")], { stdio: "inherit" });
   if (stateRuntime.status !== 0) process.exit(stateRuntime.status || 1);
-  if (process.platform === "darwin" && process.arch === "arm64") {
+  {
+    const stateFrontend = spawnSync("bash", [path.join(pkgRoot, "scripts", "build_arm64_state_frontend.sh")], { stdio: "inherit" });
+    if (stateFrontend.status !== 0) process.exit(stateFrontend.status || 1);
     const stateVsi = spawnSync("bash", [path.join(pkgRoot, "scripts", "build_state_vsi_host.sh")], { stdio: "inherit" });
     if (stateVsi.status !== 0) process.exit(stateVsi.status || 1);
   }
   }
+  if (!linuxArm) {
+    const arch = process.arch === "arm64" ? "arm64" : "x86_64";
+    const cli = spawnSync("bash", [path.join(pkgRoot, "scripts/voidc"), "build", path.join(pkgRoot, "tools/cli_main.void"), "-o", path.join(pkgRoot, "build/native/void-tools-" + arch)], { cwd: pkgRoot, stdio: "inherit" });
+    if (cli.status !== 0) process.exit(cli.status || 1);
+  }
+  const version = spawnSync("bash", [path.join(pkgRoot, "scripts/voidc"), "version"], { cwd: pkgRoot, stdio: "inherit" });
+  if (version.status !== 0) process.exit(version.status || 1);
+  fs.writeFileSync(path.join(pkgRoot, "build/native/.installed"), "");
   // npm has already linked its bin entry. Replace the JS link with the shell launcher on Unix.
   const js = path.join(pkgRoot, "bin", "voidc.js");
   const shell = path.join(pkgRoot, "scripts", "voidc");

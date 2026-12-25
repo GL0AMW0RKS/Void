@@ -28,6 +28,13 @@ jobs:
           arch -x86_64 /usr/bin/true || sudo softwareupdate --install-rosetta --agree-to-license
       - name: Rebuild native hosts and macOS/Linux installers
         run: bash scripts/build_release_unix.sh "$RUNNER_TEMP/void-unix-assets"
+      - name: Install actual macOS package and verify as the runner user
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          sudo installer -pkg "$RUNNER_TEMP/void-unix-assets/Void-$version-macOS.pkg" -target /
+          /usr/local/bin/voidc version
+          python3 tools/check_installed.py /usr/local/void --in-place --arch arm64
+          python3 tools/check_installed.py /usr/local/void --in-place --arch x86_64
       - uses: actions/upload-artifact@v4
         with:
           name: void-unix-release
@@ -94,6 +101,17 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" scripts\installers\void-windows.iss
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item "Void-$version-Windows-x64-Setup.exe" $assets
+          # Exercise the installer, not just the standalone build executable.
+          $prefix = Join-Path $env:RUNNER_TEMP 'void-installed-windows'
+          $setup = Join-Path $assets "Void-$version-Windows-x64-Setup.exe"
+          $install = Start-Process -FilePath $setup -ArgumentList @('/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART',('/DIR="' + $prefix + '"'),'/TASKS=""') -Wait -PassThru
+          if ($install.ExitCode -ne 0) { throw "Setup failed: $($install.ExitCode)" }
+          $installed = Join-Path $prefix 'bin\voidc.exe'
+          $hello = Join-Path $env:RUNNER_TEMP 'void-installed-hello.exe'
+          & $installed (Join-Path $prefix 'examples\01_hello.void') $hello
+          if ($LASTEXITCODE -ne 0 -or -not (Test-Path $hello)) { throw 'Installed Win64 compiler failed' }
+          $actual = (& $hello | Out-String).Trim()
+          if ($LASTEXITCODE -ne 0 -or $actual -ne 'hello, void') { throw "Installed Win64 output: $actual" }
       - uses: actions/upload-artifact@v4
         with:
           name: void-windows-release

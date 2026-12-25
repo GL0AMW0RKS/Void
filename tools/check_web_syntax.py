@@ -33,6 +33,18 @@ mount(App,"#app")''','Hidden',None,'click',None),
  template { <button @click={fetch_count()}>Count: {total}</button> }
 }
 mount(App,"#app")''','Count: 0','Count: 9','click',None),
+ 'conditional_return_false':('''component App {
+ state count = 0
+ fn choose(flag: int) -> int { if ((flag)) return 3 return 7 }
+ template { <button @click={count = choose(0)}>Count: {count}</button> }
+}
+mount(App,"#app")''','Count: 0','Count: 7','click',None),
+ 'conditional_return_true':('''component App {
+ state count = 0
+ fn choose(flag: int) -> int { if ((flag)) return 3 return 7 }
+ template { <button @click={count = choose(1)}>Count: {count}</button> }
+}
+mount(App,"#app")''','Count: 0','Count: 3','click',None),
  'brace_string':('''component App {
  state text = "}"
  template { <p>{text}</p> }

@@ -40,10 +40,16 @@ if [[ $host == linux && $cpu == arm64 ]]; then
     [[ -x $arm_host && -x $arm_lower && -x $phase6_linker ]] || fail 'Linux ARM64 native host kit is not installed'
 fi
 dev=${VOID_DEV:-0}
-if [[ $native_only == 0 ]] && { [[ ! -x $compiler && -f $root/scripts/build_unix.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_unix.sh ]] && [[ -n $(find "$root/compiler" -type f \( -name '*.asm' -o -name '*.inc' \) -newer "$compiler" -print -quit) ]]; }; }; then
+installed=0
+if [[ -f $root/build/native/.installed ]]; then
+    installed=1
+    dev=0
+    [[ -x $compiler && -x $lower && -x $fused ]] || fail "installed compiler kit is incomplete; reinstall Void"
+fi
+if [[ $installed == 0 && $native_only == 0 ]] && { [[ ! -x $compiler && -f $root/scripts/build_unix.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_unix.sh ]] && [[ -n $(find "$root/compiler" -type f \( -name '*.asm' -o -name '*.inc' \) -newer "$compiler" -print -quit) ]]; }; }; then
     bash "$root/scripts/build_unix.sh" >&2
 fi
-if [[ $native_only == 0 ]] && { [[ ( ! -x $lower || ! -x $fused || $compiler -nt $lower ) && -f $root/scripts/build_lower.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_lower.sh ]] && [[ -n $(find "$root/compiler/unix/lower" "$root/compiler/ir" -type f -newer "$lower" -print -quit) ]]; }; }; then
+if [[ $installed == 0 && $native_only == 0 ]] && { [[ ( ! -x $lower || ! -x $fused || $compiler -nt $lower ) && -f $root/scripts/build_lower.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_lower.sh ]] && [[ -n $(find "$root/compiler/unix/lower" "$root/compiler/ir" -type f -newer "$lower" -print -quit) ]]; }; }; then
     bash "$root/scripts/build_lower.sh" >&2
 fi
 # On Apple Silicon, native parsing and lowering avoid the translated host.
@@ -52,7 +58,7 @@ if [[ $host == mac && $cpu == arm64 && ${VOID_BOOTSTRAP_HOST:-0} != 1 ]]; then
     if [[ -x $arm_host && -x $arm_lower && $dev == 1 && ( $lower -nt $arm_host || $root/compiler/unix/native_parser_arm64.void -nt $arm_host ) && -f $root/build/native/runtime-arm64.o ]]; then
         bash "$root/scripts/build_lower_arm64.sh" >&2
     fi
-    [[ ! -x $arm_lower || $lower -nt $arm_lower ]] || lower=$arm_lower
+    if [[ -x $arm_lower && ( $installed == 1 || ! $lower -nt $arm_lower ) ]]; then lower=$arm_lower; fi
 fi
 infer_flags=()
 compile_void() {
@@ -71,6 +77,11 @@ native_cli() {
         "$bin" "$@"
         return
     fi
+    if [[ $installed == 1 ]]; then
+        [[ -x $bin ]] || fail "installed CLI tool is missing; reinstall Void"
+        "$bin" "$@"
+        return
+    fi
     if [[ ! -x $bin ]] || { [[ -f "$root/tools/cli_main.void" ]] && {
           [[ $lower -nt $bin || "$root/tools/cli_main.void" -nt $bin ||
              "$root/tools/voidc_cli.void" -nt $bin ||
@@ -84,7 +95,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.3 (native Void)'
+    echo 'voidc 1.1.4 (native Void)'
     exit 0
 fi
 tmp=
@@ -455,7 +466,7 @@ if [[ $arch == arm64 && $count == 1 && $cmd != bindings ]] &&
         frontend="$root/build/native/void-state-arm64"
         if [[ $native_only == 1 ]]; then frontend="$root/build/native/void-state-linux-arm64"; fi
         if [[ ! -x $frontend || ( $dev == 1 && $native_only == 0 && -n $(find "$state_dir" -name 'state_frontend*' -newer "$frontend" -print -quit) ) ]]; then
-            [[ $native_only == 0 ]] || fail 'Linux ARM64 native State frontend is not installed'
+            [[ $installed == 0 && $native_only == 0 ]] || fail 'native State frontend is not installed'
             bash "$root/scripts/build_arm64_state_frontend.sh" >&2
         fi
         state_mode=()

@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# Build native double-clickable installers for Void 1.1.3:
-#   - macOS : Void-1.1.3-macOS.pkg  (Installer.app GUI wizard, like Python)
-#             Void-1.1.3-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
-#   - Linux : Void-1.1.3-Linux.run  (Single-file self-extracting installer)
+# Build native double-clickable installers for Void 1.1.4:
+#   - macOS : Void-1.1.4-macOS.pkg  (Installer.app GUI wizard, like Python)
+#             Void-1.1.4-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
+#   - Linux : Void-1.1.4-Linux.run  (Single-file self-extracting installer)
 set -euo pipefail
 export COPYFILE_DISABLE=1
 
 cd "$(dirname "$0")/.."
-VERSION="1.1.3"
+VERSION="1.1.4"
 OUT_DIR="${1:-$PWD}"
 mkdir -p "$OUT_DIR"
 
-# 1. Ensure fresh dist/ and void-1.1.3.tar.gz
+# 1. Ensure fresh dist/ and void-1.1.4.tar.gz
 bash scripts/package.sh dist
 
 # 2. Build Linux single-file self-extracting installer (.run)
 LINUX_RUN="$OUT_DIR/Void-${VERSION}-Linux.run"
 cat >"$LINUX_RUN" <<'RUN_HEADER'
 #!/usr/bin/env bash
-# Void 1.1.3 Self-Extracting Installer for Linux / Unix
+# Void 1.1.4 Self-Extracting Installer for Linux / Unix
 set -euo pipefail
-echo "=== Void 1.1.3 Installer ==="
+echo "=== Void 1.1.4 Installer ==="
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$TMP_DIR"
-exec "$TMP_DIR/void-1.1.3/install.sh" "$@"
+exec "$TMP_DIR/void-1.1.4/install.sh" "$@"
 __ARCHIVE_BELOW__
 RUN_HEADER
-cat void-1.1.3.tar.gz >> "$LINUX_RUN"
+cat void-1.1.4.tar.gz >> "$LINUX_RUN"
 chmod +x "$LINUX_RUN"
 echo "[ok] Built Linux self-extracting installer: $LINUX_RUN"
 
@@ -56,12 +56,26 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
         bash scripts/build_native_linker.sh
         cp build/native/voidlink-arm64 build/native/void-template-arm64 build/native/void-template-arm64-threads build/native/void-template-arm64-objects build/native/void-template-arm64-objects-threads build/native/void-template-arm64-state build/native/void-template-arm64-state-threads build/native/runtime-elf-arm64.o build/native/syscalls-elf-arm64.o build/native/syscalls-elf-arm64-threads.o build/native/elf-start-arm64.o "$PAYLOAD/usr/local/void/build/native/"
     fi
+    # Finalize both CLI binaries and an Intel/Apple Silicon native x64 linker
+    # before packaging. The installed compiler never rebuilds these files.
+    scripts/voidc build --arch=arm64 tools/cli_main.void -o build/native/void-tools-arm64
+    scripts/voidc build --arch=x86_64 tools/cli_main.void -o build/native/void-tools-x86_64
+    if [[ $(uname -m) == arm64 ]]; then
+        VOID_BOOTSTRAP_HOST=1 VOID_SYSTEM_LINK=1 scripts/voidc build --allow-infer --arch=x86_64 compiler/x64/native_x64.void -o "$WORK/void-x64-intel"
+        lipo -create build/native/void-x64 "$WORK/void-x64-intel" -output "$WORK/void-x64-universal"
+        codesign --force --sign - "$WORK/void-x64-universal"
+    fi
     cp build/native/runtime-{arm64,x86_64}{,-threads}.o "$PAYLOAD/usr/local/void/build/native/"
-    for bin in voidc-macos void-x64 void-template-x64 void-template-x64-threads void-win32 void-lower voidc-fused voidc-macos-arm64 void-lower-arm64 void-plan void-tools-arm64 void-state-arm64 void-state-vsi-arm64 void-state-vsi-x86-0 void-state-vsi-x86-1; do
+    for bin in voidc-macos void-x64 void-template-x64 void-template-x64-threads void-win32 void-lower voidc-fused voidc-macos-arm64 void-lower-arm64 void-plan void-tools-arm64 void-tools-x86_64 void-state-arm64 void-state-vsi-arm64 void-state-vsi-x86-0 void-state-vsi-x86-1; do
         if [[ -f "build/native/$bin" ]]; then
             cp "build/native/$bin" "$PAYLOAD/usr/local/void/build/native/"
         fi
     done
+
+    if [[ -f "$WORK/void-x64-universal" ]]; then
+        cp "$WORK/void-x64-universal" "$PAYLOAD/usr/local/void/build/native/void-x64"
+    fi
+    touch "$PAYLOAD/usr/local/void/build/native/.installed"
 
     cat >"$PAYLOAD/usr/local/bin/voidc" <<'LAUNCHER'
 #!/usr/bin/env bash
@@ -69,14 +83,14 @@ exec /usr/local/void/scripts/voidc "$@"
 LAUNCHER
     chmod +x "$PAYLOAD/usr/local/bin/voidc" "$PAYLOAD/usr/local/void/scripts/voidc" "$PAYLOAD/usr/local/void/scripts/"*.sh
 
-    # postinstall: auto-detect & install missing macOS dependencies (Rosetta 2, nasm) and build if needed
+    # postinstall: verify the prebuilt kit; Rosetta is needed for the Intel bootstrap on Apple Silicon
     cat >"$SCRIPTS/postinstall" <<'POSTINSTALL'
 #!/usr/bin/env bash
 set -euo pipefail
-LOG="/tmp/void-install.log"
+LOG="$(mktemp /tmp/void-install.XXXXXX)"
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== Void 1.1.3 macOS postinstall ($(date)) ==="
+echo "=== Void 1.1.4 macOS postinstall ($(date)) ==="
 ARCH="$(uname -m)"
 CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -89,46 +103,17 @@ if [[ "$ARCH" == "arm64" ]]; then
     fi
 fi
 
-# 2. Ensure NASM is installed (via Homebrew as console user, or fallback to source build)
-if ! command -v nasm >/dev/null 2>&1; then
-    BREW=""
-    [[ -x /opt/homebrew/bin/brew ]] && BREW="/opt/homebrew/bin/brew"
-    [[ -z "$BREW" && -x /usr/local/bin/brew ]] && BREW="/usr/local/bin/brew"
-    if [[ -n "$BREW" && -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" ]]; then
-        echo "Installing nasm via Homebrew as $CONSOLE_USER..."
-        su - "$CONSOLE_USER" -c "\"$BREW\" install nasm" || true
-    fi
-fi
-
-if ! command -v nasm >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
-    echo "Building NASM 2.16.03 from source..."
-    TMP_NASM="$(mktemp -d)"
-    if curl -fsSL "https://www.nasm.us/pub/nasm/releasebuilds/2.16.03/nasm-2.16.03.tar.gz" -o "$TMP_NASM/nasm.tar.gz"; then
-        tar -xzf "$TMP_NASM/nasm.tar.gz" -C "$TMP_NASM"
-        (
-            cd "$TMP_NASM/nasm-2.16.03"
-            ./configure --prefix=/usr/local >/dev/null
-            make -j"$(sysctl -n hw.ncpu 2>/dev/null || echo 2)" >/dev/null
-            make install >/dev/null
-        ) || true
-    fi
-    rm -rf "$TMP_NASM"
-fi
-
-# 3. Rebuild host binaries if nasm + cc are available (especially for Intel x86_64 Macs)
-if command -v nasm >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
-    echo "Building native Void binaries for $ARCH..."
-    (
-        cd /usr/local/void
-        bash scripts/build_unix.sh || true
-        bash scripts/build_lower.sh || true
-        bash scripts/build_runtime.sh || true
-        bash scripts/build_lower_arm64.sh || true
-        bash scripts/build_native_linker.sh || true
-        bash scripts/build_x64_native.sh || true
-        bash scripts/build_arm64_state_frontend.sh || true
-    )
-fi
+# 2. The payload is already built for both macOS host architectures.
+# No NASM/cc install-time rebuild and no runtime writes to /usr/local/void.
+# Verify the installed entry point from a writable scratch directory.
+SMOKE="$(mktemp -d)"
+trap 'rm -rf "$SMOKE"' EXIT
+(
+    cd "$SMOKE"
+    /usr/local/bin/voidc version
+    /usr/local/bin/voidc build /usr/local/void/examples/01_hello.void -o "$SMOKE/hello"
+    [[ $("$SMOKE/hello") == 'hello, void' ]]
+)
 
 chmod -R a+rX /usr/local/void
 chmod +x /usr/local/bin/voidc /usr/local/void/scripts/voidc /usr/local/void/scripts/*.sh || true
@@ -137,14 +122,11 @@ chmod +x /usr/local/bin/voidc /usr/local/void/scripts/voidc /usr/local/void/scri
 if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" ]]; then
     USER_HOME="$(dscl . -read "/Users/$CONSOLE_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
     if [[ -n "$USER_HOME" && -d "$USER_HOME" ]]; then
-        bash /usr/local/void/scripts/install_editor_support.sh "$USER_HOME" || true
-        chown -R "$CONSOLE_USER" "$USER_HOME/.vscode/extensions/voidlang.void-lang-"* "$USER_HOME/.cursor/extensions/voidlang.void-lang-"* "$USER_HOME/.windsurf/extensions/voidlang.void-lang-"* "$USER_HOME/.antigravity/extensions/voidlang.void-lang-"* "$USER_HOME/.trae/extensions/voidlang.void-lang-"* "$USER_HOME/.kiro/extensions/voidlang.void-lang-"* "$USER_HOME/.vscode-oss/extensions/voidlang.void-lang-"* 2>/dev/null || true
+        sudo -H -u "$CONSOLE_USER" /bin/bash /usr/local/void/scripts/install_editor_support.sh "$USER_HOME" || true
     fi
-else
-    bash /usr/local/void/scripts/install_editor_support.sh "$HOME" || true
 fi
 
-echo "Void 1.1.3 installation complete."
+echo "Void 1.1.4 installation complete."
 exit 0
 POSTINSTALL
     chmod +x "$SCRIPTS/postinstall"

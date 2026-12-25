@@ -1,4 +1,4 @@
-# Void 1.1.3 Installer (Windows x64 PowerShell)
+# Void 1.1.4 Installer (Windows x64 PowerShell)
 # Automatically checks and installs missing dependencies (NASM, MSVC Build Tools if needed),
 # links voidc.exe from the bundled Win64 compiler objects, and adds Void to User PATH.
 param(
@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "1.1.3"
+$Version = "1.1.4"
 $SrcDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Log($msg)  { Write-Host "[void-install] $msg" -ForegroundColor Cyan }
@@ -74,7 +74,7 @@ New-Item -ItemType Directory -Force -Path $Prefix | Out-Null
 New-Item -ItemType Directory -Force -Path "$Prefix\bin" | Out-Null
 foreach ($item in @("compiler", "stdlib", "scripts", "examples", "docs", "tools", "LICENSE", "CHANGELOG.md", "README.md", "main.obj", "parser.obj", "codegen.obj", "pe.obj")) {
     $src = Join-Path $SrcDir $item
-    if (Test-Path $src) {
+    if ((Test-Path $src) -and ((Resolve-Path $SrcDir).Path -ne (Resolve-Path $Prefix).Path)) {
         Copy-Item -Recurse -Force $src $Prefix
     }
 }
@@ -82,7 +82,7 @@ foreach ($item in @("compiler", "stdlib", "scripts", "examples", "docs", "tools"
 # 4. Link voidc.exe
 Log "Linking voidc.exe..."
 $outExe = Join-Path $Prefix "bin\voidc.exe"
-$linkCmd = "link /nologo /subsystem:console /entry:_start /out:`"$outExe`" `"$Prefix\main.obj`" `"$Prefix\parser.obj`" `"$Prefix\codegen.obj`" `"$Prefix\pe.obj`" kernel32.lib"
+$linkCmd = "link /nologo /LARGEADDRESSAWARE:NO /subsystem:console /entry:_start /out:`"$outExe`" `"$Prefix\main.obj`" `"$Prefix\parser.obj`" `"$Prefix\codegen.obj`" `"$Prefix\pe.obj`" kernel32.lib"
 if ($vcvars) {
     cmd /c "`"$vcvars`" >nul && $linkCmd"
 } else {
@@ -95,9 +95,11 @@ Ok "Built: $outExe"
 
 # 5. Smoke test
 Log "Verifying voidc.exe with examples\01_hello.void..."
-$testExe = Join-Path $env:TEMP "void_hello_test.exe"
+$testExe = Join-Path $env:TEMP ("void_hello_" + [guid]::NewGuid().ToString("N") + ".exe")
 & $outExe (Join-Path $Prefix "examples\01_hello.void") $testExe | Out-Null
+if ($LASTEXITCODE -ne 0 -or -not (Test-Path $testExe)) { throw "Self-test compilation failed" }
 $output = (& $testExe).Trim()
+if ($LASTEXITCODE -ne 0) { throw "Self-test execution failed" }
 Remove-Item -Force -ErrorAction SilentlyContinue $testExe
 if ($output -ne "hello, void") {
     throw "Self-test failed: expected 'hello, void', got '$output'"

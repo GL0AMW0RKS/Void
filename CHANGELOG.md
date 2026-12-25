@@ -2,6 +2,13 @@
 
 All notable changes to Void are documented in this file.
 
+## [1.1.4] - 2026-12-25
+
+- Fix installed CLI rebuilding root-owned native tools after package installation. Keep installed toolchains immutable, including when development-mode environment variables are set.
+- Ship prebuilt macOS ARM64 and x86_64 CLI tools and a universal x64 linker. Verify the actual PKG and Windows Setup installations and exercise read-only Unix installation lifecycle commands in CI.
+- Finalize native CLI tools during source and npm installation; improve Windows installer linking and smoke-test status handling.
+- Preserve single-statement conditional returns in generated Web JavaScript.
+
 ## [1.1.3] - 2026-12-25
 
 - Extend the language syntax audit over native optimized, unoptimized, and cross-architecture paths.

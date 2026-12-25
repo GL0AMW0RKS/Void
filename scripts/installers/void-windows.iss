@@ -1,8 +1,8 @@
-; Inno Setup Script for Void 1.1.3 Windows x64 Graphical Installer
-; Compiles into Void-1.1.3-Windows-x64-Setup.exe via: iscc scripts\installers\void-windows.iss
+; Inno Setup Script for Void 1.1.4 Windows x64 Graphical Installer
+; Compiles into Void-1.1.4-Windows-x64-Setup.exe via: iscc scripts\installers\void-windows.iss
 
 #define MyAppName "Void"
-#define MyAppVersion "1.1.3"
+#define MyAppVersion "1.1.4"
 #define MyAppPublisher "Void Language Contributors"
 #define MyAppExeName "voidc.exe"
 
@@ -33,7 +33,7 @@ Name: "installdeps"; Description: "Automatically detect and install missing NASM
 
 [Files]
 Source: "..\..\dist\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
-Source: "..\..\build\voidc.exe"; DestDir: "{app}\bin"; Flags: ignoreversion skipifsourcedoesntexist
+Source: "..\..\build\voidc.exe"; DestDir: "{app}\bin"; Flags: ignoreversion
 
 [Registry]
 Root: HKCU; Subkey: "Environment"; ValueType: expandsz; ValueName: "Path"; ValueData: "{olddata};{app}\bin"; Tasks: addpath; Check: NeedsAddPath(ExpandConstant('{app}\bin'))

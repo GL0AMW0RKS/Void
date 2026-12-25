@@ -76,6 +76,13 @@ jobs:
           scripts/check_unix.sh
           python3 tools/emu/check_linux.py
 
+      - name: Installed Linux x64 CLI lifecycle
+        run: |
+          bash scripts/package.sh "$RUNNER_TEMP/void-source"
+          bash "$RUNNER_TEMP/void-source/install.sh" --prefix "$RUNNER_TEMP/void-install" --bin-dir "$RUNNER_TEMP/void-bin" --no-path
+          "$RUNNER_TEMP/void-bin/voidc" version
+          python3 tools/check_installed.py "$RUNNER_TEMP/void-install"
+
       - name: State ARM64 code generation and object format checks
         run: bash scripts/check_state_arm64.sh
 
@@ -98,6 +105,10 @@ jobs:
           bash compiler/tests/arm64/check_cross_state_artifacts.sh emit cross_arm64
           bash compiler/tests/arm64/check_cross_state_artifacts.sh run-qemu cross_arm64
           file cross_arm64/*.o
+          bash scripts/build_linux_arm64_host.sh
+          bash scripts/build_state_native_runtime.sh
+          mkdir -p cross_arm64/native-kit
+          cp build/native/{voidc-linux-arm64,void-lower-linux-arm64,voidlink-linux-arm64,void-tools-linux-arm64,void-state-linux-arm64,void-state-vsi-linux-arm64,runtime-elf-arm64.o,syscalls-elf-arm64.o,syscalls-elf-arm64-threads.o,elf-start-arm64.o,state-wrapper-elf-arm64.o,state-runtime-elf-arm64.o} cross_arm64/native-kit/
 
       - uses: actions/upload-artifact@v4
         with:
@@ -133,6 +144,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y nasm clang
 
+      - name: Installed Linux ARM64 native CLI lifecycle
+        run: |
+          kit="$RUNNER_TEMP/void-arm64-kit"
+          mkdir -p "$kit/build/native"
+          cp -R scripts compiler tools stdlib examples "$kit/"
+          cp cross_arm64/native-kit/* "$kit/build/native/"
+          bash "$kit/scripts/install_linux_arm64.sh" --prefix "$RUNNER_TEMP/void-install" --bin-dir "$RUNNER_TEMP/void-bin" --no-path
+          "$RUNNER_TEMP/void-bin/voidc" version
+          python3 tools/check_installed.py "$RUNNER_TEMP/void-install"
+
       - name: Native Linux ARM64 State runtime and format tests
         run: bash scripts/check_state_arm64.sh
 
@@ -148,6 +169,10 @@ jobs:
 
           echo "Inspecting ARM64 object files"
           file cross_arm64/*.o
+          bash scripts/build_linux_arm64_host.sh
+          bash scripts/build_state_native_runtime.sh
+          mkdir -p cross_arm64/native-kit
+          cp build/native/{voidc-linux-arm64,void-lower-linux-arm64,voidlink-linux-arm64,void-tools-linux-arm64,void-state-linux-arm64,void-state-vsi-linux-arm64,runtime-elf-arm64.o,syscalls-elf-arm64.o,syscalls-elf-arm64-threads.o,elf-start-arm64.o,state-wrapper-elf-arm64.o,state-runtime-elf-arm64.o} cross_arm64/native-kit/
 
           for name in hello map_for_in union; do
             echo "Linking ${name} with VOID runtime and syscall layer"
@@ -206,6 +231,15 @@ jobs:
           bash scripts/build_x64_native.sh
           scripts/voidc build --allow-infer compiler/win32/main.void -o build/native/void-win32
           build/native/void-win32 bootstrap build/native/voidc-x86.exe
+
+      - name: Installed macOS CLI lifecycle under immutable permissions
+        run: |
+          scripts/voidc build --arch=arm64 tools/cli_main.void -o build/native/void-tools-arm64
+          scripts/voidc build --arch=x86_64 tools/cli_main.void -o build/native/void-tools-x86_64
+          python3 tools/check_installed.py . --arch arm64
+          python3 tools/check_installed.py . --arch x86_64
+          python3 tools/check_voidc_cli.py
+          python3 tools/check_web_syntax.py
 
       - name: Native macOS arm64 + x86_64 verification
         run: |

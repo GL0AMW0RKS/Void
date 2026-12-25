@@ -4,7 +4,7 @@ import std.str
 import std.fs
 
 pub fn voidc_version() -> string {
-    return "voidc 1.1.3 (native Void)"
+    return "voidc 1.1.4 (native Void)"
 }
 
 pub fn voidc_new_project(dir: string, name: string) {
@@ -149,6 +149,9 @@ fn vc_expr_scope(s: string, names: string, propNames: string, locals: string) ->
     out = ""
     i = 0
     quote = 0
+    parens = ""
+    pending_control = 0
+    after_control = 0
     while i < len(s) {
         c = char_at(s,i)
         j = i + 1
@@ -157,6 +160,18 @@ fn vc_expr_scope(s: string, names: string, propNames: string, locals: string) ->
             if c == 92 && j < len(s) { j += 1 }
         } elif c == 34 || c == 39 || c == 96 {
             quote = c
+            after_control = 0
+        } elif c == 40 {
+            if pending_control { parens += "1" }
+            else { parens += "0" }
+            pending_control = 0
+            after_control = 0
+        } elif c == 41 {
+            after_control = 0
+            if len(parens) > 0 {
+                after_control = char_at(parens,len(parens)-1)==49
+                parens = parens[0..len(parens)-1]
+            }
         } elif vc_letter(c) {
             j = vc_word(s,i)
             word = s[i..j]
@@ -197,9 +212,16 @@ fn vc_expr_scope(s: string, names: string, propNames: string, locals: string) ->
                         continue
                     }
                 }
-                if word=="return" { out+=";" }
+                // A compact Void statement may need a separator before return.
+                // A JS single-statement control body must not become an empty statement.
+                if word=="return" && !after_control { out+=";" }
                 out+=prefix
+                pending_control=(word=="if" || word=="while" || word=="for" || word=="with") && k<len(s) && char_at(s,k)==40
+                after_control=word=="else" || word=="do"
             }
+        } elif c > 32 {
+            after_control = 0
+            pending_control = 0
         }
         out += s[i..j]
         i = j

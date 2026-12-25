@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Void 1.1.3 Installer (macOS & Linux)
+# Void 1.1.4 Installer (macOS & Linux)
 # Automatically detects and installs missing dependencies (cc, nasm, Rosetta 2 on Apple Silicon),
 # builds the native Void compiler, and installs `voidc` into PATH.
 set -euo pipefail
 
-VERSION="1.1.3"
+VERSION="1.1.4"
 PREFIX="${VOID_HOME:-$HOME/.void}"
 BIN_DIR=""
 AUTO_YES=0
@@ -14,7 +14,7 @@ INSTALL_BIN=1
 
 usage() {
     cat <<'EOF'
-Void 1.1.3 Installer
+Void 1.1.4 Installer
 
 Usage:
   ./install.sh [options]
@@ -219,14 +219,24 @@ if [[ $DRY_RUN -eq 0 ]]; then
     log "Building native Void compiler and lower backend..."
     (
         cd "$PREFIX"
+        rm -f build/native/.installed
         bash scripts/build_unix.sh
         bash scripts/build_lower.sh
+        if [[ $(uname -s) == Darwin ]]; then bash scripts/build_runtime.sh; else bash scripts/build_runtime.sh "$ARCH"; fi
+        bash scripts/build_lower_arm64.sh
+        bash scripts/build_native_linker.sh
+        if [[ $(uname -s) == Darwin ]]; then bash scripts/build_x64_native.sh; fi
+        bash scripts/build_arm64_state_frontend.sh
+        bash scripts/build_state_native_runtime.sh
+        bash scripts/build_state_vsi_host.sh
+        scripts/voidc build tools/cli_main.void -o "build/native/void-tools-$ARCH"
     )
 
     log "Verifying installation..."
     ver="$("$PREFIX/scripts/voidc" version)"
     hello="$("$PREFIX/scripts/voidc" run "$PREFIX/examples/01_hello.void")"
     [[ "$hello" == "hello, void" ]] || die "Self-test failed: expected 'hello, void', got '$hello'"
+    touch "$PREFIX/build/native/.installed"
     ok "Verified: ${ver} -> '${hello}'"
 
     if [[ -x "$PREFIX/scripts/install_editor_support.sh" ]]; then
