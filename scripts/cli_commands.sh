@@ -1,20 +1,4 @@
 # Sourced by scripts/voidc. File enumeration and archives stay in the launcher.
-native_cli() {
-    local bin="$root/build/native/void-tools-$cpu"
-    if [[ ${native_only:-0} == 1 ]]; then
-        bin="$root/build/native/void-tools-linux-arm64"
-        "$bin" "$@"
-        return
-    fi
-    if [[ ! -x $bin ]] || { [[ -f "$root/tools/cli_main.void" ]] && {
-          [[ $lower -nt $bin || "$root/tools/cli_main.void" -nt $bin ||
-             "$root/tools/voidc_cli.void" -nt $bin ||
-             -n $(find "$root/stdlib" -name '*.void' -newer "$bin" -print -quit) ]]; }; }; then
-        "$root/scripts/voidc" build "$root/tools/cli_main.void" -o "$tmp/tools"
-        mv "$tmp/tools" "$bin"
-    fi
-    "$bin" "$@"
-}
 
 case $cmd in
     version|--version) native_cli version;;
