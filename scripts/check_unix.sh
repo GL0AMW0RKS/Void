@@ -179,6 +179,26 @@ scripts/voidc build "$tmp/async.void" -o "$tmp/async_bin" >/dev/null
 [ "$("$tmp/async_bin")" = "42" ]
 echo "async/await verified"
 
+# ELF x86-64 assembler must interpret register-like and reserved identifiers
+# as function symbols, including function addresses passed into closures.
+cat >"$tmp/closure_symbols.void" <<'VOID'
+import std.thread
+fn eax(i:int) -> int { return i+10 }
+fn rax(i:int) -> int { return i+20 }
+fn offset(k:int) -> fn(int) -> int { return fn(i)=>i+k }
+print(eax(1))
+print(rax(2))
+print(parallel_sum(4,eax))
+print(parallel_sum(4,rax))
+print(parallel_sum(4,offset(9)))
+VOID
+for mode in opt O0; do
+    if [[ $mode == O0 ]]; then options=(--O0); else options=(); fi
+    scripts/voidc build ${options[@]+"${options[@]}"} "$tmp/closure_symbols.void" -o "$tmp/closure_symbols" >/dev/null
+    [[ $("$tmp/closure_symbols") == "$(printf '11\n22\n46\n86\n42')" ]]
+done
+echo 'native reserved-name calls and captured closure callbacks verified'
+
 # X25519 (RFC 7748): Alice/Bob key exchange must agree on the shared secret.
 cat >"$tmp/x25519.void" <<'VOID'
 // @void03

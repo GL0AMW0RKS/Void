@@ -70,6 +70,9 @@ jobs:
       - name: Linux x86-64 native compiler, state executable and C ABI archive
         run: |
           scripts/build_unix.sh
+          scripts/build_lower.sh
+          scripts/build_runtime.sh x86_64
+          scripts/build_native_linker.sh
           scripts/check_unix.sh
           python3 tools/emu/check_linux.py
 

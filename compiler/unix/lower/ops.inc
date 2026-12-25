@@ -58,7 +58,11 @@ _\name:
 #ifdef __APPLE__
  call _\name
 #else
+ // AT&T parses an unprefixed identifier as a symbol (not an Intel
+ // register or reserved word such as offset).
+ .att_syntax prefix
  call \name
+ .intel_syntax noprefix
 #endif
  add rsp,\n
 #endif
@@ -1046,7 +1050,9 @@ Lglobals:
 #ifdef __APPLE__
  lea rax,[rip+_\name]
 #else
- lea rax,[rip+\name]
+ .att_syntax prefix
+ lea \name(%rip),%rax
+ .intel_syntax noprefix
 #endif
 #endif
 .endm

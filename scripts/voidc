@@ -84,7 +84,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.1 (native Void)'
+    echo 'voidc 1.1.2 (native Void)'
     exit 0
 fi
 tmp=
@@ -148,7 +148,7 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
                     large_template="$root/build/native/void-template-arm64-objects"
                     expanded_template="$root/build/native/void-template-arm64-state"
                     # Z12: Explicit platform diagnostic for Windows-only DLL APIs (ignore comments!).
-                    if [[ $fast_target != win && $fast_target != win32 ]] && sed -E 's|//.*$||' "$fast_src" | grep -Eq 'DLL\.load\("[^"]+\.dll"\)'; then
+                    if [[ $fast_target != win && $fast_target != win32 && $fast_text == *DLL.load* && $fast_text == *.dll* ]] && sed -E 's|//.*$||' "$fast_src" | grep -Eq 'DLL\.load\("[^"]+\.dll"\)'; then
                         fail "[platform] Windows DLL API (.dll) requires --target=win or --target=win32 (current target: $fast_target)"
                     fi
                     # Ultra-fast direct pipe for standalone macOS arm64 executables (both opt and -O0!).

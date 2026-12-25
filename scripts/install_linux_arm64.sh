@@ -9,7 +9,7 @@ while [[ $# -gt 0 ]]; do
     case $1 in
         --prefix) prefix=$2; shift 2;;
         --bin-dir) bindir=$2; shift 2;;
-        --no-bin) install_bin=0; shift;;
+        --no-bin|--skip-bin) install_bin=0; shift;;
         --dry-run) dry=1; shift;;
         -y|--yes|--no-path) shift;;
         *) echo "unknown option: $1" >&2; exit 2;;

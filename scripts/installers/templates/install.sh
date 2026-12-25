@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Void 1.1.1 Installer (macOS & Linux)
+# Void 1.1.2 Installer (macOS & Linux)
 # Automatically detects and installs missing dependencies (cc, nasm, Rosetta 2 on Apple Silicon),
 # builds the native Void compiler, and installs `voidc` into PATH.
 set -euo pipefail
 
-VERSION="1.1.1"
+VERSION="1.1.2"
 PREFIX="${VOID_HOME:-$HOME/.void}"
 BIN_DIR=""
 AUTO_YES=0
@@ -14,7 +14,7 @@ INSTALL_BIN=1
 
 usage() {
     cat <<'EOF'
-Void 1.1.1 Installer
+Void 1.1.2 Installer
 
 Usage:
   ./install.sh [options]
@@ -142,29 +142,32 @@ check_and_install_linux_deps() {
     export PATH="$HOME/.local/bin:/usr/local/bin:$PATH"
     local need_cc=0
     local need_nasm=0
+    local need_clang=0
     command -v cc >/dev/null 2>&1 || need_cc=1
     command -v nasm >/dev/null 2>&1 || need_nasm=1
+    command -v clang >/dev/null 2>&1 || need_clang=1
 
-    if [[ $need_cc -eq 1 || $need_nasm -eq 1 ]]; then
-        log "Installing missing Linux dependencies (cc=${need_cc}, nasm=${need_nasm})..."
+    if [[ $need_cc -eq 1 || $need_nasm -eq 1 || $need_clang -eq 1 ]]; then
+        log "Installing missing Linux dependencies (cc=${need_cc}, nasm=${need_nasm}, clang=${need_clang})..."
         if command -v apt-get >/dev/null 2>&1; then
             run_cmd need_sudo apt-get update
-            run_cmd need_sudo apt-get install -y gcc binutils nasm curl
+            run_cmd need_sudo apt-get install -y gcc binutils nasm clang curl
         elif command -v dnf >/dev/null 2>&1; then
-            run_cmd need_sudo dnf install -y gcc binutils nasm curl
+            run_cmd need_sudo dnf install -y gcc binutils nasm clang curl
         elif command -v yum >/dev/null 2>&1; then
-            run_cmd need_sudo yum install -y gcc binutils nasm curl
+            run_cmd need_sudo yum install -y gcc binutils nasm clang curl
         elif command -v pacman >/dev/null 2>&1; then
-            run_cmd need_sudo pacman -Sy --noconfirm gcc binutils nasm curl
+            run_cmd need_sudo pacman -Sy --noconfirm gcc binutils nasm clang curl
         elif command -v zypper >/dev/null 2>&1; then
-            run_cmd need_sudo zypper install -y gcc binutils nasm curl
+            run_cmd need_sudo zypper install -y gcc binutils nasm clang curl
         elif command -v apk >/dev/null 2>&1; then
-            run_cmd need_sudo apk add --no-cache gcc musl-dev binutils nasm curl bash
+            run_cmd need_sudo apk add --no-cache gcc musl-dev binutils nasm clang curl bash
         else
             warn "No supported system package manager detected."
             if [[ $need_cc -eq 1 ]]; then
                 die "Please install gcc or clang first."
             fi
+            [[ $need_clang -eq 0 ]] || die "Please install clang for the AArch64 target runtime."
             if [[ $need_nasm -eq 1 ]]; then
                 install_nasm_from_source
             fi
@@ -173,6 +176,7 @@ check_and_install_linux_deps() {
 
     if [[ $DRY_RUN -eq 0 ]]; then
         command -v cc >/dev/null 2>&1 || die "C compiler (cc) not found after install."
+        command -v clang >/dev/null 2>&1 || die "clang not found after install."
         command -v nasm >/dev/null 2>&1 || install_nasm_from_source
         ok "C toolchain: $(command -v cc)"
         ok "NASM: $(nasm -v)"

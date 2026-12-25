@@ -1,4 +1,4 @@
-# Void 1.1.1
+# Void 1.1.2
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
@@ -20,7 +20,7 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 
 **Void is designed for instant native compilation, expressive static typing, and zero-dependency full-stack shipping:**
 
-| Capability | **Void 1.1.1** | Rust | Zig | Go |
+| Capability | **Void 1.1.2** | Rust | Zig | Go |
 |---|---|---|---|---|
 | **Compiler Backend** | **Self-hosted IR + native machine code** (AArch64 / AMD64 / IA-32, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
 | **Algebraic `enum` + Exhaustive `match` + `Result<T, E>` (`?`)** | **Yes** | Yes | Partial (tagged unions) | No |
@@ -160,9 +160,9 @@ voidc setup-ide
 
 ### Native Installers
 
-- **macOS**: Download `Void-1.1.1-macOS.dmg` or `Void-1.1.1-macOS.pkg`
-- **Linux**: Download and run `Void-1.1.1-Linux.run`
-- **Windows**: Download and run `Void-1.1.1-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
+- **macOS**: Download `Void-1.1.2-macOS.dmg` or `Void-1.1.2-macOS.pkg`
+- **Linux**: Download and run `Void-1.1.2-Linux.run`
+- **Windows**: Download and run `Void-1.1.2-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
 
 All installers and standalone compiler binaries are published on [GitHub Releases](https://github.com/GL0AMW0RKS/Void/releases).
 

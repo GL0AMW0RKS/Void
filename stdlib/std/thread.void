@@ -2,6 +2,7 @@
 /// Unix structured fork/join. Callbacks return integers. A worker borrows
 /// read-only captures until join. Its local allocations cannot escape.
 extern fn vos_root()
+extern fn vos_ctl()
 extern fn vos_map(n)
 extern fn vos_unmap(p,n)
 extern fn vos_word(p)
@@ -23,6 +24,9 @@ pub extern fn atomic_load(p)
 pub extern fn atomic_store(p,value)
 pub extern fn atomic_add(p,delta)
 pub extern fn atomic_cas(p,expected,replacement)
+
+/// True while executing on a worker rather than the root thread.
+pub fn thread_is_worker() -> bool => vos_ctl() != vos_root()
 
 pub fn thread_key() -> int {
     slot = vos_root()+152

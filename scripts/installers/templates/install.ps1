@@ -1,4 +1,4 @@
-# Void 1.1.1 Installer (Windows x64 PowerShell)
+# Void 1.1.2 Installer (Windows x64 PowerShell)
 # Automatically checks and installs missing dependencies (NASM, MSVC Build Tools if needed),
 # links voidc.exe from the bundled Win64 compiler objects, and adds Void to User PATH.
 param(
@@ -7,7 +7,7 @@ param(
 )
 
 $ErrorActionPreference = "Stop"
-$Version = "1.1.1"
+$Version = "1.1.2"
 $SrcDir = Split-Path -Parent $MyInvocation.MyCommand.Path
 
 function Log($msg)  { Write-Host "[void-install] $msg" -ForegroundColor Cyan }

@@ -228,11 +228,11 @@ show:
     jmp .next
 .name:
     mov rdx,[r8]
-    cmp rdx,128
+    mov rax,[sizes]
+    shr rax,6
+    cmp rdx,rax
     jae die
     shl rdx,6
-    cmp rdx,[sizes]
-    jae die
     add rdx,[tables]
     jmp .str
 .string:

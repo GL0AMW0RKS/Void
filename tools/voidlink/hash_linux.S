@@ -6,7 +6,7 @@ CC_SHA256:
  mov x0,#0
  ret
 #else
- xor eax,eax
+ xor %eax,%eax
  ret
 #endif
 .section .note.GNU-stack,"",%progbits

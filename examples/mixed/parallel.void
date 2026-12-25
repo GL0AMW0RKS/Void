@@ -3,9 +3,8 @@ import std.thread
 
 visits: int = 0
 on_workers: int = 0
-extern fn vos_ctl()
 fn shard(n: int) -> int {
-    if vos_ctl() != vos_root() { atomic_add(&on_workers,1) }
+    if thread_is_worker() { atomic_add(&on_workers,1) }
     atomic_add(&visits,1)
     v = vec(8)
     push(v,n)

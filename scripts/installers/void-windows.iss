@@ -1,8 +1,8 @@
-; Inno Setup Script for Void 1.1.1 Windows x64 Graphical Installer
-; Compiles into Void-1.1.1-Windows-x64-Setup.exe via: iscc scripts\installers\void-windows.iss
+; Inno Setup Script for Void 1.1.2 Windows x64 Graphical Installer
+; Compiles into Void-1.1.2-Windows-x64-Setup.exe via: iscc scripts\installers\void-windows.iss
 
 #define MyAppName "Void"
-#define MyAppVersion "1.1.1"
+#define MyAppVersion "1.1.2"
 #define MyAppPublisher "Void Language Contributors"
 #define MyAppExeName "voidc.exe"
 

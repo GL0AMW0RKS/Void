@@ -2,6 +2,19 @@
 
 All notable changes to Void are documented in this file.
 
+## [1.1.2] - 2026-12-25
+
+### Fixed
+- Linux x86-64 installation: use the actual native-lower symbol count, correct the GNU assembler hash stub, and declare Clang for cross-target runtime builds.
+- Linux ELF x86-64: emit unambiguous symbol references for direct calls and function addresses, including names such as `offset`, `eax`, and `rax`; add closure regressions.
+- Fix the mixed parallel example using the public `thread_is_worker()` API; accept `--skip-bin` in the Linux ARM64 installer.
+- Avoid launching external DLL-diagnostic scans for ordinary macOS ARM64 source. Preserve diagnostics for Windows-only DLL calls.
+- Build and test the real Linux native linker in the existing CI job.
+
+### Performance
+- The bitwise reduction benchmark can be reduced symbolically rather than scanning all 20 million iterations; its gain does not represent general memory-bandwidth throughput.
+- On the same Apple Silicon host, the launcher fix reduced the direct cold hello compilation median from 7.544 ms to 5.672 ms over 40 alternating runs of the installed 1.1.1 kit.
+
 ## [1.1.1] - 2026-12-25
 
 ### Compiler and platforms
