@@ -45,6 +45,9 @@ def main():
 
     # U2/U3/U10/U12: Full IR vs --O0 differential suite (124+ cases)
     r = run([sys.executable, "tools/check_ir_diff.py"])
+    for line in r.stdout.splitlines():
+        if line.startswith(("UNSUPPORTED ", "FAIL ")):
+            print(line)
     last = r.stdout.strip().splitlines()[-1] if r.stdout.strip() else ""
     checks.append(("U2/U3/U10/U12 IR vs O0 Diff (ARM64)", r.returncode == 0, last))
 

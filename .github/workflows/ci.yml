@@ -177,10 +177,30 @@ jobs:
       - name: Install nasm
         run: brew install nasm
 
-      - name: Native macOS arm64 + x86_64 verification
+      - name: Set up Python for emulator tests
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Install Unicorn and Capstone
+        run: python3 -m pip install unicorn==2.1.4 capstone==5.0.7
+
+      - name: Build native macOS arm64 + x86_64 toolchain
         run: |
           bash scripts/build_unix.sh
           bash scripts/build_lower.sh
+          bash scripts/build_runtime.sh
+          bash scripts/build_lower_arm64.sh
+          bash scripts/build_native_linker.sh
+          bash scripts/build_arm64_state_frontend.sh
+          bash scripts/build_state_vsi_host.sh
+          bash scripts/build_state_native_runtime.sh
+          scripts/voidc build --allow-infer compiler/x64/native_x64.void -o build/native/void-x64
+          scripts/voidc build --allow-infer compiler/win32/main.void -o build/native/void-win32
+          build/native/void-win32 bootstrap build/native/voidc-x86.exe
+
+      - name: Native macOS arm64 + x86_64 verification
+        run: |
           bash scripts/check_lower_abi.sh arm64 x86_64
           bash scripts/check_unix.sh
           python3 tools/check_u0_u12.py

@@ -51,7 +51,9 @@ def run_case(path: Path, tmp: Path, arch: str):
     )
 
     if c_opt.returncode != 0 and c_o0.returncode != 0:
-        return path.name, "unsupported", None
+        opt_diag = (c_opt.stderr or c_opt.stdout).strip().replace("\n", " | ")
+        o0_diag = (c_o0.stderr or c_o0.stdout).strip().replace("\n", " | ")
+        return path.name, "unsupported", f"opt_rc={c_opt.returncode}: {opt_diag}; o0_rc={c_o0.returncode}: {o0_diag}"
     if c_opt.returncode != c_o0.returncode:
         return path.name, "compile_diff", f"opt_rc={c_opt.returncode} o0_rc={c_o0.returncode}"
 
@@ -111,7 +113,7 @@ def main():
 
     passed = 0
     o0_timeout_ok = 0
-    unsupported = 0
+    unsupported = []
     failures = []
 
     with tempfile.TemporaryDirectory(prefix="void_ir_diff_") as td:
@@ -125,15 +127,17 @@ def main():
                 elif status == "ok_o0_timeout":
                     o0_timeout_ok += 1
                 elif status == "unsupported":
-                    unsupported += 1
+                    unsupported.append((name, detail))
                 else:
                     failures.append((name, status, detail))
 
+    for name, detail in sorted(unsupported):
+        print(f"UNSUPPORTED {name}: {detail}")
     for name, status, detail in sorted(failures):
         print(f"FAIL {name}: {status} {detail}")
     print(f"IR vs --O0 differential ({args.arch or 'host'}): "
           f"{passed} matched, {o0_timeout_ok} opt-ok(o0-timeout), "
-          f"{len(failures)} failed, {unsupported} unix-unsupported, {skipped} skipped")
+          f"{len(failures)} failed, {len(unsupported)} unix-unsupported, {skipped} skipped")
     return 1 if failures else 0
 
 
