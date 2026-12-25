@@ -228,4 +228,94 @@ case("main_toplevel", 'print("before")\nfn main() { print("main") }\nprint("afte
 case("compat_marker_tail", "// @void03\nold=7\n// @end03\nprint(old)", [7])
 case("reject_compat_leak", "// @void03\nold=7\n// @end03\nnew=8", reject=True)
 case("reject_duplicate_named", "fn f(a: int,b: int=3)->int { return a+b }\nprint(f(a:1,a:2))", reject=True)
+
+# Fresh-container optimization: independent integer oracle, not O0 as the sole reference.
+case('empty_stride_div','fn f(z: int) -> int {\n  a: vec = vec(4)\n  for i in 0..4 { push(a, 1) }\n  k: int = 4\n  while k < 4 { a[k] = 10 / z k = k + 1 }\n  return a[0]\n}\nprint(f(0))\n',[1])
+case('empty_count_div','fn f(z: int) -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a, 1) }\n c: int = 3\n for i in 4..4 { if a[i] == 10/z { c += 1 } }\n return c\n}\nprint(f(0))\n',[3])
+case('huge_stride_wide','fn f(step: int) -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a, 256) }\n k: int = 0\n while k < 4 { a[k] = 1000 k += step }\n return a[0]+a[1]\n}\nprint(f(2305843009213693952))\n',[1256])
+case('huge_stride_narrow','fn f(step: int) -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a, 1) }\n k: int = 0\n while k < 4 { a[k] = 2 k += step }\n return a[0]+a[1]\n}\nprint(f(4611686018427387904))\n',[3])
+case('empty_stride_min','fn f(n: int) -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a, 1) }\n k: int = 0\n while k < n { a[k] = 3 k += 1 }\n return a[0]\n}\nprint(f(-9223372036854775807-1))\n',[1])
+
+# Vary vector width, capacity/growth, empty and exact SIMD tails, inclusive
+# and exclusive induction, odd/even starting offsets and query range.
+for wide in (False, True):
+ for n in (0,1,2,7,8,9,15,16,17,31,32,63,64,65,127,128,129,257):
+  initial=256 if wide else 0
+  src=[f"fn check() -> int {{", f" a: vec = vec({n})", f" for i in 0..{n} {{ push(a,{initial}) }}", " print(len(a))"]
+  a=[initial]*n; expected=[n]
+  for j,step in enumerate((1,2,3,5,7)):
+   start=j%3; value=(257+j if wide else (j*63+1)%256)
+   src.extend([f" k{j}: int = {start}",f" while k{j} {'<' if j%2 else '<='} {n if j%2 else n-1} {{ a[k{j}] = {value} k{j} += {step} }}",f" print(k{j})"])
+   k=start
+   while k<n: a[k]=value; k+=step
+   expected.append(k)
+  for j,value in enumerate((0,1,64,127,190,253,255,256,257,-1)):
+   for neq in (False,True):
+    c=f"c{j}_{int(neq)}";op='!=' if neq else '=='
+    src.extend([f" {c}: int = 11", f" for i in 0..{n} {{ if a[i] {op} {value} {{ {c} += 1 }} }}",f" print({c})"])
+    expected.append(11+sum((x!=value if neq else x==value) for x in a))
+  src.extend([" total: int = 0",f" for i in 0..{n} {{ total += a[i] * (i+1) }}"," print(total)"," return 0","}","check()"])
+  expected.append(sum(x*(i+1) for i,x in enumerate(a)))
+  case(f"vector_{'wide' if wide else 'byte'}_{n}","\n".join(src),expected)
+# Alias, width proof, realloc, pop and read after container handoff.
+case('vector_alias_resize','''fn bump(a: vec) { a[0]=256 push(a,-1) }
+fn check() -> int {
+ a: vec = vec(0)
+ push(a,255)
+ b: vec = a
+ bump(b)
+ print(a[0])
+ print(pop(a))
+ print(len(b))
+ print(b[0])
+ return 0
+}
+check()
+''',[256,-1,1,256])
+case('vector_narrow_width_cast','''fn check() -> int {
+ a: vec = vec(1)
+ x: u8 = 511
+ push(a,x)
+ y: u8 = 256
+ push(a,y)
+ print(a[0])
+ print(a[1])
+ print(pop(a))
+ print(len(a))
+ return 0
+}
+check()
+''',[255,0,0,1])
+
+
+
+case('mixed_float_count','fn f() -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a,1) }\n c: int = 0\n for i in 0..4 { if a[i] == 1.0 { c += 1 } }\n return c\n}\nprint(f())\n',[4])
+
+case('float_zero_push','fn f() -> int {\n a: vec = vec(4)\n for i in 0..4 { push(a,0.5) }\n print(a[0])\n return len(a)\n}\nprint(f())\n',[4602678819172646912, 4])
+
+case('new_zero_push_capacity','fn f(n: int,cap: int) -> int {\n a: vec = vec(cap)\n for i in -3..n { push(a,0) }\n print(len(a))\n print(pop(a))\n print(len(a))\n return 0\n}\nf(3,2)\nf(-3,0)\nf(5,12)\n',[6, 0, 5, 0, 0, 0, 8, 0, 7])
+
+case('alias_closure','fn f() -> int {\n a: vec = vec(2)\n push(a,1)\n push(a,2)\n g: fn(int) -> int = fn(i: int) -> int { return a[i] }\n return g(1)\n}\nprint(f())\n',[2])
+
+
+
+# Independently calculated modulo 2^64 arithmetic around signed endpoints.
+def signed64(x):
+ x &= (1<<64)-1
+ return x-(1<<64) if x>=1<<63 else x
+ranges=[(0,0),(7,2),(-10,5),(-5,-1),(1,33),(63,129),(1023,1050),
+        ((1<<63)-4,(1<<63)-1), (-(1<<63)+1,-(1<<63)+4),
+        ((1<<63)-5,(1<<63)-2)]
+ranges += [(a,a+rng.randint(0,200)) for a in (rng.randint(-500,500) for _ in range(12))]
+for j,term in enumerate(('i','i*3','2+i','i-7','9','i ^ (i >> 1)','i ^ (i >> 3)','i & (i >> 7)','(i >> 31) | i','i ^ (i >> 62)')):
+ src=[f'fn reduction(s: int,e: int) -> int {{ total: int=13 for i in s..e {{ total += {term} }} return total }}']
+ exp=[]
+ for start,end in ranges:
+  src.append(f'print(reduction({start},{end}))')
+  exp.append(signed64(13+sum(eval(term,{'__builtins__':{}},{'i':i}) for i in range(start,end))))
+ case(f'reduction_oracle_{j}',"\n".join(src),exp)
+
+
+
+case("zero_push_after_join",'fn f(flag: int) -> int {\n a: vec = vec(5)\n push(a,7)\n if flag { a=vec(5) }\n for i in 0..2 { push(a,0) }\n print(len(a))\n print(a[0])\n return 0\n}\nf(0)\nf(1)\n',[3,7,2,0])
 print(len(list(G.glob('*.void'))),'generated cases')

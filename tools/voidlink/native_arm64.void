@@ -640,6 +640,180 @@ fn vscan(index: int,base: int,limit: int) {
     emit(0x4ee28421) emit(0x4ee48463) emit(0x4ee38421) emit(0x5ef1b821) emit(0x9e660029)
     emit(0xb40000c1) emit(0xf8408444) emit(0xeb03009f) emit(0x9a89d529) emit(0xf1000421) emit(0x54ffff81)
 }
+fn strided_fill(off: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16) ldr(4,29,off+32)
+    emit(0x8b030065) // add x5, x3, x3
+    emit(0x8b0300a6) // add x6, x5, x3
+    emit(0xeb06005f) // cmp x2, x6
+    emit(0x54000143) // b.lo +40 (to scalar loop: 10 insns ahead)
+    emit(0xcb060047) // sub x7, x2, x6
+    // loop4 (offset 0):
+    emit(0xeb07003f) // cmp x1, x7
+    emit(0x540000e8) // b.hi +28 (to scalar loop: 7 insns ahead)
+    emit(0xf9000024) // str x4, [x1]
+    emit(0xf8236824) // str x4, [x1, x3]
+    emit(0xf8256824) // str x4, [x1, x5]
+    emit(0xf8266824) // str x4, [x1, x6]
+    emit(0x8b030821) // add x1, x1, x3, lsl #2
+    emit(0x17fffff9) // b -28 (back to cmp x1, x7: -7 insns)
+    // scalar loop:
+    emit(0xeb02003f) // cmp x1, x2
+    emit(0x54000088) // b.hi +16 (to done: 4 insns ahead)
+    emit(0xf9000024) // str x4, [x1]
+    emit(0x8b030021) // add x1, x1, x3
+    emit(0x17fffffc) // b -16 (back to cmp x1, x2: -4 insns)
+    // done:
+    move(0,1)
+}
+fn vec_count_eq(off: int, is_ne: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16)
+    move(4,2)
+    emit(0x4e080c60) // dup v0.2d, x3
+    emit(0x6f00e410) // movi v16.2d, #0
+    emit(0x6f00e411) // movi v17.2d, #0
+    emit(0x6f00e412) // movi v18.2d, #0
+    emit(0x6f00e413) // movi v19.2d, #0
+    // loop8:
+    emit(0xf100205f) // cmp x2, #8
+    emit(0x540001c3) // b.lo +56 (to reduce: 14 insns ahead)
+    emit(0xad400821) // ldp q1, q2, [x1]
+    emit(0xad411023) // ldp q3, q4, [x1, #32]
+    emit(0x91010021) // add x1, x1, #64
+    emit(0x6ee08c21) // cmeq v1.2d, v1.2d, v0.2d
+    emit(0x6ee08c42) // cmeq v2.2d, v2.2d, v0.2d
+    emit(0x6ee08c63) // cmeq v3.2d, v3.2d, v0.2d
+    emit(0x6ee08c84) // cmeq v4.2d, v4.2d, v0.2d
+    emit(0x6ee18610) // sub v16.2d, v16.2d, v1.2d
+    emit(0x6ee28631) // sub v17.2d, v17.2d, v2.2d
+    emit(0x6ee38652) // sub v18.2d, v18.2d, v3.2d
+    emit(0x6ee48673) // sub v19.2d, v19.2d, v4.2d
+    emit(0xd1002042) // sub x2, x2, #8
+    emit(0x17fffff2) // b -56 (back to cmp x2, #8: -14 insns)
+    // reduce:
+    emit(0x4ef18610) // add v16.2d, v16.2d, v17.2d
+    emit(0x4ef38652) // add v18.2d, v18.2d, v19.2d
+    emit(0x4ef28610) // add v16.2d, v16.2d, v18.2d
+    emit(0x5ef1ba10) // addp d16, v16.2d
+    emit(0x9e660200) // fmov x0, d16
+    // tail:
+    emit(0xb40000c2) // cbz x2, +24 (to after_tail: 6 insns ahead)
+    emit(0xf8408425) // ldr x5, [x1], #8
+    emit(0xeb0300bf) // cmp x5, x3
+    emit(0x9a801400) // cinc x0, x0, eq
+    emit(0xd1000442) // sub x2, x2, #1
+    emit(0x17fffffb) // b -20 (back to cbz x2: -5 insns)
+    if is_ne { rr(0xcb000000,0,4,0) }
+}
+fn vec_get_b() {
+    ldr(16,0,0)
+    rr(0xeb000000,31,1,16)
+    emit(0x54000043)
+    emit(0xd4200020)
+    ldr(16,0,16)
+    emit(0x38616a00)
+}
+fn vec_set_b() {
+    ldr(16,0,8)
+    rr(0xeb000000,31,1,16)
+    emit(0x54000043)
+    emit(0xd4200020)
+    ldr(16,0,0)
+    rr(0xeb000000,31,1,16)
+    emit(0x54000063)
+    addi(16,1,1)
+    str64(16,0,0)
+    ldr(16,0,16)
+    emit(0x38216a02)
+}
+fn vec_push_b() {
+    emit(0xa9404410)
+    rr(0xeb000000,31,16,17)
+    emit(0x540000e0)
+    ldr(17,0,16)
+    emit(0x38306a21)
+    addi(16,16,1)
+    str64(16,0,0)
+    move(0,16)
+    emit(0x14000002)
+    named_call("voidrt_push_u8")
+}
+fn strided_fill_b(off: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16) ldr(4,29,off+32)
+    // Fast word-parallel step==2 path (4 byte stores per 64-bit store):
+    emit(0xf100087f) // 0: cmp x3, #2
+    emit(0x54000201) // 1: b.ne +64 -> 17 (generic)
+    emit(0x92401c84) // 2: and x4, x4, #0xff
+    emit(0xaa044088) // 3: orr x8, x4, x4, lsl #16
+    emit(0xaa088108) // 4: orr x8, x8, x8, lsl #32
+    emit(0xd29fe009) // 5: movz x9, #0xff00
+    emit(0xf2bfe009) // 6: movk x9, #0xff00, lsl #16
+    emit(0xf2dfe009) // 7: movk x9, #0xff00, lsl #32
+    emit(0xf2ffe009) // 8: movk x9, #0xff00, lsl #48
+    emit(0xd1001c47) // 9: sub x7, x2, #7
+    emit(0xeb07003f) // 10: cmp x1, x7
+    emit(0x54000268) // 11: b.hi +76 -> 30 (scalar tail)
+    emit(0xf940002a) // 12: ldr x10, [x1]
+    emit(0x8a09014a) // 13: and x10, x10, x9
+    emit(0xaa08014a) // 14: orr x10, x10, x8
+    emit(0xf800842a) // 15: str x10, [x1], #8
+    emit(0x17fffffa) // 16: b -24 -> 10
+    // Generic 4x unrolled strb (17..29):
+    emit(0x8b030065) // 17: add x5, x3, x3
+    emit(0x8b0300a6) // 18: add x6, x5, x3
+    emit(0xeb06005f) // 19: cmp x2, x6
+    emit(0x54000143) // 20: b.lo +40 -> 30
+    emit(0xcb060047) // 21: sub x7, x2, x6
+    emit(0xeb07003f) // 22: cmp x1, x7
+    emit(0x540000e8) // 23: b.hi +28 -> 30
+    emit(0x39000024) // 24: strb w4, [x1]
+    emit(0x38236824) // 25: strb w4, [x1, x3]
+    emit(0x38256824) // 26: strb w4, [x1, x5]
+    emit(0x38266824) // 27: strb w4, [x1, x6]
+    emit(0x8b030821) // 28: add x1, x1, x3, lsl #2
+    emit(0x17fffff9) // 29: b -28 -> 22
+    // Scalar tail (30..34):
+    emit(0xeb02003f) // 30: cmp x1, x2
+    emit(0x54000088) // 31: b.hi +16 -> 35
+    emit(0x39000024) // 32: strb w4, [x1]
+    emit(0x8b030021) // 33: add x1, x1, x3
+    emit(0x17fffffc) // 34: b -16 -> 30
+    move(0,1)
+}
+fn vec_count_eq_b(off: int, is_ne: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16)
+    move(4,2)
+    emit(0xd2800000) // -3: mov x0, #0
+    emit(0xf103fc7f) // -2: cmp x3, #255
+    emit(0x54000388) // -1: b.hi +112 -> 27
+    emit(0x4e010c60) // 0: dup v0.16b, w3
+    emit(0x6f00e410) // 1: movi v16.2d, #0
+    emit(0xf101005f) // 2: cmp x2, #64
+    emit(0x54000203) // 3: b.lo +64 -> 19
+    emit(0xad400821) // 4: ldp q1, q2, [x1]
+    emit(0xad411023) // 5: ldp q3, q4, [x1, #32]
+    emit(0x91010021) // 6: add x1, x1, #64
+    emit(0x6e208c21) // 7: cmeq v1.16b, v1.16b, v0.16b
+    emit(0x6e208c42) // 8: cmeq v2.16b, v2.16b, v0.16b
+    emit(0x6e208c63) // 9: cmeq v3.16b, v3.16b, v0.16b
+    emit(0x6e208c84) // 10: cmeq v4.16b, v4.16b, v0.16b
+    emit(0x4e228421) // 11: add v1.16b, v1.16b, v2.16b
+    emit(0x4e248463) // 12: add v3.16b, v3.16b, v4.16b
+    emit(0x4e238421) // 13: add v1.16b, v1.16b, v3.16b
+    emit(0x6e20b821) // 14: neg v1.16b, v1.16b
+    emit(0x6e202821) // 15: uaddlp v1.8h, v1.16b
+    emit(0x6e606830) // 16: uadalp v16.4s, v1.8h
+    emit(0xd1010042) // 17: sub x2, x2, #64
+    emit(0x17fffff0) // 18: b -64 -> 2
+    emit(0x6eb03a10) // 19: uaddlv d16, v16.4s
+    emit(0x9e660200) // 20: fmov x0, d16
+    emit(0xb40000c2) // 21: cbz x2, +24 -> 27
+    emit(0x38401425) // 22: ldrb w5, [x1], #1
+    emit(0xeb0300bf) // 23: cmp x5, x3
+    emit(0x9a801400) // 24: cinc x0, x0, eq
+    emit(0xd1000442) // 25: sub x2, x2, #1
+    emit(0x17fffffb) // 26: b -20 -> 21
+    if is_ne { rr(0xcb000000,0,4,0) }
+}
 fn fast_split_lines(text: string) -> vec {
     n: int = len(text)
     out: vec = vec(256)
@@ -824,6 +998,9 @@ fn line(s: string) {
     if op=="LinVecGet" { vecget() return 0 }
     if op=="LinVecSet" { vecset() return 0 }
     if op=="LinVecPush" { vecpush() return 0 }
+    if op=="LinVecGetB" { vec_get_b() return 0 }
+    if op=="LinVecSetB" { vec_set_b() return 0 }
+    if op=="LinVecPushB" { vec_push_b() return 0 }
     if op=="LinVecLength" { ldr(0,0,0) return 0 }
     if op=="LinMemLoad" {
         d=reg(0) p=reg(1) size=num(2)
@@ -852,6 +1029,10 @@ fn line(s: string) {
     if op=="LinRedTailHead" { numlabel(num(0)) rr(0xeb000000,31,1,2) bcond(numdest(num(1)),10) return 0 }
     if op=="LinRedTailAcc" { emit(0x4e083c25) redscalar(num(0)) addi(1,1,1) branch(numdest(num(1)),0) return 0 }
     if op=="LinRedEnd" { numlabel(num(0)) str64(4,29,num(1)) str64(1,29,num(1)+8) return 0 }
+    if op=="LinStridedFill" { strided_fill(num(0)) return 0 }
+    if op=="LinVecCountEq" { vec_count_eq(num(0),num(1)) return 0 }
+    if op=="LinStridedFillB" { strided_fill_b(num(0)) return 0 }
+    if op=="LinVecCountEqB" { vec_count_eq_b(num(0),num(1)) return 0 }
     unsupported()
 }
 // Generic ELF64 relocatable linking. All SHF_ALLOC sections are laid out

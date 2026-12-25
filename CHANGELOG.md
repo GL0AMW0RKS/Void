@@ -2,6 +2,14 @@
 
 All notable changes to Void are documented in this file.
 
+## [1.1.3] - 2026-12-25
+
+- Extend the language syntax audit over native optimized, unoptimized, and cross-architecture paths.
+- Correct State entry functions and relocatable return values, lexical scope, closure captures, and Web component lowering.
+- Add non-escaping byte-range vector narrowing, zero-filled initialization fusion, strided stores, and SIMD conditional counts.
+- Preserve zero-iteration evaluation semantics, large-stride integer induction, and floating-point comparison coercion in optimized loops. Keep affine arithmetic exact modulo 2^64 and prevent zero-initialization fusion across control-flow joins.
+- Verify strict native State on Apple Silicon and cross-emitted AArch64 code on Linux x86-64 with the appropriate host.
+
 ## [1.1.2] - 2026-12-25
 
 ### Fixed

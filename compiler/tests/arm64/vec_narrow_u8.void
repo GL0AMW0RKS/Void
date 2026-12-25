@@ -1,0 +1,119 @@
+fn helper_sum(a: vec) -> int {
+    s: int = 0
+    for i in 0..len(a) {
+        s = s + a[i]
+    }
+    return s
+}
+
+fn param_reassign(v: vec) -> int {
+    x: int = v[0]
+    v = vec(4)
+    push(v, 7)
+    return x + v[0]
+}
+
+fn make_vec() -> vec {
+    r: vec = vec(4)
+    push(r, 10)
+    push(r, 20)
+    return r
+}
+
+g_shared: vec = vec(4)
+push(g_shared, 1)
+push(g_shared, 2)
+
+fn read_global() -> int {
+    return g_shared[0] + g_shared[1]
+}
+
+fn test_u8_ops() -> int {
+    // 1. Dynamic growth + pop + unsigned 255 check
+    a: vec = vec(2)
+    for i in 0..30 {
+        push(a, 255)
+    }
+    a[0] = 0
+    a[1] = 128
+    a[2] = 255
+    p1: int = pop(a)
+    p2: int = pop(a)
+    // Reduction loop on narrowed u8 vec (must NOT use 8-byte LinVecLoad!)
+    rsum: int = 0
+    for i in 0..len(a) {
+        rsum = rsum + a[i]
+    }
+
+    // 2. Strided fill step=1,2,3,5,7 across edge lengths
+    check: int = 0
+    b: vec = vec(131)
+    for i in 0..131 { push(b, 0) }
+    k: int = 0
+    while k <= 130 { b[k] = 1 k = k + 2 }
+    k = 1
+    while k < 131 { b[k] = 2 k = k + 3 }
+    k = 4
+    while k <= 125 { b[k] = 200 k = k + 5 }
+    k = 3
+    while k < 120 { b[k] = 77 k = k + 7 }
+
+    // 3. Count == and != with in-range and out-of-range values
+    c0: int = 0
+    for i in 0..131 { if b[i] == 0 { c0 = c0 + 1 } }
+    c1: int = 0
+    for i in 0..131 { if b[i] == 1 { c1 = c1 + 1 } }
+    c200: int = 0
+    for i in 0..131 { if b[i] == 200 { c200 = c200 + 1 } }
+    cne77: int = 0
+    for i in 0..131 { if b[i] != 77 { cne77 = cne77 + 1 } }
+    c256: int = 0
+    for i in 0..131 { if b[i] == 256 { c256 = c256 + 1 } }
+    cneg: int = 0
+    for i in 0..131 { if b[i] == -1 { cneg = cneg + 1 } }
+    cne256: int = 0
+    for i in 0..131 { if b[i] != 256 { cne256 = cne256 + 1 } }
+
+    // 4. Tiny buffers for step==2 (len 1, 2, 7, 8, 9, 15, 16, 17)
+    t_acc: int = 0
+    t8: vec = vec(9)
+    for i in 0..9 { push(t8, 0) }
+    j: int = 0
+    while j <= 8 { t8[j] = 1 j = j + 2 }
+    for i in 0..9 { t_acc = t_acc + t8[i] * (i + 1) }
+
+    // 5. Out-of-range value 256 / -1 MUST NOT narrow
+    wide: vec = vec(4)
+    push(wide, 256)
+    push(wide, -1)
+    push(wide, 1000000)
+
+    // 6. Escaping vec passed to helper MUST NOT narrow
+    esc: vec = vec(4)
+    push(esc, 1)
+    push(esc, 2)
+    push(esc, 3)
+
+    // 7. Slice MUST NOT narrow
+    slv: vec = vec(4)
+    push(slv, 1)
+    push(slv, 2)
+    push(slv, 3)
+    sl: [int] = slv[1..3]
+
+    // 8. Empty pop returns 0
+    emp: vec = vec(2)
+    ep: int = pop(emp)
+
+    // 9. Returned vec + parameter reassign
+    rv: vec = make_vec()
+    pr: int = param_reassign(wide)
+
+    print(p1, p2, rsum)
+    print(c0, c1, c200, cne77, c256, cneg, cne256)
+    print(t_acc, wide[0], wide[1], wide[2])
+    print(helper_sum(esc), sl[0], sl[1], ep, rv[0] + rv[1], pr, read_global())
+    return 0
+}
+
+test_u8_ops()

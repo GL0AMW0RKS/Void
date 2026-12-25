@@ -1,4 +1,4 @@
-# Void 1.1.2
+# Void 1.1.3
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
@@ -20,7 +20,7 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 
 **Void is designed for instant native compilation, expressive static typing, and zero-dependency full-stack shipping:**
 
-| Capability | **Void 1.1.2** | Rust | Zig | Go |
+| Capability | **Void 1.1.3** | Rust | Zig | Go |
 |---|---|---|---|---|
 | **Compiler Backend** | **Self-hosted IR + native machine code** (AArch64 / AMD64 / IA-32, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
 | **Algebraic `enum` + Exhaustive `match` + `Result<T, E>` (`?`)** | **Yes** | Yes | Partial (tagged unions) | No |
@@ -34,26 +34,28 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 ## Benchmarks & Proof (Reproducible)
 
 > Performance limits and benchmark context are documented in [`docs/PERFORMANCE_CEILING.md`](docs/PERFORMANCE_CEILING.md).
-> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · pre-release compiler identifying itself as voidc 1.0.0, rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using a local installed Native ARM64 launcher.
+> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · voidc 1.1.3 (native Void), rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using the freshly rebuilt local compiler.
 
 | Benchmark | Void | Rust | Go |
 |---|---:|---:|---:|
-| Cold compile (hello) | 7.949 ms | 56.250 ms | 29.093 ms |
-| Hot compile (hello) | 7.942 ms | 56.092 ms | 28.763 ms |
-| Process startup (hello) | 0.765 ms | 0.972 ms | 1.229 ms |
-| Primes (N=100) | 0.776 ms | 0.954 ms | 1.260 ms |
-| Prime sieve (N=10M) | 74.264 ms | 39.526 ms | 42.449 ms |
-| Serial sum (20M) | 3.668 ms | 3.194 ms | 7.059 ms |
-| Parallel sum (4×5M) | 1.951 ms | 1.785 ms | 2.967 ms |
-| Empty parallel callback (4 shards) | 0.922 ms | 1.038 ms | 1.261 ms |
-| Stripped hello size | 37168 B | 376208 B | 2330800 B |
+| Cold compile (hello) | 4.954 ms | 55.404 ms | 29.136 ms |
+| Hot compile (hello) | 5.019 ms | 55.424 ms | 29.295 ms |
+| Process startup (hello) | 0.793 ms | 1.444 ms | 1.251 ms |
+| Primes (N=100) | 0.789 ms | 1.042 ms | 1.206 ms |
+| Prime sieve (N=10M) | 7.057 ms | 39.414 ms | 42.123 ms |
+| Serial sum (20M) | 0.806 ms | 3.068 ms | 6.860 ms |
+| Parallel sum (4×5M) | 0.878 ms | 1.696 ms | 2.829 ms |
+| Empty parallel callback (4 shards) | 0.953 ms | 1.029 ms | 1.250 ms |
+| 1000× empty dispatch (in-process) | 2.433 ms | 28.617 ms | 1.953 ms |
+| Single empty dispatch (net/call) | 1.64 µs | 27.17 µs | 0.70 µs |
+| Stripped hello size | 54224 B | 376208 B | 2330800 B |
 
 ```bash
 python3 bench/run.py
 VOIDC=/path/to/installed/voidc python3 bench/run.py
 ```
 
-These are workload-specific pre-release measurements, not a guarantee of performance on every program or platform. See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
+These are workload-specific v1.1.3 measurements, not a guarantee of performance on every program or platform. The prime sieve compares identical source-level algorithms using 64-bit storage in Rust/Go and compiler-inferred byte storage in Void; the symbolic sum benchmark measures an optimized reduction, not raw memory bandwidth. With explicit byte storage in both Rust and Go, the same sieve measured Void 7.126 ms, Rust 8.417 ms, and Go 12.382 ms (20 runs each). See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
 
 ---
 
@@ -160,9 +162,9 @@ voidc setup-ide
 
 ### Native Installers
 
-- **macOS**: Download `Void-1.1.2-macOS.dmg` or `Void-1.1.2-macOS.pkg`
-- **Linux**: Download and run `Void-1.1.2-Linux.run`
-- **Windows**: Download and run `Void-1.1.2-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
+- **macOS**: Download `Void-1.1.3-macOS.dmg` or `Void-1.1.3-macOS.pkg`
+- **Linux**: Download and run `Void-1.1.3-Linux.run`
+- **Windows**: Download and run `Void-1.1.3-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
 
 All installers and standalone compiler binaries are published on [GitHub Releases](https://github.com/GL0AMW0RKS/Void/releases).
 

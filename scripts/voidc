@@ -84,7 +84,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.2 (native Void)'
+    echo 'voidc 1.1.3 (native Void)'
     exit 0
 fi
 tmp=

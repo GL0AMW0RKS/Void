@@ -293,6 +293,40 @@ _\name:
 .macro LinVecLength
  ldr x0,[x0]
 .endm
+.macro LinVecGetB
+ ldr x16,[x0]
+ cmp x1,x16
+ b.lo 1f
+ brk #1
+1: ldr x16,[x0,#16]
+ ldrb w0,[x16,x1]
+.endm
+.macro LinVecSetB
+ ldr x16,[x0,#8]
+ cmp x1,x16
+ b.lo 1f
+ brk #1
+1: ldr x16,[x0]
+ cmp x1,x16
+ b.lo 2f
+ add x16,x1,#1
+ str x16,[x0]
+2: ldr x16,[x0,#16]
+ strb w2,[x16,x1]
+.endm
+.macro LinVecPushB
+ ldp x16,x17,[x0]
+ cmp x16,x17
+ b.eq 1f
+ ldr x17,[x0,#16]
+ strb w1,[x17,x16]
+ add x16,x16,#1
+ str x16,[x0]
+ mov x0,x16
+ b 2f
+1: Vcall voidrt_push_u8,0,0
+2:
+.endm
 // Four independent 128-bit accumulators, 8 induction values per iteration.
 .macro LinVecImm d,n
  LinImm x6,\n
@@ -434,6 +468,168 @@ Lv\remain:
 Lv\done:
  LinSpill x4,\off
  LinSpill x1,(\off+8)
+.endm
+.macro LinStridedFill off
+ LinReload x1,\off
+ LinReload x2,(\off+8)
+ LinReload x3,(\off+16)
+ LinReload x4,(\off+32)
+ add x5,x3,x3
+ add x6,x5,x3
+ cmp x2,x6
+ b.lo 2f
+ sub x7,x2,x6
+1:
+ cmp x1,x7
+ b.hi 2f
+ str x4,[x1]
+ str x4,[x1,x3]
+ str x4,[x1,x5]
+ str x4,[x1,x6]
+ add x1,x1,x3,lsl #2
+ b 1b
+2:
+ cmp x1,x2
+ b.hi 3f
+ str x4,[x1]
+ add x1,x1,x3
+ b 2b
+3:
+ mov x0,x1
+.endm
+.macro LinVecCountEq off,isne
+ LinReload x1,\off
+ LinReload x2,(\off+8)
+ LinReload x3,(\off+16)
+ mov x4,x2
+ dup v0.2d,x3
+ movi v16.2d,#0
+ movi v17.2d,#0
+ movi v18.2d,#0
+ movi v19.2d,#0
+1:
+ cmp x2,#8
+ b.lo 2f
+ ldp q1,q2,[x1]
+ ldp q3,q4,[x1,#32]
+ add x1,x1,#64
+ cmeq v1.2d,v1.2d,v0.2d
+ cmeq v2.2d,v2.2d,v0.2d
+ cmeq v3.2d,v3.2d,v0.2d
+ cmeq v4.2d,v4.2d,v0.2d
+ sub v16.2d,v16.2d,v1.2d
+ sub v17.2d,v17.2d,v2.2d
+ sub v18.2d,v18.2d,v3.2d
+ sub v19.2d,v19.2d,v4.2d
+ sub x2,x2,#8
+ b 1b
+2:
+ add v16.2d,v16.2d,v17.2d
+ add v18.2d,v18.2d,v19.2d
+ add v16.2d,v16.2d,v18.2d
+ addp d16,v16.2d
+ fmov x0,d16
+3:
+ cbz x2,4f
+ ldr x5,[x1],#8
+ cmp x5,x3
+ cinc x0,x0,eq
+ sub x2,x2,#1
+ b 3b
+4:
+ .if \isne
+ sub x0,x4,x0
+ .endif
+.endm
+.macro LinStridedFillB off
+ LinReload x1,\off
+ LinReload x2,(\off+8)
+ LinReload x3,(\off+16)
+ LinReload x4,(\off+32)
+ cmp x3,#2
+ b.ne 10f
+ and x4,x4,#0xff
+ orr x8,x4,x4,lsl #16
+ orr x8,x8,x8,lsl #32
+ movz x9,#0xff00
+ movk x9,#0xff00,lsl #16
+ movk x9,#0xff00,lsl #32
+ movk x9,#0xff00,lsl #48
+ sub x7,x2,#7
+11:
+ cmp x1,x7
+ b.hi 2f
+ ldr x10,[x1]
+ and x10,x10,x9
+ orr x10,x10,x8
+ str x10,[x1],#8
+ b 11b
+10:
+ add x5,x3,x3
+ add x6,x5,x3
+ cmp x2,x6
+ b.lo 2f
+ sub x7,x2,x6
+1:
+ cmp x1,x7
+ b.hi 2f
+ strb w4,[x1]
+ strb w4,[x1,x3]
+ strb w4,[x1,x5]
+ strb w4,[x1,x6]
+ add x1,x1,x3,lsl #2
+ b 1b
+2:
+ cmp x1,x2
+ b.hi 3f
+ strb w4,[x1]
+ add x1,x1,x3
+ b 2b
+3:
+ mov x0,x1
+.endm
+.macro LinVecCountEqB off,isne
+ LinReload x1,\off
+ LinReload x2,(\off+8)
+ LinReload x3,(\off+16)
+ mov x4,x2
+ mov x0,#0
+ cmp x3,#255
+ b.hi 4f
+ dup v0.16b,w3
+ movi v16.2d,#0
+1:
+ cmp x2,#64
+ b.lo 2f
+ ldp q1,q2,[x1]
+ ldp q3,q4,[x1,#32]
+ add x1,x1,#64
+ cmeq v1.16b,v1.16b,v0.16b
+ cmeq v2.16b,v2.16b,v0.16b
+ cmeq v3.16b,v3.16b,v0.16b
+ cmeq v4.16b,v4.16b,v0.16b
+ add v1.16b,v1.16b,v2.16b
+ add v3.16b,v3.16b,v4.16b
+ add v1.16b,v1.16b,v3.16b
+ neg v1.16b,v1.16b
+ uaddlp v1.8h,v1.16b
+ uadalp v16.4s,v1.8h
+ sub x2,x2,#64
+ b 1b
+2:
+ uaddlv d16,v16.4s
+ fmov x0,d16
+3:
+ cbz x2,4f
+ ldrb w5,[x1],#1
+ cmp x5,x3
+ cinc x0,x0,eq
+ sub x2,x2,#1
+ b 3b
+4:
+ .if \isne
+ sub x0,x4,x0
+ .endif
 .endm
 
 .macro LinRedArray off

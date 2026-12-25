@@ -4,6 +4,7 @@ cd "$(dirname "$0")/../../.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
+    strict_native=1
     native_a64() { scripts/voidc build --arch=arm64 "$1" -o "$2"; }
     run_a64() { "$1"; }
     object_a64() { scripts/voidc build --arch=arm64 --emit=object "$1" -o "$2"; }
@@ -11,6 +12,8 @@ if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
     link_x64() { clang -arch x86_64 "$@"; }
 elif [[ $(uname -s) == Linux && $(uname -m) == x86_64 ]] &&
      command -v aarch64-linux-gnu-gcc >/dev/null && command -v qemu-aarch64 >/dev/null; then
+    # Cross-host test uses the x86 VSI emitter to generate real AArch64 machine code.
+    strict_native=0
     native_a64() {
         rm -f "$tmp/a64.o" "$tmp/state-driver.c" "$2" || return 1
         local table
@@ -47,13 +50,13 @@ fn main() -> int {
     return 7
 }
 EOF
-VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=1 native_a64 "$tmp/main-entry.void" "$tmp/a64"
+VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=$strict_native native_a64 "$tmp/main-entry.void" "$tmp/a64"
 rc=0
 run_a64 "$tmp/a64" >"$tmp/main-entry.out" || rc=$?
 [[ $rc == 7 ]]
 printf '0\n' >"$tmp/main-entry.expected"
 cmp "$tmp/main-entry.expected" "$tmp/main-entry.out"
-VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=1 object_a64 "$tmp/main-entry.void" "$tmp/main-entry.o"
+VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=$strict_native object_a64 "$tmp/main-entry.void" "$tmp/main-entry.o"
 printf 'extern int void_run_players(int); int main(void) { return void_run_players(1); }\n' >"$tmp/main-entry.c"
 link_a64 "$tmp/main-entry.c" "$tmp/main-entry.o" -o "$tmp/main-entry-link"
 rc=0

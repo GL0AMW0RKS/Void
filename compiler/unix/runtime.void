@@ -341,6 +341,36 @@ fn voidrt_vec(n: int) -> int {
     vos_store(s+16,vrt_alloc(n*8))
     return s
 }
+fn voidrt_vec_u8(n: int) -> int {
+    if n < 0 || n > 1152921504606846975 { vos_fail() }
+    s: int = vrt_alloc(24)
+    vos_store(s+8,n)
+    vos_store(s+16,vrt_alloc(n))
+    return s
+}
+fn voidrt_push_u8(s: int, v: int) -> int {
+    n: int = vos_word(s)
+    if n == vos_word(s+8) {
+        cap: int = n*2
+        if n == 0 { cap = 1 }
+        if cap > 1152921504606846975 { vos_fail() }
+        old: int = vos_word(s+16)
+        p: int = vrt_copy(vrt_alloc(cap),old,n)
+        vos_store(s+8,cap)
+        vos_store(s+16,p)
+        voidrt_free(old)
+    }
+    vos_put(vos_word(s+16)+n,v)
+    vos_store(s,n+1)
+    return n+1
+}
+fn voidrt_pop_u8(s: int) -> int {
+    n: int = vos_word(s)
+    if n == 0 { return 0 }
+    v: int = vos_get(vos_word(s+16)+n-1)
+    vos_store(s,n-1)
+    return v
+}
 fn voidrt_array(n: int) -> int {
     p: int = voidrt_vec(n)
     vos_store(p,n)

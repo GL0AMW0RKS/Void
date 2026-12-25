@@ -1,34 +1,34 @@
 #!/usr/bin/env bash
-# Build native double-clickable installers for Void 1.1.2:
-#   - macOS : Void-1.1.2-macOS.pkg  (Installer.app GUI wizard, like Python)
-#             Void-1.1.2-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
-#   - Linux : Void-1.1.2-Linux.run  (Single-file self-extracting installer)
+# Build native double-clickable installers for Void 1.1.3:
+#   - macOS : Void-1.1.3-macOS.pkg  (Installer.app GUI wizard, like Python)
+#             Void-1.1.3-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
+#   - Linux : Void-1.1.3-Linux.run  (Single-file self-extracting installer)
 set -euo pipefail
 export COPYFILE_DISABLE=1
 
 cd "$(dirname "$0")/.."
-VERSION="1.1.2"
+VERSION="1.1.3"
 OUT_DIR="${1:-$PWD}"
 mkdir -p "$OUT_DIR"
 
-# 1. Ensure fresh dist/ and void-1.1.2.tar.gz
+# 1. Ensure fresh dist/ and void-1.1.3.tar.gz
 bash scripts/package.sh dist
 
 # 2. Build Linux single-file self-extracting installer (.run)
 LINUX_RUN="$OUT_DIR/Void-${VERSION}-Linux.run"
 cat >"$LINUX_RUN" <<'RUN_HEADER'
 #!/usr/bin/env bash
-# Void 1.1.2 Self-Extracting Installer for Linux / Unix
+# Void 1.1.3 Self-Extracting Installer for Linux / Unix
 set -euo pipefail
-echo "=== Void 1.1.2 Installer ==="
+echo "=== Void 1.1.3 Installer ==="
 TMP_DIR="$(mktemp -d)"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$TMP_DIR"
-exec "$TMP_DIR/void-1.1.2/install.sh" "$@"
+exec "$TMP_DIR/void-1.1.3/install.sh" "$@"
 __ARCHIVE_BELOW__
 RUN_HEADER
-cat void-1.1.2.tar.gz >> "$LINUX_RUN"
+cat void-1.1.3.tar.gz >> "$LINUX_RUN"
 chmod +x "$LINUX_RUN"
 echo "[ok] Built Linux self-extracting installer: $LINUX_RUN"
 
@@ -76,7 +76,7 @@ set -euo pipefail
 LOG="/tmp/void-install.log"
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== Void 1.1.2 macOS postinstall ($(date)) ==="
+echo "=== Void 1.1.3 macOS postinstall ($(date)) ==="
 ARCH="$(uname -m)"
 CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -144,7 +144,7 @@ else
     bash /usr/local/void/scripts/install_editor_support.sh "$HOME" || true
 fi
 
-echo "Void 1.1.2 installation complete."
+echo "Void 1.1.3 installation complete."
 exit 0
 POSTINSTALL
     chmod +x "$SCRIPTS/postinstall"

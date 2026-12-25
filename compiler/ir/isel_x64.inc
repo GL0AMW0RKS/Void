@@ -467,3 +467,77 @@ Lv\done:
  movq xmm\d,[rsi+r10*8]
  punpcklqdq xmm\d,xmm\d
 .endm
+.macro LinStridedFill off
+ LinReload rdi,\off
+ LinReload rsi,(\off+8)
+ LinReload rcx,(\off+16)
+ LinReload rax,(\off+32)
+ lea r8,[rcx+rcx]
+ lea r9,[r8+rcx]
+ cmp rsi,r9
+ jb 2f
+ mov r10,rsi
+ sub r10,r9
+1:
+ cmp rdi,r10
+ ja 2f
+ mov [rdi],rax
+ mov [rdi+rcx],rax
+ mov [rdi+r8],rax
+ mov [rdi+r9],rax
+ lea rdi,[rdi+rcx*4]
+ jmp 1b
+2:
+ cmp rdi,rsi
+ ja 3f
+ mov [rdi],rax
+ add rdi,rcx
+ jmp 2b
+3:
+ mov rax,rdi
+.endm
+.macro LinVecCountEq off,isne
+ LinReload rdi,\off
+ LinReload rcx,(\off+8)
+ LinReload rdx,(\off+16)
+ mov r11,rcx
+ xor eax,eax
+1:
+ cmp rcx,4
+ jb 2f
+ xor r8d,r8d
+ cmp [rdi],rdx
+ sete r8b
+ add rax,r8
+ xor r9d,r9d
+ cmp [rdi+8],rdx
+ sete r9b
+ add rax,r9
+ xor r10d,r10d
+ cmp [rdi+16],rdx
+ sete r10b
+ add rax,r10
+ xor r8d,r8d
+ cmp [rdi+24],rdx
+ sete r8b
+ add rax,r8
+ add rdi,32
+ sub rcx,4
+ jmp 1b
+2:
+ test rcx,rcx
+ jz 3f
+ xor r8d,r8d
+ cmp [rdi],rdx
+ sete r8b
+ add rax,r8
+ add rdi,8
+ dec rcx
+ jmp 2b
+3:
+ .if \isne
+ mov r8,r11
+ sub r8,rax
+ mov rax,r8
+ .endif
+.endm

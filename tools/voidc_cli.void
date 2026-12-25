@@ -4,7 +4,7 @@ import std.str
 import std.fs
 
 pub fn voidc_version() -> string {
-    return "voidc 1.1.2 (native Void)"
+    return "voidc 1.1.3 (native Void)"
 }
 
 pub fn voidc_new_project(dir: string, name: string) {
