@@ -201,6 +201,7 @@ jobs:
 
       - name: Native macOS arm64 + x86_64 verification
         run: |
+          bash scripts/assemble_win64.sh
           bash scripts/check_lower_abi.sh arm64 x86_64
           bash scripts/check_unix.sh
           python3 tools/check_u0_u12.py

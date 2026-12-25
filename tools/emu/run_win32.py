@@ -49,11 +49,16 @@ def parse_pe32(data: bytes) -> dict:
 
     sec_off = opt_off + opt_size
     sections = []
+    # The real PE image loader requires adjacent, aligned virtual sections.
+    next_rva = (size_of_headers + sec_align - 1) // sec_align * sec_align
     for i in range(num_sections):
         raw_name = data[sec_off + i * 40 : sec_off + i * 40 + 8]
         name = raw_name.split(b"\x00", 1)[0].decode("ascii", errors="replace")
         vsize, vaddr, rsize, rptr = struct.unpack_from("<IIII", data, sec_off + i * 40 + 8)
         s_chars = struct.unpack_from("<I", data, sec_off + i * 40 + 36)[0]
+        if vaddr != next_rva:
+            raise ValueError(f"{name}: RVA 0x{vaddr:x} is not adjacent to previous section (expected 0x{next_rva:x})")
+        next_rva = vaddr + (max(vsize, rsize) + sec_align - 1) // sec_align * sec_align
         sections.append({
             "name": name,
             "vsize": vsize,
@@ -62,6 +67,9 @@ def parse_pe32(data: bytes) -> dict:
             "rptr": rptr,
             "chars": s_chars,
         })
+
+    if next_rva != size_of_image:
+        raise ValueError(f"SizeOfImage 0x{size_of_image:x} != end of sections 0x{next_rva:x}")
 
     return {
         "machine": machine,

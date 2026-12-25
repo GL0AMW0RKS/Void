@@ -187,7 +187,7 @@ pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
     emit_u8(out, 1)         // MajorLinkerVersion
     emit_u8(out, 0)         // MinorLinkerVersion
     emit_u32(out, text_raw) // SizeOfCode
-    emit_u32(out, rdata_raw + data_raw) // SizeOfInitializedData
+    emit_u32(out, rdata_raw + data_raw + reloc_raw) // SizeOfInitializedData
     emit_u32(out, 0)        // SizeOfUninitializedData
     emit_u32(out, PE32_TEXT_RVA) // AddressOfEntryPoint
     emit_u32(out, PE32_TEXT_RVA) // BaseOfCode
@@ -235,9 +235,11 @@ pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
     }
 
     // 5. Section Headers (4 * 40 = 160 bytes)
+    // Fixed RVAs require contiguous virtual extents; the loader zero-fills
+    // each reserved tail without increasing the on-disk image.
     // .text
     emit_sec_name(out, ".text")
-    emit_u32(out, len(code))
+    emit_u32(out, PE32_RDATA_RVA - PE32_TEXT_RVA)
     emit_u32(out, PE32_TEXT_RVA)
     emit_u32(out, text_raw)
     emit_u32(out, text_ptr)
@@ -246,7 +248,7 @@ pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
 
     // .rdata
     emit_sec_name(out, ".rdata")
-    emit_u32(out, len(rd))
+    emit_u32(out, PE32_DATA_RVA - PE32_RDATA_RVA)
     emit_u32(out, PE32_RDATA_RVA)
     emit_u32(out, rdata_raw)
     emit_u32(out, rdata_ptr)
@@ -255,9 +257,7 @@ pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
 
     // .data
     emit_sec_name(out, ".data")
-    d_vsize = len(data_sec)
-    if d_vsize == 0 { d_vsize = 64 }
-    emit_u32(out, d_vsize)
+    emit_u32(out, PE32_RELOC_RVA - PE32_DATA_RVA)
     emit_u32(out, PE32_DATA_RVA)
     emit_u32(out, data_raw)
     emit_u32(out, data_ptr)
@@ -273,7 +273,7 @@ pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
     emit_u32(out, 0) emit_u32(out, 0) emit_u16(out, 0) emit_u16(out, 0)
     emit_u32(out, 1107296320) // 0x42000040 INIT_DATA|DISCARDABLE|READ
 
-    // Pad headers to 512 bytes
+    // Pad headers to SizeOfHeaders
     while len(out) < hdr_raw_size { push(out, 0) }
 
     // Write .text
