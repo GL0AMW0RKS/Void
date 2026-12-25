@@ -201,7 +201,11 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
                         x64_tmp=$(mktemp)
                         printf '%s\n' "$assembly" > "$x64_tmp"
                         x64_flag=--elf64; x64_args=()
-                        if [[ $fast_target == mac ]]; then x64_flag=--macho64; x64_args=("$root/build/native/void-template-x64"); fi
+                        if [[ $fast_target == mac ]]; then
+                            x64_flag=--macho64; x64_tpl="$root/build/native/void-template-x64"
+                            if [[ $assembly == *'Vcall vos_launch,'* || $assembly == *'Vcall vos_pool_launch,'* || $assembly == *'Vcall vos_parallel_batch,'* ]]; then x64_tpl+="-threads"; fi
+                            x64_args=("$x64_tpl")
+                        fi
                         x64_rc=0
                         "$root/build/native/void-x64" "$x64_flag" "$x64_tmp" "$fast_out" "${x64_args[@]+"${x64_args[@]}"}" || x64_rc=$?
                         rm -f "$x64_tmp"
@@ -374,7 +378,11 @@ if [[ $kind == exe && $count == 1 && $arch == x86_64 && ( $target == mac || $tar
         set -e
         if [[ $x64_rc == 0 ]]; then
             x64_flag=--elf64; x64_args=()
-            if [[ $target == mac ]]; then x64_flag=--macho64; x64_args=("$root/build/native/void-template-x64"); fi
+            if [[ $target == mac ]]; then
+                x64_flag=--macho64; x64_tpl="$root/build/native/void-template-x64"
+                if grep -Eq 'Vcall vos_(launch|pool_launch|parallel_batch),' "$tmp/x64.S"; then x64_tpl+="-threads"; fi
+                x64_args=("$x64_tpl")
+            fi
             "$root/build/native/void-x64" "$x64_flag" "$tmp/x64.S" "$out" "${x64_args[@]+"${x64_args[@]}"}"
             [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native x64 linker: direct machine code' >&2
             chmod +x "$out"

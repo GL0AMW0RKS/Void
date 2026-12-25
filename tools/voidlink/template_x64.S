@@ -63,3 +63,17 @@ _void_x64_resolve:
     popq %rdi
     popq %rax
     jmp *%r11
+#ifdef VOID_TEMPLATE_THREADS
+// Prelinked worker runtime addresses are redirected to the program definitions.
+.macro X64ThreadStub name
+    .globl _\name
+_\name:
+    ud2
+    .space 6
+.endm
+X64ThreadStub void_worker
+X64ThreadStub void_pool_worker
+X64ThreadStub void_pool_start
+X64ThreadStub void_pool_finish
+X64ThreadStub void_pool_shutdown
+#endif

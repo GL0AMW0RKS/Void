@@ -48,6 +48,7 @@ if (process.platform !== "win32") {
     "build/native/voidc-macos",
     "build/native/void-x64",
     "build/native/void-template-x64",
+    "build/native/void-template-x64-threads",
     "scripts/build_x64_native.sh",
     "build/native/void-win32",
     "build/native/voidc-linux",

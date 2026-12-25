@@ -466,6 +466,8 @@ mx_values: vec=vec()
 mx_slots: vec=vec()
 mx_global_bytes: int=0
 mx_global_limit: int=0
+mx_stubs: vec=vec()
+mx_stub_addr: vec=vec()
 
 fn mx_hash(name: string) -> int {
     h=2166136261 n=len(name) p=name as int
@@ -534,6 +536,9 @@ fn mx_load(path: string) {
     mx_limit=mx_sym_get("void_payload_end")-mx_start
     mx_sym_set("Lglobals",mx_sym_get("void_user_globals"))
     mx_global_limit=mx_sym_get("void_user_globals_end")-mx_sym_get("Lglobals")
+    for name in ["void_worker","void_pool_worker","void_pool_start","void_pool_finish","void_pool_shutdown"] {
+        v=mx_sym_get(name) if v!=0 {push(mx_stubs,name) push(mx_stub_addr,v)}
+    }
 }
 fn mx_fix(b: vec,name: string,add: int) {
     push(mx_fix_pos,len(b)) push(mx_fix_name,name) push(mx_fix_add,add) u32(b,0)
@@ -841,6 +846,10 @@ fn mx_link(ir: string,template: string,out: string) {
     if mx_global_bytes>mx_global_limit {print("x64 globals exceed template allocation") exit(2)}
     if len(b)>mx_limit {print("x64 payload exceeds template text allocation") exit(2)}
     for i in 0..len(b) {vos_put(mx_img+mx_start-mx_base+i,b[i])}
+    for i in 0..len(mx_stubs) {
+        dest=mx_sym_get(mx_stubs[i] as string) stub=mx_stub_addr[i]
+        if dest!=stub {p=mx_img+stub-mx_base vos_put(p,233) rel=dest-stub-5 for j in 0..4 {vos_put(p+1+j,(rel>>(8*j))&255)}}
+    }
     if mx_signature!=0 {
         cd=mx_signature+mx_be32(mx_signature+16)
         hash_off=mx_be32(cd+16) count=mx_be32(cd+28) limit=mx_be32(cd+32) page=1<<vos_get(cd+39)
