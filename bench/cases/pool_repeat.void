@@ -1,0 +1,10 @@
+// macOS in-process thread-pool benchmark. The first call initializes workers.
+import std.thread
+extern fn clock_gettime_nsec_np(clock: int) -> int
+fn empty(n: int) -> int { return n }
+print(parallel_sum(4,empty))
+started: int = clock_gettime_nsec_np(6)
+acc: int = 0
+for round in 0..1000 { acc += parallel_sum(4,empty) }
+print(acc)
+print(clock_gettime_nsec_np(6)-started)

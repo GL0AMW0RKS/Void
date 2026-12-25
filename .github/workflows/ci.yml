@@ -12,15 +12,21 @@ jobs:
       - name: Checkout repository (SHA-256 compatible)
         shell: bash
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+          # Clone negotiates the repository object format. Then fetch the
+          # exact triggering commit (also works for refs/pull/*/merge).
+          git clone --no-checkout --depth 1 \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --depth 1 origin "${GITHUB_SHA}" ||
+            git fetch --depth 1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Install nasm and unicorn
         run: |
           sudo apt-get update
-          sudo apt-get install -y nasm gdb
+          sudo apt-get install -y nasm gdb clang gcc-aarch64-linux-gnu qemu-user
           python3 -m pip install --upgrade pip
           python3 -m pip install unicorn capstone
 
@@ -62,6 +68,18 @@ jobs:
           scripts/check_unix.sh
           python3 tools/emu/check_linux.py
 
+      - name: State ARM64 code generation and object format checks
+        run: bash scripts/check_state_arm64.sh
+
+      - name: Native Void State source differential (QEMU forced VSI)
+        env:
+          VOID_STATE_MACHINE_IR: "1"
+          VOID_ARM64_FULL_DIFF: "1"
+        run: bash compiler/tests/arm64/check_native_state_frontend.sh
+
+      - name: Experimental ARM64 State source differential (QEMU)
+        run: bash compiler/tests/arm64/check_state_frontend.sh
+
       - name: Cross-emit Linux arm64 test objects and runtime
         run: |
           mkdir -p cross_arm64
@@ -69,6 +87,8 @@ jobs:
           scripts/voidc build --target=linux --arch=arm64 --emit=object examples/01_hello.void -o cross_arm64/hello.o
           scripts/voidc build --target=linux --arch=arm64 --emit=object compiler/tests/e2e/116_map_for_in.void -o cross_arm64/map_for_in.o
           scripts/voidc build --target=linux --arch=arm64 --emit=object compiler/tests/e2e/117_union.void -o cross_arm64/union.o
+          bash compiler/tests/arm64/check_cross_state_artifacts.sh emit cross_arm64
+          bash compiler/tests/arm64/check_cross_state_artifacts.sh run-qemu cross_arm64
           file cross_arm64/*.o
 
       - uses: actions/upload-artifact@v4
@@ -84,8 +104,14 @@ jobs:
       - name: Checkout repository (SHA-256 compatible)
         shell: bash
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+          # Clone negotiates the repository object format. Then fetch the
+          # exact triggering commit (also works for refs/pull/*/merge).
+          git clone --no-checkout --depth 1 \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --depth 1 origin "${GITHUB_SHA}" ||
+            git fetch --depth 1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -93,6 +119,17 @@ jobs:
         with:
           name: linux-arm64-objects
           path: cross_arm64/
+
+      - name: Install native ARM64 State test tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm clang
+
+      - name: Native Linux ARM64 State runtime and format tests
+        run: bash scripts/check_state_arm64.sh
+
+      - name: Native Linux ARM64 State source and feed execution
+        run: bash compiler/tests/arm64/check_cross_state_artifacts.sh run cross_arm64
 
       - name: Link and execute native Linux arm64 Void binaries
         run: |
@@ -126,8 +163,14 @@ jobs:
       - name: Checkout repository (SHA-256 compatible)
         shell: bash
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+          # Clone negotiates the repository object format. Then fetch the
+          # exact triggering commit (also works for refs/pull/*/merge).
+          git clone --no-checkout --depth 1 \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --depth 1 origin "${GITHUB_SHA}" ||
+            git fetch --depth 1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -140,6 +183,19 @@ jobs:
           bash scripts/build_lower.sh
           bash scripts/check_lower_abi.sh arm64 x86_64
           bash scripts/check_unix.sh
+          python3 tools/check_u0_u12.py
+
+      - name: State ARM64 machine code and native runtime regression
+        run: bash scripts/check_state_arm64.sh
+
+      - name: Native Void State source differential (Apple Silicon forced VSI)
+        env:
+          VOID_STATE_MACHINE_IR: "1"
+          VOID_ARM64_FULL_DIFF: "1"
+        run: bash compiler/tests/arm64/check_native_state_frontend.sh
+
+      - name: Experimental ARM64 State source differential (native)
+        run: bash compiler/tests/arm64/check_state_frontend.sh
 
   windows-x64:
     runs-on: windows-latest
@@ -148,8 +204,14 @@ jobs:
       - name: Checkout repository (SHA-256 compatible)
         shell: bash
         run: |
-          git clone --depth 1 --branch "${GITHUB_REF_NAME:-main}" \
+          # Clone negotiates the repository object format. Then fetch the
+          # exact triggering commit (also works for refs/pull/*/merge).
+          git clone --no-checkout --depth 1 \
             "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          git fetch --depth 1 origin "${GITHUB_SHA}" ||
+            git fetch --depth 1 origin "${GITHUB_REF}"
+          git checkout --detach FETCH_HEAD
+          test "$(git rev-parse HEAD)" = "${GITHUB_SHA}"
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -194,4 +256,14 @@ jobs:
           build\standard_pe.exe
           set "STEP_EXIT=%ERRORLEVEL%"
           echo build\standard_pe.exe exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%
+
+          build\voidc.exe bench\cases\spawn_latency_1k.void build\win_pool_stress.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\voidc.exe spawn_latency_1k.void exit=%STEP_EXIT%
+          if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%
+
+          build\win_pool_stress.exe
+          set "STEP_EXIT=%ERRORLEVEL%"
+          echo build\win_pool_stress.exe exit=%STEP_EXIT%
           if not "%STEP_EXIT%"=="0" exit /b %STEP_EXIT%

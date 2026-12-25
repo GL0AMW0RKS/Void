@@ -1,8 +1,10 @@
 // @void03
 extern fn mainname(i)
+extern fn lin_routine(f,frame)
+extern fn lin_primitive(f)
 // VIR2 -> assembler macros for both architectures. No duplicate source parser.
 // 0 mode, 1 top, 2 label counter, 3 return label, 4 result type, 5 owner.
-// 6..8 argument cursors, 9 scratch slot count, 10..521 symbol slots.
+// 6..8 argument cursors, 9 scratch slot count, 2000..4047 symbol slots.
 extern fn atword(table,i)
 extern fn atbyte(table,i)
 extern fn extent(table)
@@ -17,6 +19,7 @@ extern fn tryaffine(i)
 extern fn proofs()
 extern fn quotient_loop(index,body,info)
 extern fn stream_loop(index,body,info)
+extern fn affine_routine(f)
 
 fn fresh() {
     remember(2,lookup(2)+1)
@@ -24,7 +27,7 @@ fn fresh() {
 }
 fn place(i) {
     if atword(8,i) != lookup(5) && atword(8,i) != 0 { die() }
-    return lookup(10+i)
+    return lookup(2000+i)
 }
 fn loadsym(i) {
     if atword(8,i) == 0 { show("Vgload ~\n",place(i),0,0) }
@@ -158,6 +161,13 @@ fn binary(op,l,r) {
         }
         if op == 5 { helper("equal",2,0) return 0 }
         if op == 6 { helper("unequal",2,0) return 0 }
+        if op>=7 && op<=10 {
+            helper("strcmp",2,0)
+            show("Vpush\n",0,0,0)
+            value(0)
+            show("Vop ~,0\n",op,0,0)
+            return 0
+        }
         die()
     }
     if fp && b != 4 { show("Vitof\n",0,0,0) }
@@ -479,7 +489,17 @@ fn rscanexpr(i,d) {
         rscanexpr(c,d+1)
         return 0
     }
-    if k == 5 { for j in 0..c { rscanexpr(atword(12,b+j),d+1) } return 0 }
+    if k == 5 {
+        for j in 0..c {
+            arg=atword(12,b+j)
+            ty=atword(11,arg)
+            // The callee may retain a reference in its own/global storage.
+            // A region-backed string may only be reclaimed if it does not escape.
+            if ty==2 || ty==3 || ty==6 || ty==7 || ty==8 || ty==11 || ty==12 || ty==14 || ty==15 || ty==16 || ty>=100 { remember(593,1) }
+            rscanexpr(arg,d+1)
+        }
+        return 0
+    }
     if k == 6 || k == 24 { for j in 0..b { rscanexpr(atword(15,a+j),d+1) } return 0 }
     if k == 26 {
         if atword(11,b) != 1 && atword(11,b) != 4 { remember(593,1) }
@@ -553,7 +573,7 @@ fn routine(f) {
     count = 0
     for s in 0..extent(8)/8 {
         if atword(8,s) == f+1 {
-            remember(10+s,count*8)
+            remember(2000+s,count*8)
             count = count+1
         }
     }
@@ -562,6 +582,8 @@ fn routine(f) {
         count = count+1
     }
     frame = (count+1)/2*16
+    if affine_routine(f) { return 0 }
+    if lin_routine(f,frame) { return 0 }
     if f == -1 {
         show("Vbegin main,~\n",frame,0,0)
         if lookup(594) { show("Vinitargs\n",0,0,0) }
@@ -607,7 +629,7 @@ fn translate() {
     gcount = 0
     for gs in 0..extent(8)/8 {
         if atword(8,gs) == 0 {
-            remember(10+gs,gcount*8)
+            remember(2000+gs,gcount*8)
             gcount = gcount+1
         }
     }
@@ -616,6 +638,10 @@ fn translate() {
     for ei in 0..extent(10)/32 {
         ek = atword(10,ei*4)
         if ek == 10 || ek == 11 || ek == 43 { remember(594,1) }
+    }
+    remember(30015,0)
+    for lf in 0..extent(1) {
+        if atbyte(1,lf)==0 && lin_primitive(lf)==5 { remember(30015,1) }
     }
     if lookup(1) != -1 { routine(-1) }
     for f in 0..extent(1) {

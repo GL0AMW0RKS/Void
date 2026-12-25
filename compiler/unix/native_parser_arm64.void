@@ -1,0 +1,2429 @@
+// @void03
+// Native checked-VIR frontend. Unsupported surface constructs retain the
+// full bootstrap frontend while the remaining language forms are ported.
+np_src: string = ""
+np_tok: string = ""
+np_pos: int = 0
+np_kind: int = 0
+np_value: int = 0
+np_scale: int=0
+np_array_length: int=-1
+np_owner: int = 0
+np_infer: int = 0
+np_loop_depth: int = 0
+np_loop_labels: vec=vec()
+np_pending_label: string=""
+np_defer_body: vec=vec()
+np_defer_owner: vec=vec()
+np_module: int = 0
+np_modules: vec = vec()
+np_import_from: vec = vec()
+np_import_to: vec = vec()
+np_import_alias: vec=vec()
+extern fn realpath(path: string,out: int) -> int
+np_fn_module: vec = vec()
+np_fn_public: vec = vec()
+np_var_module: vec = vec()
+np_vec_elem: vec=vec()
+np_var_const: vec=vec()
+np_alias_names: vec=vec()
+np_alias_types: vec=vec()
+np_alias_modules: vec=vec()
+np_alias_public: vec=vec()
+np_alias_extent: vec=vec()
+np_struct_names: vec=vec()
+np_struct_modules: vec=vec()
+np_struct_public: vec=vec()
+np_struct_union: vec=vec()
+np_field_names: vec=vec()
+np_field_types: vec=vec()
+np_field_start: vec=vec()
+np_field_count: vec=vec()
+np_enum_names: vec=vec()
+np_enum_modules: vec=vec()
+np_enum_public: vec=vec()
+np_enum_payload: vec=vec()
+np_variant_names: vec=vec()
+np_variant_enums: vec=vec()
+np_variant_values: vec=vec()
+np_variant_start: vec=vec()
+np_variant_count: vec=vec()
+np_variant_types: vec=vec()
+np_arrays: vec=vec()
+extern fn np_apply(cb: int,arg: int) -> int
+np_block_hook: int=0
+np_expr_hook: int=0
+np_impl_sid: int=-1
+np_impl_trait: int=-1
+np_trait_names: vec=vec()
+np_trait_method_names: vec=vec()
+np_trait_method_owner: vec=vec()
+np_trait_pair_type: vec=vec()
+np_trait_pair_id: vec=vec()
+np_generic_names: vec=vec()
+np_generic_kinds: vec=vec()
+np_generic_src: vec=vec()
+np_generic_pos: vec=vec()
+np_generic_module: vec=vec()
+np_generic_pub: vec=vec()
+np_generic_infer: vec=vec()
+np_generic_start: vec=vec()
+np_generic_count: vec=vec()
+np_generic_param: vec=vec()
+np_generic_bound: vec=vec()
+np_generic_mapstart: vec=vec()
+np_generic_mapcount: vec=vec()
+np_generic_map: vec=vec()
+np_active_names: vec=vec()
+np_active_types: vec=vec()
+np_type_hook: int=0
+np_mono_hook: int=0
+np_mono_request_types: vec=vec()
+np_closure_parent: int=-1
+np_closure_env: int=-1
+np_captures: vec=vec()
+np_names: vec = vec()
+np_external: vec = vec()
+np_body: vec = vec()
+np_paramstart: vec = vec()
+np_paramcount: vec = vec()
+np_paramdefaults: vec=vec()
+np_fn_varargs: vec=vec()
+np_fn_inferret: vec=vec()
+np_rettype: vec = vec()
+np_params: vec = vec()
+np_symbols: vec = vec()
+np_types: vec = vec()
+np_owners: vec = vec()
+np_stmts: vec = vec()
+np_exprs: vec = vec()
+np_etypes: vec = vec()
+np_calls: vec = vec()
+np_loops: vec = vec()
+np_prints: vec = vec()
+np_strings: vec = vec()
+np_components: vec=vec()
+np_templates: vec=vec()
+np_out: int = 0
+
+fn np_unsupported() { exit(77) }
+fn np_ch(i: int) -> int {
+    if i>=len(np_src) { return 0 }
+    return char_at(np_src,i)
+}
+fn np_letter(c: int) -> int => (c>=65 && c<=90) || (c>=97 && c<=122) || c==95
+fn np_digit(c: int) -> int => c>=48 && c<=57
+fn np_scan_string() {
+    np_value=len(np_strings)
+    while np_pos<len(np_src) && np_ch(np_pos)!=34 {
+        v=np_ch(np_pos)
+        np_pos+=1
+        if v==36 && np_ch(np_pos)==123 {
+            np_pos+=1
+            push(np_strings,0)
+            np_kind=7 np_tok=""
+            return 0
+        }
+        if v==92 {
+            v=np_ch(np_pos) np_pos+=1
+            if v==110 { v=10 }
+            else if v==114 { v=13 }
+            else if v==116 { v=9 }
+            else if v!=92 && v!=34 && v!=36 { np_unsupported() }
+        }
+        push(np_strings,v)
+    }
+    if np_ch(np_pos)!=34 { np_unsupported() }
+    np_pos+=1 push(np_strings,0)
+    np_kind=3 np_tok=""
+    return 0
+}
+fn np_next() {
+    while np_pos<len(np_src) {
+        c=np_ch(np_pos)
+        if c<=32 { np_pos+=1 continue }
+        if c==47 && np_ch(np_pos+1)==47 {
+            while np_pos<len(np_src) && np_ch(np_pos)!=10 { np_pos+=1 }
+            continue
+        }
+        break
+    }
+    if np_pos>=len(np_src) { np_kind=0 np_tok="" return 0 }
+    start=np_pos
+    c=np_ch(np_pos)
+    np_pos+=1
+    if np_letter(c) {
+        while np_letter(np_ch(np_pos)) || np_digit(np_ch(np_pos)) { np_pos+=1 }
+        np_tok=np_src[start..np_pos]
+        np_kind=1
+        return 0
+    }
+    if np_digit(c) {
+        if c==48 && (np_ch(np_pos)==120 || np_ch(np_pos)==88 || np_ch(np_pos)==98 || np_ch(np_pos)==66 || np_ch(np_pos)==111 || np_ch(np_pos)==79) {
+            marker=np_ch(np_pos)|32
+            base=16
+            if marker==98 { base=2 }
+            if marker==111 { base=8 }
+            np_pos+=1
+            v=0 count=0
+            while 1 {
+                d=np_ch(np_pos)
+                digit=-1
+                if d>=48 && d<=57 { digit=d-48 }
+                else if (d|32)>=97 && (d|32)<=102 { digit=(d|32)-87 }
+                if digit<0 || digit>=base { break }
+                v=v*base+digit
+                np_pos+=1 count+=1
+            }
+            if count==0 || np_letter(np_ch(np_pos)) || np_digit(np_ch(np_pos)) { np_unsupported() }
+            np_kind=2 np_value=v np_scale=0 np_tok=np_src[start..np_pos]
+            return 0
+        }
+        v=c-48
+        while np_digit(np_ch(np_pos)) { v=v*10+np_ch(np_pos)-48 np_pos+=1 }
+        np_kind=2
+        np_scale=0
+        if np_ch(np_pos)==46 && np_digit(np_ch(np_pos+1)) {
+            np_pos+=1
+            np_kind=5
+            while np_digit(np_ch(np_pos)) { v=v*10+np_ch(np_pos)-48 np_pos+=1 np_scale+=1 }
+        }
+        np_value=v
+        np_tok=np_src[start..np_pos]
+        if np_letter(np_ch(np_pos)) { np_unsupported() }
+        return 0
+    }
+    if c==39 {
+        value=np_ch(np_pos) np_pos+=1
+        if value==92 {
+            value=np_ch(np_pos) np_pos+=1
+            if value==110 { value=10 }
+            else if value==114 { value=13 }
+            else if value==116 { value=9 }
+            else if value!=39 && value!=92 { np_unsupported() }
+        }
+        if np_ch(np_pos)!=39 { np_unsupported() }
+        np_pos+=1 np_kind=6 np_value=value np_tok=""
+        return 0
+    }
+    if c==34 {
+        if np_ch(np_pos)==34 && np_ch(np_pos+1)==34 {
+            np_pos+=2
+            np_value=len(np_strings)
+            while np_pos<len(np_src) {
+                if np_ch(np_pos)==34 && np_ch(np_pos+1)==34 && np_ch(np_pos+2)==34 { break }
+                push(np_strings,np_ch(np_pos)) np_pos+=1
+            }
+            if np_pos>=len(np_src) { np_unsupported() }
+            np_pos+=3 push(np_strings,0)
+            np_kind=3 np_tok=""
+            return 0
+        }
+        return np_scan_string()
+    }
+    d=np_ch(np_pos)
+    if (c==60 || c==62) && d==c && np_ch(np_pos+1)==61 { np_pos+=2 }
+    else if (d==61 && (c==61 || c==33 || c==60 || c==62 || c==43 || c==45 || c==42 || c==47 || c==37 || c==38 || c==124 || c==94)) || ((c==45 || c==61 || c==124) && d==62) || (c==46 && d==46) || (c==60 && d==60) || (c==62 && d==62) || (c==38 && d==38) || (c==124 && d==124) { np_pos+=1 }
+    np_kind=4
+    np_tok=np_src[start..np_pos]
+    return 0
+}
+fn np_take(s: string) {
+    if np_tok!=s { np_unsupported() }
+    np_next()
+}
+fn np_name() -> string {
+    if np_kind!=1 { np_unsupported() }
+    name: string = np_tok
+    np_next()
+    return name
+}
+fn np_structid(name: string) -> int {
+    for i in 0..len(np_struct_names) {
+        if (np_struct_names[i] as string)==name {
+            m=np_struct_modules[i]
+            if m==np_module { return i }
+            if np_struct_public[i] {
+                for j in 0..len(np_import_from) { if np_import_from[j]==np_module && np_import_to[j]==m { return i } }
+            }
+        }
+    }
+    return -1
+}
+fn np_field(s: int,name: string) -> int {
+    start=np_field_start[s]
+    for i in 0..np_field_count[s] { if (np_field_names[start+i] as string)==name { return i } }
+    return -1
+}
+fn np_enumid(name: string) -> int {
+    for i in 0..len(np_enum_names) {
+        if (np_enum_names[i] as string)==name {
+            m=np_enum_modules[i]
+            if m==np_module { return i }
+            if np_enum_public[i] {
+                for j in 0..len(np_import_from) { if np_import_from[j]==np_module && np_import_to[j]==m { return i } }
+            }
+        }
+    }
+    return -1
+}
+fn np_variant(e: int,name: string) -> int {
+    for i in 0..len(np_variant_names) { if np_variant_enums[i]==e && (np_variant_names[i] as string)==name { return i } }
+    return -1
+}
+fn np_aliasid(name: string) -> int {
+    for i in 0..len(np_alias_names) {
+        if (np_alias_names[i] as string)==name {
+            if np_alias_modules[i]==np_module { return i }
+            if np_alias_public[i] {
+                for j in 0..len(np_import_from) {
+                    if np_import_from[j]==np_module && np_import_to[j]==np_alias_modules[i] { return i }
+                }
+            }
+        }
+    }
+    return -1
+}
+fn np_genericid(name: string,kind: int) -> int {
+    for i in 0..len(np_generic_names) {
+        if np_generic_kinds[i]==kind && (np_generic_names[i] as string)==name {
+            if np_generic_module[i]==np_module { return i }
+            if np_generic_pub[i] {
+                for j in 0..len(np_import_from) {
+                    if np_import_from[j]==np_module && np_import_to[j]==np_generic_module[i] { return i }
+                }
+            }
+        }
+    }
+    return -1
+}
+fn np_angle_close() {
+    if np_tok==">>" { np_tok=">" return 0 }
+    np_take(">")
+}
+fn np_type() -> int {
+    np_array_length=-1
+    if np_tok=="(" {
+        np_next()
+        while 1 {
+            ignored=np_type()
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take(")")
+        return 7
+    }
+    if np_tok=="{" {
+        np_next()
+        key=np_type()
+        np_take(":")
+        val=np_type()
+        np_take("}")
+        if key==1 && val==1 { return 6 }
+        if key==1 && val==2 { return 15 }
+        if key==2 && val==1 { return 12 }
+        if key==2 && val==2 { return 16 }
+        np_unsupported()
+    }
+    if np_tok=="[" {
+        np_next()
+        elem=np_type()
+        tyid=0
+        if elem==1 { tyid=3 }
+        else if elem==2 { tyid=14 }
+        else if elem>=100 && elem<200 { tyid=elem+200 }
+        else { np_unsupported() }
+        if np_tok==";" { np_next() if np_kind!=2 { np_unsupported() } np_array_length=np_value np_next() }
+        np_take("]")
+        return tyid
+    }
+    ty: string = np_name()
+    gi=len(np_active_names)-1
+    while gi>=0 {
+        if (np_active_names[gi] as string)==ty { return np_active_types[gi] }
+        gi-=1
+    }
+    gsid=np_genericid(ty,2)
+    if gsid>=0 {
+        np_take("<")
+        args=vec(4)
+        while 1 {
+            push(args,np_type())
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_angle_close()
+        np_mono_request_types=args
+        sid=np_apply(np_mono_hook,gsid)
+        free(args)
+        return 100+sid
+    }
+    if ty=="int" || ty=="i64" || ty=="int64" || ty=="bool" { return 1 }
+    if ty=="i8" || ty=="int8" { return 20 }
+    if ty=="i16" || ty=="int16" { return 21 }
+    if ty=="i32" || ty=="int32" { return 22 }
+    if ty=="u8" || ty=="uint8" { return 23 }
+    if ty=="u16" || ty=="uint16" { return 24 }
+    if ty=="u32" || ty=="uint32" { return 25 }
+    if ty=="u64" || ty=="uint64" { return 26 }
+    if ty=="string" || ty=="str" { return 2 }
+    if ty=="vec" || ty=="list" { return 8 }
+    if ty=="map" { return 6 }
+    if ty=="float" || ty=="f64" || ty=="f32" { return 4 }
+    if ty=="char" { return 27 }
+    if ty=="tuple" { return 7 }
+    if ty=="void" { return 0 }
+    if ty=="Result" {
+        np_take("<") if np_type()!=1 { np_unsupported() }
+        np_take(",") if np_type()!=1 { np_unsupported() }
+        np_take(">") return 5
+    }
+    if ty=="fn" {
+        np_take("(")
+        while np_tok!=")" {
+            ignored=np_type()
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take(")")
+        if np_tok=="->" { np_next() ignored=np_type() }
+        return 11
+    }
+    id=np_structid(ty)
+    if id>=0 { return 100+id }
+    eid=np_enumid(ty)
+    if eid>=0 {
+        if np_enum_payload[eid] { return 200+eid }
+        return 1
+    }
+    alias=np_aliasid(ty)
+    if alias>=0 { np_array_length=np_alias_extent[alias] return np_alias_types[alias] }
+    np_unsupported()
+    return 0
+}
+fn np_type_arg(dummy: int) -> int { return np_type() }
+fn np_typeargs() -> vec {
+    args=vec(4)
+    np_take("<")
+    while 1 {
+        push(args,np_type())
+        if np_tok!="," { break }
+        np_next()
+    }
+    np_angle_close()
+    return args
+}
+fn np_local(name: string) -> int {
+    for i in 0..len(np_symbols) {
+        if np_owners[i]==np_owner && np_var_module[i]==np_module && (np_symbols[i] as string)==name { return i }
+    }
+    return -1
+}
+fn np_findvar(name: string) -> int {
+    local=np_local(name)
+    if local>=0 { return local }
+    for i in 0..len(np_symbols) {
+        if np_owners[i]==0 && np_var_module[i]==np_module && (np_symbols[i] as string)==name { return i }
+    }
+    return -1
+}
+fn np_slot(name: string,ty: int) -> int {
+    i=len(np_symbols)
+    push(np_symbols,name)
+    push(np_types,ty)
+    push(np_owners,np_owner)
+    push(np_var_module,np_module)
+    push(np_vec_elem,0)
+    push(np_var_const,0)
+    return i
+}
+fn np_var(name: string,ty: int) -> int {
+    if np_local(name)>=0 { np_unsupported() }
+    return np_slot(name,ty)
+}
+fn np_visible(module: int) -> int {
+    if module==np_module { return 1 }
+    for i in 0..len(np_import_from) { if np_import_from[i]==np_module && np_import_to[i]==module { return 1 } }
+    // The original standard-library imports expose their public dependency
+    // symbols transitively. Walk the recorded import graph once per lookup.
+    if len(np_import_from)==0 { return 0 }
+    seen=vec(len(np_modules))
+    for i in 0..len(np_modules) { push(seen,0) }
+    queue=vec() push(queue,np_module)
+    seen[np_module]=1
+    cursor=0
+    result=0
+    while cursor<len(queue) && !result {
+        m=queue[cursor] cursor+=1
+        for i in 0..len(np_import_from) {
+            if np_import_from[i]==m {
+                next=np_import_to[i]
+                if next==module { result=1 break }
+                if !seen[next] { seen[next]=1 push(queue,next) }
+            }
+        }
+    }
+    free(queue) free(seen)
+    return result
+}
+fn np_module_alias(name: string) -> int {
+    for i in 0..len(np_import_from) {
+        if np_import_from[i]==np_module && (np_import_alias[i] as string)==name { return np_import_to[i] }
+    }
+    return -1
+}
+fn np_path_dir(path: string) -> string {
+    last=-1
+    for i in 0..len(path) { if char_at(path,i)==47 { last=i } }
+    if last<0 { return "" }
+    return path[0..last+1]
+}
+fn np_literal_string(off: int) -> string {
+    size=0
+    while np_strings[off+size]!=0 { size+=1 }
+    p=vos_map(size+1)
+    for i in 0..size { vos_put(p+i,np_strings[off+i]) }
+    return p as string
+}
+fn np_canonical(path: string) -> string {
+    p=vos_map(4096)
+    if realpath(path,p)==0 { np_unsupported() }
+    return p as string
+}
+fn np_findfn(name: string) -> int {
+    for i in 0..len(np_names) {
+        if (np_names[i] as string)==name && np_fn_module[i]==np_module { return i }
+    }
+    for i in 0..len(np_names) {
+        if (np_names[i] as string)==name && np_fn_public[i] && np_visible(np_fn_module[i]) { return i }
+    }
+    return -1
+}
+fn np_method_name(sid: int,name: string) -> string => (np_struct_names[sid] as string)+"__"+name
+fn np_traitid(name: string) -> int {
+    for i in 0..len(np_trait_names) { if (np_trait_names[i] as string)==name { return i } }
+    return -1
+}
+fn np_node(k: int,a: int,b: int,c: int,ty: int) -> int {
+    i=len(np_etypes)
+    push(np_exprs,k) push(np_exprs,a) push(np_exprs,b) push(np_exprs,c)
+    push(np_etypes,ty)
+    return i
+}
+fn np_integer(ty: int) -> int => ty==1 || (ty>=20 && ty<=27)
+fn np_convert(node: int,ty: int) -> int {
+    src=np_etypes[node]
+    if src==ty || ty==0 { return node }
+    if src==0 { np_etypes[node]=ty return node }
+    if np_integer(src) && np_integer(ty) { return np_node(45,node,0,0,ty) }
+    np_unsupported()
+    return node
+}
+fn np_infer_return(f: int,node: int) -> int {
+    if np_fn_inferret[f] {
+        ty=np_etypes[node]
+        if ty!=0 { np_rettype[f]=ty np_fn_inferret[f]=0 }
+        return node
+    }
+    return np_convert(node,np_rettype[f])
+}
+fn np_bin_node(op: int,left: int,right: int) -> int {
+    lt=np_etypes[left] rt=np_etypes[right]
+    if lt==0 { lt=1 if rt==2 { lt=2 np_etypes[left]=2 } }
+    if rt==0 { rt=1 if lt==2 { rt=2 np_etypes[right]=2 } }
+    if lt>=100 && lt<200 && (op<=4 || op==5) {
+        name: string="add"
+        if op==2 { name="sub" }
+        else if op==3 { name="mul" }
+        else if op==4 { name="div" }
+        else if op==5 { name="eq" }
+        f=np_findfn(np_method_name(lt-100,name))
+        if f<0 || np_paramcount[f]!=2 { np_unsupported() }
+        begin=len(np_calls)
+        push(np_calls,np_convert(left,np_types[np_params[np_paramstart[f]]]))
+        push(np_calls,np_convert(right,np_types[np_params[np_paramstart[f]+1]]))
+        return np_node(5,f,begin,2,np_rettype[f])
+    }
+    if lt==2 && rt==2 {
+        if op==1 { return np_node(4,op,left,right,2) }
+        if op>=5 && op<=10 { return np_node(4,op,left,right,1) }
+        np_unsupported()
+    }
+    if lt==4 || rt==4 {
+        if (lt!=1 && lt!=4) || (rt!=1 && rt!=4) || op>10 { np_unsupported() }
+        out=1
+        if op<=4 { out=4 }
+        return np_node(4,op,left,right,out)
+    }
+    if !np_integer(lt) || !np_integer(rt) { np_unsupported() }
+    ty=lt
+    if lt==1 { ty=rt }
+    if lt>=20 && lt<=26 && rt!=1 && rt!=lt { np_unsupported() }
+    if rt>=20 && rt<=26 && lt!=1 && lt!=rt { np_unsupported() }
+    kind=4
+    if ty>=23 && ty<=26 && (op==4 || op==11 || op==16 || (op>=7 && op<=10)) { kind=46 }
+    node=np_node(kind,op,left,right,1)
+    if ty>=20 && ty<=26 && !(op>=5 && op<=10) && op<17 { return np_node(45,node,0,0,ty) }
+    return node
+}
+fn np_vec_type(node: int) -> int {
+    if np_exprs[node*4]==3 {
+        ty=np_vec_elem[np_exprs[node*4+1]]
+        if ty!=0 { return ty }
+    }
+    if np_exprs[node*4]==28 { return np_vec_type(np_exprs[node*4+1]) }
+    return 0
+}
+fn np_vec_set(node: int,ty: int) {
+    if ty==0 { return 0 }
+    if np_exprs[node*4]!=3 { return 0 }
+    slot=np_exprs[node*4+1]
+    if ty!=1 && ty!=2 { return 0 }
+    // Untyped vector parameters retain dynamic element type, matching the
+    // original parser; explicit casts at retrieval determine the use type.
+    for j in 0..len(np_params) { if np_params[j]==slot { return 0 } }
+    old=np_vec_elem[slot]
+    if old!=0 && old!=ty { np_unsupported() }
+    np_vec_elem[slot]=ty
+}
+fn np_named_arg() -> int {
+    if np_kind!=1 { return 0 }
+    pos=np_pos
+    while np_ch(pos)==32 || np_ch(pos)==9 { pos+=1 }
+    c=np_ch(pos)
+    next=np_ch(pos+1)
+    return c==58 || (c==61 && next!=61 && next!=62)
+}
+fn np_methodcall(f: int,recv: int) -> int {
+    if f<0 || np_fn_varargs[f] { np_unsupported() }
+    base=np_paramstart[f]
+    count=np_paramcount[f]
+    argv=vec(count)
+    for i in 0..count { push(argv,-1) }
+    positional=0
+    if recv>=0 {
+        if count<1 { np_unsupported() }
+        argv[0]=np_convert(recv,np_types[np_params[base]])
+        positional=1
+    }
+    np_take("(")
+    while np_tok!=")" {
+        j=positional
+        if np_named_arg() {
+            n: string=np_name()
+            np_next()
+            j=-1
+            for i in 0..count {
+                if (np_symbols[np_params[base+i]] as string)==n { j=i }
+            }
+            if j<0 || (recv>=0 && j==0) { np_unsupported() }
+        } else { positional+=1 }
+        if j>=count { np_unsupported() }
+        val=np_apply(np_expr_hook,1)
+        argv[j]=np_convert(val,np_types[np_params[base+j]])
+        if np_tok!="," { break }
+        np_next()
+    }
+    np_take(")")
+    begin=len(np_calls)
+    for i in 0..count {
+        if argv[i]<0 {
+            d=np_paramdefaults[base+i]
+            if d<0 { np_unsupported() }
+            argv[i]=d
+        }
+        push(np_calls,argv[i])
+    }
+    free(argv)
+    return np_node(5,f,begin,count,np_rettype[f])
+}
+fn np_generic_record(name: string,kind: int,pubflag: int) {
+    gid=len(np_generic_names)
+    push(np_generic_names,name) push(np_generic_kinds,kind)
+    push(np_generic_src,np_src) push(np_generic_pos,0)
+    push(np_generic_module,np_module) push(np_generic_pub,pubflag) push(np_generic_infer,np_infer)
+    start=len(np_generic_param)
+    push(np_generic_start,start) push(np_generic_count,0)
+    np_take("<")
+    while 1 {
+        n: string=np_name()
+        bound=-1
+        if np_tok==":" {
+            np_next() bound=np_traitid(np_name())
+            if bound<0 { np_unsupported() }
+        }
+        push(np_generic_param,n) push(np_generic_bound,bound)
+        np_generic_count[gid]+=1
+        if np_tok!="," { break }
+        np_next()
+    }
+    np_angle_close()
+    np_generic_pos[gid]=np_pos-len(np_tok)
+    mapstart=len(np_generic_map)
+    push(np_generic_mapstart,mapstart) push(np_generic_mapcount,0)
+    if kind==1 {
+        np_take("(")
+        while np_tok!=")" {
+            param: string=np_name()
+            np_take(":")
+            mapidx=-1
+            for j in 0..np_generic_count[gid] {
+                if (np_generic_param[start+j] as string)==np_tok { mapidx=j }
+            }
+            push(np_generic_map,mapidx) np_generic_mapcount[gid]+=1
+            depth=0 angle=0
+            while np_kind!=0 {
+                if depth==0 && angle==0 && (np_tok=="," || np_tok==")") { break }
+                if np_tok=="(" || np_tok=="[" || np_tok=="{" { depth+=1 }
+                if np_tok==")" || np_tok=="]" || np_tok=="}" { depth-=1 }
+                if np_tok=="<" { angle+=1 }
+                if np_tok==">" { angle-=1 }
+                if np_tok==">>" { angle-=2 }
+                np_next()
+            }
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take(")")
+        while np_tok!="{" && np_kind!=0 {
+            if np_tok=="=>" { np_unsupported() }
+            np_next()
+        }
+    }
+    np_take("{")
+    depth=1
+    while depth>0 && np_kind!=0 {
+        if np_tok=="{" { depth+=1 }
+        else if np_tok=="}" { depth-=1 }
+        np_next()
+    }
+    if depth!=0 { np_unsupported() }
+}
+fn np_mono(gid: int,types: vec) -> int {
+    count=np_generic_count[gid]
+    if len(types)!=count { np_unsupported() }
+    name: string=(np_generic_names[gid] as string)+"__"
+    for i in 0..count {
+        if i>0 { name=name+"_" }
+        name=name+int_to_str(types[i])
+        bound=np_generic_bound[np_generic_start[gid]+i]
+        if bound>=0 {
+            ok=0
+            for j in 0..len(np_trait_pair_id) {
+                if np_trait_pair_id[j]==bound && np_trait_pair_type[j]+100==types[i] { ok=1 }
+            }
+            if !ok { np_unsupported() }
+        }
+    }
+    kind=np_generic_kinds[gid]
+    if kind==1 {
+        for i in 0..len(np_names) { if (np_names[i] as string)==name { return i } }
+    } else {
+        for i in 0..len(np_struct_names) { if (np_struct_names[i] as string)==name { return i } }
+    }
+    oldsrc: string=np_src oldtok: string=np_tok
+    oldpos=np_pos oldkind=np_kind oldvalue=np_value oldscale=np_scale
+    oldinfer=np_infer oldmodule=np_module oldowner=np_owner oldloop=np_loop_depth
+    oldimpl=np_impl_sid oldtrait=np_impl_trait
+    oldpending: string=np_pending_label
+    oldparent=np_closure_parent oldenv=np_closure_env oldcaps=np_captures
+    saved=len(np_active_names)
+    for i in 0..count {
+        push(np_active_names,np_generic_param[np_generic_start[gid]+i])
+        push(np_active_types,types[i])
+    }
+    np_src=np_generic_src[gid] as string
+    np_pos=np_generic_pos[gid]
+    np_module=np_generic_module[gid] np_infer=np_generic_infer[gid]
+    np_owner=0 np_loop_depth=0 np_pending_label="" np_impl_sid=-1 np_impl_trait=-1
+    np_closure_parent=-1 np_closure_env=-1
+    np_next()
+    result=-1
+    if kind==2 {
+        sid=len(np_struct_names)
+        push(np_struct_names,name) push(np_struct_modules,np_module) push(np_struct_public,np_generic_pub[gid]) push(np_struct_union,0)
+        push(np_field_start,len(np_field_names)) push(np_field_count,0)
+        np_take("{")
+        while np_tok!="}" {
+            field: string=np_name()
+            np_take(":")
+            fty=np_apply(np_type_hook,0)
+            push(np_field_names,field) push(np_field_types,fty)
+            np_field_count[sid]+=1
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take("}")
+        result=sid
+    } else {
+        f=len(np_names)
+        push(np_names,name) push(np_external,0) push(np_body,-1)
+        push(np_fn_module,np_module) push(np_fn_public,np_generic_pub[gid])
+        push(np_paramstart,len(np_params)) push(np_paramcount,0) push(np_rettype,1) push(np_fn_varargs,0) push(np_fn_inferret,0)
+        np_owner=f+1
+        np_take("(")
+        while np_tok!=")" {
+            param: string=np_name()
+            np_take(":")
+            ty=np_apply(np_type_hook,0)
+            push(np_params,np_var(param,ty))
+            np_paramcount[f]+=1
+            def=-1
+            if np_tok=="=" { np_next() def=np_convert(np_apply(np_expr_hook,1),ty) }
+            push(np_paramdefaults,def)
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take(")")
+        np_take("->")
+        np_rettype[f]=np_apply(np_type_hook,0)
+        np_body[f]=np_apply(np_block_hook,1)
+        result=f
+    }
+    while len(np_active_names)>saved { pop(np_active_names) pop(np_active_types) }
+    np_src=oldsrc np_tok=oldtok np_pos=oldpos np_kind=oldkind np_value=oldvalue np_scale=oldscale
+    np_infer=oldinfer np_module=oldmodule np_owner=oldowner np_loop_depth=oldloop np_impl_sid=oldimpl np_impl_trait=oldtrait np_pending_label=oldpending
+    np_closure_parent=oldparent np_closure_env=oldenv np_captures=oldcaps
+    return result
+}
+fn np_mono_entry(gid: int) -> int { return np_mono(gid,np_mono_request_types) }
+fn np_infer_generic(gid: int,argv: vec) -> int {
+    count=np_generic_count[gid]
+    types=vec(count)
+    for i in 0..count { push(types,0) }
+    if len(argv)!=np_generic_mapcount[gid] { np_unsupported() }
+    for i in 0..len(argv) {
+        j=np_generic_map[np_generic_mapstart[gid]+i]
+        if j>=0 {
+            ty=np_etypes[argv[i]]
+            if types[j]!=0 && types[j]!=ty { np_unsupported() }
+            types[j]=ty
+        }
+    }
+    for i in 0..count { if types[i]==0 { np_unsupported() } }
+    f=np_mono(gid,types)
+    free(types)
+    return f
+}
+fn np_binary(s: string) -> int {
+    if s=="+" { return 1 }
+    if s=="-" { return 2 }
+    if s=="*" { return 3 }
+    if s=="/" { return 4 }
+    if s=="==" { return 5 }
+    if s=="!=" { return 6 }
+    if s=="<" { return 7 }
+    if s=="<=" { return 8 }
+    if s==">" { return 9 }
+    if s==">=" { return 10 }
+    if s=="%" { return 11 }
+    if s=="&" { return 12 }
+    if s=="|" { return 13 }
+    if s=="^" { return 14 }
+    if s=="<<" { return 15 }
+    if s==">>" { return 16 }
+    if s=="&&" || s=="and" { return 17 }
+    if s=="||" || s=="or" { return 18 }
+    return 0
+}
+fn np_prec(op: int) -> int {
+    if op==18 { return 1 }
+    if op==17 { return 2 }
+    if op==13 { return 3 }
+    if op==14 { return 4 }
+    if op==12 { return 5 }
+    if op>=5 && op<=10 { return 6 }
+    if op==15 || op==16 { return 8 }
+    if op==1 || op==2 { return 9 }
+    if op==3 || op==4 || op==11 { return 10 }
+    return 0
+}
+fn np_stmt(k: int,a: int,b: int,c: int) -> int {
+    i=len(np_stmts)/5
+    push(np_stmts,k) push(np_stmts,a) push(np_stmts,b) push(np_stmts,c) push(np_stmts,-1)
+    return i
+}
+fn np_is_label() -> int {
+    if np_kind!=1 { return 0 }
+    i=np_pos
+    while np_ch(i)==32 || np_ch(i)==9 { i+=1 }
+    if np_ch(i)!=58 { return 0 }
+    i+=1
+    while np_ch(i)==32 || np_ch(i)==9 { i+=1 }
+    start=i
+    while np_letter(np_ch(i)) { i+=1 }
+    word: string=np_src[start..i]
+    return word=="for" || word=="while" || word=="loop"
+}
+fn np_enter_loop() {
+    push(np_loop_labels,np_pending_label)
+    np_pending_label=""
+    np_loop_depth+=1
+}
+fn np_leave_loop() {
+    pop(np_loop_labels)
+    np_loop_depth-=1
+}
+fn np_relative_label() -> int {
+    if np_kind!=1 { return 0 }
+    i=0
+    while i<np_loop_depth {
+        if (np_loop_labels[len(np_loop_labels)-1-i] as string)==np_tok {
+            np_next()
+            return i
+        }
+        i+=1
+    }
+    return 0
+}
+fn np_clone_chain(root: int) -> int {
+    first=-1 last=-1
+    i=root
+    while i>=0 {
+        k=np_stmts[5*i] a=np_stmts[5*i+1] b=np_stmts[5*i+2] c=np_stmts[5*i+3]
+        if k==3 || k==7 { b=np_clone_chain(b) }
+        else if k==4 { b=np_clone_chain(b) c=np_clone_chain(c) }
+        st=np_stmt(k,a,b,c)
+        if first<0 { first=st } else { np_stmts[last*5+4]=st }
+        last=st
+        i=np_stmts[5*i+4]
+    }
+    return first
+}
+fn np_append_defers(root: int) -> int {
+    first=root
+    tail=root
+    while tail>=0 && np_stmts[tail*5+4]>=0 { tail=np_stmts[tail*5+4] }
+    i=len(np_defer_owner)-1
+    while i>=0 {
+        if np_defer_owner[i]==np_owner {
+            st=np_clone_chain(np_defer_body[i])
+            if st>=0 {
+                if first<0 { first=st } else { np_stmts[tail*5+4]=st }
+                tail=st
+                while np_stmts[tail*5+4]>=0 { tail=np_stmts[tail*5+4] }
+            }
+        }
+        i-=1
+    }
+    return first
+}
+fn np_return_stmt(value: int) -> int {
+    val=np_infer_return(np_owner-1,value)
+    for i in 0..len(np_defer_owner) {
+        if np_defer_owner[i]==np_owner {
+            ty=np_etypes[val]
+            tmp=np_slot("",ty)
+            first=np_stmt(1,tmp,val,0)
+            first=np_append_defers(first)
+            tail=first
+            while np_stmts[tail*5+4]>=0 { tail=np_stmts[tail*5+4] }
+            np_stmts[tail*5+4]=np_stmt(6,np_node(3,tmp,0,0,ty),0,0)
+            return first
+        }
+    }
+    return np_stmt(6,val,0,0)
+}
+fn np_deref_statement_boundary() -> int {
+    if np_tok!="*" { return 0 }
+    i=np_pos-2
+    while i>=0 && (np_ch(i)==32 || np_ch(i)==9 || np_ch(i)==13) { i-=1 }
+    if i<0 || np_ch(i)!=10 { return 0 }
+    j=np_pos
+    while np_ch(j)==32 || np_ch(j)==9 { j+=1 }
+    if !np_letter(np_ch(j)) { return 0 }
+    while np_letter(np_ch(j)) || np_digit(np_ch(j)) { j+=1 }
+    while np_ch(j)==32 || np_ch(j)==9 { j+=1 }
+    return np_ch(j)==61 && np_ch(j+1)!=61
+}
+fn np_string_expr(s: string) -> int {
+    off=len(np_strings)
+    for i in 0..len(s) { push(np_strings,char_at(s,i)) }
+    push(np_strings,0)
+    return np_node(2,off,0,0,2)
+}
+fn np_component_def() {
+    np_next()
+    name: string=np_name()
+    np_take("{")
+    template: string=""
+    while np_tok!="}" && np_kind!=0 {
+        if np_tok=="template" {
+            while np_ch(np_pos)!=123 && np_pos<len(np_src) { np_pos+=1 }
+            if np_pos>=len(np_src) { np_unsupported() }
+            np_pos+=1
+            start=np_pos depth=1
+            while depth>0 && np_pos<len(np_src) {
+                ch=np_ch(np_pos)
+                if ch==123 { depth+=1 }
+                else if ch==125 { depth-=1 }
+                np_pos+=1
+            }
+            if depth!=0 { np_unsupported() }
+            template=np_src[start..np_pos-1]
+            np_next()
+        } else if np_tok=="state" {
+            np_next() np_name()
+            if np_tok=="=" { np_next() np_apply(np_expr_hook,1) }
+        } else if np_tok=="{" {
+            depth=1
+            while depth>0 && np_pos<len(np_src) {
+                ch=np_ch(np_pos)
+                if ch==123 { depth+=1 }
+                else if ch==125 { depth-=1 }
+                np_pos+=1
+            }
+            if depth!=0 { np_unsupported() }
+            np_next()
+        } else { np_next() }
+    }
+    np_take("}")
+    push(np_components,name) push(np_templates,template)
+}
+fn np_mount() -> int {
+    np_next() np_take("(")
+    name: string=np_name()
+    at=-1
+    for i in 0..len(np_components) { if (np_components[i] as string)==name { at=i break } }
+    if at<0 { np_unsupported() }
+    np_take(",")
+    selector=np_apply(np_expr_hook,1)
+    selector=np_convert(selector,2)
+    np_take(")")
+    val=np_bin_node(1,np_string_expr("<div id=\""),selector)
+    val=np_bin_node(1,val,np_string_expr("\" data-component=\""+name+"\">"+(np_templates[at] as string)+"</div>"))
+    start=len(np_prints) push(np_prints,val)
+    return np_stmt(2,start,1,0)
+}
+fn np_expr(minprec: int) -> int {
+    value=0
+    if np_kind==2 {
+        ty=1
+        if np_value<0 { ty=26 }
+        value=np_node(1,np_value,0,0,ty) np_next()
+    }
+    else if np_kind==5 { value=np_node(1,np_value,np_scale,0,4) np_next() }
+    else if np_kind==6 { value=np_node(1,np_value,0,0,27) np_next() }
+    else if np_kind==3 { value=np_node(2,np_value,0,0,2) np_next() }
+    else if np_kind==7 {
+        value=np_node(2,np_value,0,0,2)
+        while np_kind==7 {
+            np_next()
+            part=np_expr(1)
+            if np_tok!="}" { np_unsupported() }
+            if np_etypes[part]!=2 { part=np_node(30,np_convert(part,1),0,0,2) }
+            value=np_bin_node(1,value,part)
+            np_scan_string()
+            value=np_bin_node(1,value,np_node(2,np_value,0,0,2))
+        }
+        np_next()
+    }
+    else if np_tok=="{" {
+        np_next()
+        fields=vec() types=vec() elems=vec()
+        while np_tok!="}" {
+            field: string=np_name()
+            np_take(":")
+            e=np_expr(1)
+            ty=np_etypes[e]
+            if ty==0 { ty=1 e=np_convert(e,1) }
+            push(fields,field) push(types,ty) push(elems,e)
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take("}")
+        sid=len(np_struct_names)
+        push(np_struct_names,"__native_obj_"+int_to_str(sid))
+        push(np_struct_modules,np_module) push(np_struct_public,0) push(np_struct_union,0)
+        push(np_field_start,len(np_field_names)) push(np_field_count,len(fields))
+        begin=len(np_arrays)
+        for j in 0..len(fields) {
+            push(np_field_names,fields[j]) push(np_field_types,types[j]) push(np_arrays,elems[j])
+        }
+        value=np_node(24,begin,len(elems),0,100+sid)
+        free(fields) free(types) free(elems)
+    }
+    else if np_tok=="json" {
+        np_next() np_take("{")
+        value=np_string_expr("{")
+        count=0
+        while np_tok!="}" {
+            key: string=""
+            if np_kind==3 { key=np_literal_string(np_value) np_next() } else { key=np_name() }
+            prefix: string=""
+            if count>0 { prefix="," }
+            value=np_bin_node(1,value,np_string_expr(prefix+"\""+key+"\":"))
+            np_take(":")
+            e=np_expr(1)
+            if np_etypes[e]==2 {
+                value=np_bin_node(1,value,np_string_expr("\""))
+                value=np_bin_node(1,value,e)
+                value=np_bin_node(1,value,np_string_expr("\""))
+            } else { value=np_bin_node(1,value,np_node(30,np_convert(e,1),0,0,2)) }
+            count+=1
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take("}")
+        value=np_bin_node(1,value,np_string_expr("}"))
+    }
+    else if np_tok=="(" {
+        np_next() value=np_expr(1)
+        if np_tok=="," {
+            elems=vec(8) push(elems,value)
+            while np_tok=="," {
+                np_next() e=np_expr(1)
+                push(elems,e)
+            }
+            begin=len(np_arrays)
+            for j in 0..len(elems) { push(np_arrays,elems[j]) }
+            value=np_node(24,begin,len(elems),0,7)
+            free(elems)
+        }
+        np_take(")")
+    }
+    else if np_tok=="[" {
+        np_next()
+        elems=vec(8)
+        typeid=0
+        while np_tok!="]" {
+            e=np_expr(1)
+            et=np_etypes[e]
+            at=0
+            if et==1 { at=3 }
+            else if et==2 { at=14 }
+            else if et>=100 && et<200 { at=et+200 }
+            else { np_unsupported() }
+            if typeid==0 { typeid=at }
+            if typeid!=at { np_unsupported() }
+            push(elems,e)
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take("]")
+        if typeid==0 { np_unsupported() }
+        begin=len(np_arrays)
+        for j in 0..len(elems) { push(np_arrays,elems[j]) }
+        value=np_node(6,begin,len(elems),0,typeid)
+        free(elems)
+    }
+    else if np_tok=="sizeof" || np_tok=="alignof" {
+        isalign=np_tok=="alignof"
+        np_next() np_take("(")
+        ty=np_type()
+        np_take(")")
+        size=8
+        if ty==20 || ty==23 || ty==27 { size=1 }
+        else if ty==21 || ty==24 { size=2 }
+        else if ty==22 || ty==25 { size=4 }
+        else if !isalign && ty>=100 && ty<200 {
+            if !np_struct_union[ty-100] { size=np_field_count[ty-100]*8 }
+            if size==0 { size=8 }
+        }
+        value=np_node(1,size,0,0,1)
+    }
+    else if np_tok=="await" {
+        np_next()
+        call=np_expr(11)
+        if np_exprs[call*4]!=5 || np_exprs[call*4+3]!=1 { np_unsupported() }
+        f=np_exprs[call*4+1]
+        arg=np_calls[np_exprs[call*4+2]]
+        if (np_exprs[arg*4]!=1 && np_exprs[arg*4]!=3) || np_etypes[arg]!=1 || np_rettype[f]!=1 || np_external[f] || np_types[np_params[np_paramstart[f]]]!=1 { np_unsupported() }
+        start=np_findfn("thread_start") finish=np_findfn("thread_finish")
+        if start<0 || finish<0 { np_unsupported() }
+        cb=np_node(32,f,0,0,11)
+        begin=len(np_calls)
+        push(np_calls,cb) push(np_calls,arg)
+        ctx=np_node(5,start,begin,2,1)
+        begin=len(np_calls)
+        push(np_calls,ctx) push(np_calls,cb) push(np_calls,arg)
+        value=np_node(5,finish,begin,3,1)
+    }
+    else if np_tok=="fn" {
+        if np_closure_parent>=0 { np_unsupported() }
+        np_next()
+        parent=np_owner
+        f=len(np_names)
+        push(np_names,"__clnative"+int_to_str(f)) push(np_external,0) push(np_body,-1)
+        push(np_fn_module,np_module) push(np_fn_public,0)
+        push(np_paramstart,len(np_params)) push(np_paramcount,0) push(np_rettype,1) push(np_fn_varargs,0) push(np_fn_inferret,0)
+        np_closure_parent=parent
+        np_owner=f+1
+        np_closure_env=np_var("__native_env",7)
+        np_captures=vec(8)
+        np_take("(")
+        while np_tok!=")" {
+            pname: string=np_name()
+            pty=1
+            if np_tok==":" { np_next() pty=np_type() }
+            push(np_params,np_var(pname,pty)) push(np_paramdefaults,-1)
+            np_paramcount[f]+=1
+            if np_tok!="," { break }
+            np_next()
+        }
+        np_take(")")
+        if np_tok=="->" { np_next() np_rettype[f]=np_type() }
+        setup=np_stmt(13,np_closure_env,0,0)
+        if np_tok=="=>" {
+            np_next()
+            val=np_expr(1)
+            val=np_convert(val,np_rettype[f])
+            retstmt=np_stmt(6,val,0,0)
+            np_stmts[setup*5+4]=retstmt
+        } else if np_tok=="{" {
+            np_stmts[setup*5+4]=np_apply(np_block_hook,1)
+        } else { np_unsupported() }
+        np_body[f]=setup
+        np_owner=parent
+        begin=len(np_arrays)
+        for j in 0..len(np_captures) {
+            sc=np_captures[j]
+            push(np_arrays,np_node(3,sc,0,0,np_types[sc]))
+        }
+        value=np_node(33,f,begin,len(np_captures),11)
+        np_closure_parent=-1
+        np_closure_env=-1
+    }
+    else if np_tok=="*" {
+        np_next()
+        value=np_node(38,np_expr(11),0,0,1)
+    }
+    else if np_tok=="&" {
+        np_next()
+        n: string=np_name()
+        slot=np_findvar(n)
+        if slot<0 { np_unsupported() }
+        value=np_node(37,slot,0,0,1)
+    }
+    else if np_tok=="-" || np_tok=="!" || np_tok=="not" || np_tok=="~" {
+        op: string = np_tok
+        np_next()
+        b=np_expr(11)
+        ty=np_etypes[b]
+        if ty!=0 && !np_integer(ty) && (ty!=4 || op!="-") { np_unsupported() }
+        a=np_node(1,0,0,0,1)
+        if ty==4 { a=np_node(1,0,0,0,4) }
+        if op=="-" { value=np_bin_node(2,a,b) }
+        else if op=="!" || op=="not" { value=np_bin_node(5,a,b) }
+        else { value=np_bin_node(14,b,np_node(1,-1,0,0,1)) }
+    } else if np_kind==1 {
+        name: string = np_name()
+        qualifier=-1
+        gid=np_genericid(name,1)
+        gsid=np_genericid(name,2)
+        if np_tok=="<" && (gid>=0 || gsid>=0) {
+            targs=np_typeargs()
+            if gsid>=0 { name=np_struct_names[np_mono(gsid,targs)] as string }
+            else { name=np_names[np_mono(gid,targs)] as string gid=-1 }
+            free(targs)
+        }
+        if np_tok=="." && np_module_alias(name)>=0 && np_findvar(name)<0 {
+            qualifier=np_module_alias(name)
+            np_next()
+            name=np_name()
+        }
+        if name=="true" { value=np_node(1,1,0,0,1) }
+        else if name=="false" { value=np_node(1,0,0,0,1) }
+        else if name=="mem" && np_tok=="." {
+            np_next() np_take("read") np_take("(")
+            addr=np_expr(1) np_take(",") sz=np_expr(1) np_take(")")
+            value=np_node(36,addr,sz,0,1)
+        }
+        else if np_tok=="." && np_structid(name)>=0 && np_findvar(name)<0 {
+            sid=np_structid(name)
+            np_next()
+            method: string=np_name()
+            value=np_methodcall(np_findfn(np_method_name(sid,method)),-1)
+        }
+        else if np_tok=="." && np_enumid(name)>=0 {
+            eid=np_enumid(name)
+            np_next()
+            ename: string=np_name()
+            vi=np_variant(eid,ename)
+            if vi<0 { np_unsupported() }
+            tag=np_node(1,np_variant_values[vi],0,0,1)
+            if !np_enum_payload[eid] { value=tag }
+            else {
+                elems=vec(5)
+                push(elems,tag)
+                count=np_variant_count[vi]
+                if count>0 {
+                    np_take("(")
+                    for j in 0..count {
+                        if j>0 { np_take(",") }
+                        e=np_expr(1)
+                        if np_etypes[e]!=np_variant_types[np_variant_start[vi]+j] { np_unsupported() }
+                        push(elems,e)
+                    }
+                    np_take(")")
+                }
+                start=len(np_arrays)
+                for j in 0..len(elems) { push(np_arrays,elems[j]) }
+                value=np_node(24,start,len(elems),0,200+eid)
+                free(elems)
+            }
+        }
+        else if np_tok=="{" && np_structid(name)>=0 {
+            sid=np_structid(name)
+            np_next()
+            fields=vec(np_field_count[sid])
+            for j in 0..np_field_count[sid] { push(fields,-1) }
+            while np_tok!="}" {
+                field: string=np_name()
+                fi=np_field(sid,field)
+                if fi<0 || fields[fi]>=0 { np_unsupported() }
+                np_take(":")
+                e=np_expr(1)
+                e=np_convert(e,np_field_types[np_field_start[sid]+fi])
+                fields[fi]=e
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take("}")
+            begin=len(np_arrays)
+            count=0
+            for j in 0..len(fields) {
+                if fields[j]>=0 { push(np_arrays,fields[j]) count+=1 }
+                else if !np_struct_union[sid] { np_unsupported() }
+            }
+            if np_struct_union[sid] && count!=1 { np_unsupported() }
+            value=np_node(24,begin,count,0,100+sid)
+            free(fields)
+        }
+        else if np_tok=="(" && gid>=0 {
+            np_next()
+            actual=vec(8)
+            while np_tok!=")" {
+                push(actual,np_expr(1))
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            f=np_infer_generic(gid,actual)
+            begin=len(np_calls)
+            if len(actual)!=np_paramcount[f] { np_unsupported() }
+            for j in 0..len(actual) {
+                push(np_calls,np_convert(actual[j],np_types[np_params[np_paramstart[f]+j]]))
+            }
+            value=np_node(5,f,begin,len(actual),np_rettype[f])
+            free(actual)
+        }
+        else if np_tok=="(" {
+            f=np_findfn(name)
+            if qualifier>=0 {
+                f=-1
+                for qi in 0..len(np_names) {
+                    if (np_names[qi] as string)==name && np_fn_module[qi]==qualifier && np_fn_public[qi] { f=qi break }
+                }
+                if f<0 { np_unsupported() }
+            }
+            builtin=0
+            if name=="vec" || name=="list" { builtin=25 }
+            if name=="sqrt" { builtin=14 }
+            if name=="abs" { builtin=15 }
+            if name=="to_float" { builtin=12 }
+            if name=="to_int" { builtin=13 }
+            if name=="int_to_str" { builtin=30 }
+            if name=="char_at" { builtin=29 }
+            if name=="str_find" { builtin=31 }
+            if name=="map" { builtin=21 }
+            if name=="has" { builtin=22 }
+            if name=="ok" { builtin=16 }
+            if name=="err" { builtin=17 }
+            if name=="is_ok" { builtin=18 }
+            if name=="err_code" { builtin=47 }
+            if name=="read_file" { builtin=9 }
+            if name=="read_line" { builtin=23 }
+            if name=="argc" { builtin=10 }
+            if name=="argv" { builtin=11 }
+            if name=="args" { builtin=43 }
+            if name=="copy" { builtin=44 }
+            if name=="push" { builtin=26 }
+            if name=="pop" { builtin=27 }
+            if name=="len" { builtin=8 }
+            if name=="free" { builtin=42 }
+            if name=="va_count" { builtin=48 }
+            if name=="va_arg" { builtin=49 }
+            indirect=-1
+            if f<0 && builtin==0 {
+                slot=np_findvar(name)
+                if slot<0 || np_types[slot]!=11 { np_unsupported() }
+                indirect=np_node(3,slot,0,0,11)
+            }
+            np_next()
+            argv=vec(8) variadic=vec(8)
+            direct=builtin==0 && indirect<0
+            fixed=0 base=0 hasva=0
+            if direct {
+                base=np_paramstart[f]
+                hasva=np_fn_varargs[f]
+                fixed=np_paramcount[f]-hasva
+                for j in 0..np_paramcount[f] { push(argv,-1) }
+            }
+            positional=0
+            while np_tok!=")" {
+                j=positional
+                if direct && np_named_arg() {
+                    named: string=np_name()
+                    np_next()
+                    j=-1
+                    for k in 0..fixed {
+                        if (np_symbols[np_params[base+k]] as string)==named { j=k }
+                    }
+                    if j<0 { np_unsupported() }
+                } else { positional+=1 }
+                expr=np_expr(1)
+                if direct {
+                    if j>=fixed {
+                        if !hasva { np_unsupported() }
+                        push(variadic,expr)
+                    } else {
+                        param_slot=np_params[base+j]
+                        want=np_types[param_slot]
+                        if want!=0 { expr=np_convert(expr,want) }
+                        else if !np_external[f] && np_etypes[expr]!=0 { np_types[param_slot]=np_etypes[expr] }
+                        argv[j]=expr
+                    }
+                } else { push(argv,expr) }
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            if direct {
+                for j in 0..fixed {
+                    if argv[j]<0 {
+                        d=np_paramdefaults[base+j]
+                        if d<0 { np_unsupported() }
+                        argv[j]=d
+                    }
+                }
+                if hasva {
+                    begin=len(np_arrays)
+                    for j in 0..len(variadic) { push(np_arrays,variadic[j]) }
+                    argv[fixed]=np_node(24,begin,len(variadic),0,3)
+                }
+            }
+            free(variadic)
+            count=len(argv)
+            if builtin==25 {
+                if count>1 { np_unsupported() }
+                cap=-1
+                if count==1 { cap=argv[0] if np_etypes[cap]!=1 { np_unsupported() } }
+                value=np_node(25,cap,0,0,8)
+            } else if builtin==26 {
+                if count!=2 || np_etypes[argv[0]]!=8 { np_unsupported() }
+                np_vec_set(argv[0],np_etypes[argv[1]])
+                value=np_node(26,argv[0],argv[1],0,0)
+            } else if builtin==48 || builtin==49 {
+                va=np_findvar("__va")
+                if va<0 { np_unsupported() }
+                ref=np_node(3,va,0,0,3)
+                if builtin==48 {
+                    if count!=0 { np_unsupported() }
+                    value=np_node(8,ref,0,0,1)
+                } else {
+                    if count!=1 || np_etypes[argv[0]]!=1 { np_unsupported() }
+                    value=np_node(7,ref,argv[0],0,1)
+                }
+            } else if builtin==21 || builtin==23 || builtin==10 || builtin==43 {
+                if count!=0 { np_unsupported() }
+                result=1
+                if builtin==21 { result=6 }
+                if builtin==23 { result=2 }
+                if builtin==43 { result=14 }
+                value=np_node(builtin,0,0,0,result)
+            } else if builtin==22 {
+                if count!=2 { np_unsupported() }
+                mt=np_etypes[argv[0]]
+                kt=np_etypes[argv[1]]
+                if ((mt==6 || mt==15) && kt==1) || ((mt==12 || mt==16) && kt==2) { value=np_node(22,argv[0],argv[1],0,1) }
+                else { np_unsupported() }
+            } else if builtin==44 {
+                if count!=1 { np_unsupported() }
+                value=np_node(44,argv[0],0,0,np_etypes[argv[0]])
+            } else if builtin==16 || builtin==17 || builtin==18 || builtin==47 || builtin==9 || builtin==11 {
+                if count!=1 { np_unsupported() }
+                ty=np_etypes[argv[0]]
+                result=1
+                if builtin==16 || builtin==17 { if ty!=1 { np_unsupported() } result=5 }
+                else if builtin==18 || builtin==47 { if ty!=5 && ty!=0 && !np_integer(ty) { np_unsupported() } }
+                else if builtin==9 { if ty!=2 { np_unsupported() } result=2 }
+                else { if ty!=1 { np_unsupported() } result=2 }
+                value=np_node(builtin,argv[0],0,0,result)
+            } else if builtin==27 || builtin==8 || builtin==42 {
+                if count!=1 { np_unsupported() }
+                ty=np_etypes[argv[0]]
+                if builtin==27 && ty!=8 { np_unsupported() }
+                if builtin==8 && ty!=0 && ty!=8 && ty!=2 && ty!=3 && ty!=14 && ty!=7 && ty!=6 && ty!=12 && ty!=15 && ty!=16 && ty<300 { np_unsupported() }
+                result=1
+                if builtin==27 { result=np_vec_type(argv[0]) }
+                value=np_node(builtin,argv[0],0,0,result)
+            } else if builtin==12 || builtin==13 || builtin==14 || builtin==15 || builtin==30 {
+                if count!=1 { np_unsupported() }
+                if np_etypes[argv[0]]==0 { argv[0]=np_convert(argv[0],1) }
+                ty=np_etypes[argv[0]]
+                if ty!=1 && ty!=4 { np_unsupported() }
+                result=1
+                if builtin==12 || builtin==14 { result=4 }
+                if builtin==30 { if ty!=1 { np_unsupported() } result=2 }
+                value=np_node(builtin,argv[0],0,0,result)
+            } else if builtin==29 || builtin==31 {
+                if count!=2 || np_etypes[argv[0]]!=2 { np_unsupported() }
+                if builtin==29 && np_etypes[argv[1]]!=1 { np_unsupported() }
+                if builtin==31 && np_etypes[argv[1]]!=2 { np_unsupported() }
+                value=np_node(builtin,argv[0],argv[1],0,1)
+            } else {
+                begin=len(np_calls)
+                for j in 0..count { push(np_calls,argv[j]) }
+                if indirect>=0 {
+                    value=np_node(34,indirect,begin,count,0)
+                } else {
+                    if count!=np_paramcount[f] { np_unsupported() }
+                    ret=np_rettype[f]
+                    if ret==0 && np_fn_inferret[f] && count>0 { ret=np_etypes[argv[0]] }
+                    value=np_node(5,f,begin,count,ret)
+                }
+            }
+            free(argv)
+        } else {
+            slot=np_local(name)
+            capture=-1
+            if slot<0 && np_closure_parent>0 {
+                for j in 0..len(np_symbols) {
+                    if np_owners[j]==np_closure_parent && np_var_module[j]==np_module && (np_symbols[j] as string)==name { capture=j break }
+                }
+            }
+            if capture>=0 {
+                k=-1
+                for j in 0..len(np_captures) { if np_captures[j]==capture { k=j break } }
+                if k<0 { k=len(np_captures) push(np_captures,capture) }
+                env=np_node(3,np_closure_env,0,0,7)
+                value=np_node(7,env,np_node(1,k+1,0,0,1),0,np_types[capture])
+            } else {
+                slot=np_findvar(name)
+                if slot<0 {
+                    f=np_findfn(name)
+                    if f<0 || np_external[f] { np_unsupported() }
+                    value=np_node(32,f,0,0,11)
+                } else { value=np_node(3,slot,0,0,np_types[slot]) }
+            }
+        }
+    } else { np_unsupported() }
+    while np_tok=="[" || np_tok=="." || np_tok=="as" || (np_tok=="?" && np_etypes[value]==5) || (np_tok=="(" && np_etypes[value]==11) {
+        if np_tok=="(" {
+            np_next()
+            actual=vec(8)
+            while np_tok!=")" {
+                push(actual,np_expr(1))
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            begin=len(np_calls)
+            for i in 0..len(actual) { push(np_calls,actual[i]) }
+            value=np_node(34,value,begin,len(actual),0)
+            free(actual)
+        } else if np_tok=="." {
+            ty=np_etypes[value]
+            if ty<100 || ty>=200 { np_unsupported() }
+            np_next()
+            field: string=np_name()
+            if np_tok=="(" { value=np_methodcall(np_findfn(np_method_name(ty-100,field)),value) }
+            else {
+                fi=np_field(ty-100,field)
+                if fi<0 { np_unsupported() }
+                fty=np_field_types[np_field_start[ty-100]+fi]
+                if np_struct_union[ty-100] { fi=0 }
+                value=np_node(7,value,np_node(1,fi,0,0,1),0,fty)
+            }
+        } else if np_tok=="?" {
+            np_next()
+            value=np_node(20,value,0,0,1)
+        } else if np_tok=="[" {
+            ty=np_etypes[value]
+            if ty<300 && ty!=2 && ty!=8 && ty!=3 && ty!=14 && ty!=7 && ty!=6 && ty!=12 && ty!=15 && ty!=16 { np_unsupported() }
+            np_next()
+            index=np_expr(1)
+            kt=1
+            if ty==12 || ty==16 { kt=2 }
+            index=np_convert(index,kt)
+            if np_tok==".." {
+                if ty!=2 && ty!=3 && ty!=14 && ty!=8 && ty!=7 { np_unsupported() }
+                np_next()
+                finish=np_expr(1)
+                if np_etypes[finish]!=1 { np_unsupported() }
+                np_take("]")
+                slicety=3
+                if ty==2 { slicety=2 }
+                value=np_node(28,value,index,finish,slicety)
+            } else {
+                np_take("]")
+                result=1
+                if ty==14 || ty==15 || ty==16 { result=2 }
+                if ty==8 { result=np_vec_type(value) }
+                if ty>=300 { result=ty-200 }
+                if ty==2 { value=np_node(29,value,index,0,1) }
+                else { value=np_node(7,value,index,0,result) }
+            }
+        } else {
+            np_next()
+            ty=np_type()
+            if ty!=np_etypes[value] {
+                if ty==1 && np_etypes[value]==4 { value=np_node(13,value,0,0,1) }
+                else if ty==4 && np_integer(np_etypes[value]) { value=np_node(12,value,0,0,4) }
+                else if ty==1 { value=np_node(45,value,0,0,1) }
+                else if (ty==2 || ty==11) && np_etypes[value]==1 { value=np_node(45,value,0,0,ty) }
+                else { value=np_convert(value,ty) }
+            }
+        }
+    }
+    while 1 {
+        if np_deref_statement_boundary() { break }
+        opid=np_binary(np_tok)
+        prec=np_prec(opid)
+        if prec<minprec { break }
+        np_next()
+        floor=prec+1
+        if opid>=5 && opid<=10 { floor=9 }
+        right=np_expr(floor)
+        if opid>=5 && opid<=10 && (np_tok=="<<" || np_tok==">>") { np_unsupported() }
+        value=np_bin_node(opid,value,right)
+    }
+    if minprec==1 {
+        while np_tok=="|>" {
+            np_next()
+            target: string=np_name()
+            f=np_findfn(target)
+            if f>=0 {
+                if np_tok=="(" { value=np_methodcall(f,value) }
+                else {
+                    if np_paramcount[f]!=1 { np_unsupported() }
+                    start=len(np_calls)
+                    push(np_calls,np_convert(value,np_types[np_params[np_paramstart[f]]]))
+                    value=np_node(5,f,start,1,np_rettype[f])
+                }
+            } else {
+                k=0 ret=1
+                if target=="len" { k=8 }
+                else if target=="sqrt" { k=14 ret=4 }
+                else if target=="abs" { k=15 }
+                else if target=="to_int" { k=13 }
+                else if target=="to_float" { k=12 ret=4 }
+                else if target=="int_to_str" { k=30 ret=2 }
+                else if target=="read_file" { k=9 ret=2 }
+                else if target=="is_ok" { k=18 }
+                else if target=="err_code" { k=47 }
+                if k==0 { np_unsupported() }
+                value=np_node(k,value,0,0,ret)
+            }
+        }
+    }
+    if minprec==1 && np_tok=="?" {
+        if np_etypes[value]!=1 { np_unsupported() }
+        np_next()
+        yes=np_expr(1)
+        np_take(":")
+        no=np_expr(1)
+        if np_etypes[yes]!=np_etypes[no] { np_unsupported() }
+        value=np_node(39,value,yes,no,np_etypes[yes])
+    }
+    return value
+}
+fn np_bind_match(name: string,ty: int) -> int {
+    slot=np_local(name)
+    if slot<0 { return np_var(name,ty) }
+    if np_types[slot]!=ty { np_unsupported() }
+    return slot
+}
+fn np_match(mode: int,target: string,target_slot: int,declared: int,want: int) -> int {
+    np_take("match")
+    subject=np_expr(1)
+    ty=np_etypes[subject]
+    np_take("{")
+    if ty==0 {
+        ty=1
+        if np_kind==3 { ty=2 }
+        subject=np_convert(subject,ty)
+    }
+    temp=np_slot("",ty)
+    first_stmt=np_stmt(1,temp,subject,0)
+    ref=np_node(3,temp,0,0,ty)
+    eid=-1
+    if ty>=200 { eid=ty-200 }
+    result_seen=0 wildcard=0
+    conds=vec(8) arms=vec(8) guard_pre=vec(8) covered=vec(8)
+    while np_tok!="}" {
+        condid=-1 pre=-1 prelast=-1 guard=-1
+        if np_tok=="_" {
+            wildcard=1 np_next()
+        } else if ty==5 && (np_tok=="ok" || np_tok=="Ok" || np_tok=="err" || np_tok=="Err") {
+            okflag=(np_tok=="ok" || np_tok=="Ok")
+            bit=1<<okflag
+            if result_seen&bit { np_unsupported() }
+            result_seen=result_seen|bit
+            np_next()
+            condid=np_node(4,5,np_node(18,ref,0,0,1),np_node(1,okflag,0,0,1),1)
+            if np_tok=="(" {
+                np_next()
+                bind: string=np_name()
+                if bind!="_" { pre=np_stmt(1,np_bind_match(bind,1),np_node(19,ref,0,0,1),0) prelast=pre }
+                np_take(")")
+            }
+        } else if np_kind==1 && np_enumid(np_tok)>=0 {
+            en=np_enumid(np_tok)
+            if eid>=0 && en!=eid { np_unsupported() }
+            if eid<0 { eid=en }
+            if np_enum_payload[en] && ty!=200+en { np_unsupported() }
+            np_next() np_take(".")
+            vi=np_variant(en,np_name())
+            if vi<0 { np_unsupported() }
+            push(covered,vi)
+            tagref=ref
+            if np_enum_payload[en] { tagref=np_node(7,ref,np_node(1,0,0,0,1),0,1) }
+            condid=np_node(4,5,tagref,np_node(1,np_variant_values[vi],0,0,1),1)
+            if np_tok=="(" {
+                np_next()
+                j=0
+                while np_tok!=")" {
+                    if j>=np_variant_count[vi] { np_unsupported() }
+                    bind: string=np_name()
+                    bt=np_variant_types[np_variant_start[vi]+j]
+                    if bind!="_" {
+                        st=np_stmt(1,np_bind_match(bind,bt),np_node(7,ref,np_node(1,j+1,0,0,1),0,bt),0)
+                        if pre<0 { pre=st } else { np_stmts[prelast*5+4]=st }
+                        prelast=st
+                    }
+                    j+=1
+                    if np_tok!="," { break }
+                    np_next()
+                }
+                np_take(")")
+            }
+        } else if np_kind==1 {
+            bind: string=np_name()
+            pre=np_stmt(1,np_bind_match(bind,ty),ref,0)
+            prelast=pre
+            if np_tok=="if" { np_next() guard=pre condid=np_expr(1) }
+            else { wildcard=1 }
+        } else {
+            pattern=np_expr(1)
+            if np_etypes[pattern]!=ty || (np_exprs[pattern*4]!=1 && np_exprs[pattern*4]!=2) { np_unsupported() }
+            if np_tok==".." {
+                np_next()
+                hi=np_expr(1)
+                if ty!=1 || np_exprs[hi*4]!=1 { np_unsupported() }
+                condid=np_node(4,17,np_node(4,10,ref,pattern,1),np_node(4,7,ref,hi,1),1)
+            } else { condid=np_node(4,5,ref,pattern,1) }
+        }
+        if np_tok=="=>" { np_next() }
+        else if np_tok!="{" { np_unsupported() }
+        arm=-1
+        if np_tok=="{" { arm=np_apply(np_block_hook,1) }
+        else if mode==0 { arm=np_apply(np_block_hook,2) }
+        else {
+            value=np_expr(1)
+            vt=np_etypes[value]
+            if mode==1 {
+                value=np_convert(value,np_rettype[np_owner-1])
+                arm=np_stmt(6,value,0,0)
+            } else {
+                if declared || target_slot<0 {
+                    if want!=0 && vt!=want { np_unsupported() }
+                    target_slot=np_var(target,vt)
+                    declared=0
+                }
+                value=np_convert(value,np_types[target_slot])
+                arm=np_stmt(1,target_slot,value,0)
+            }
+        }
+        if pre>=0 && guard<0 { np_stmts[prelast*5+4]=arm arm=pre }
+        push(conds,condid) push(arms,arm) push(guard_pre,guard)
+        if np_tok=="," { np_next() }
+    }
+    np_take("}")
+    if !wildcard {
+        if ty==5 && result_seen!=3 { np_unsupported() }
+        if eid>=0 {
+            for i in 0..len(np_variant_enums) {
+                if np_variant_enums[i]==eid {
+                    found=0
+                    for j in 0..len(covered) { if covered[j]==i { found=1 } }
+                    if !found { np_unsupported() }
+                }
+            }
+        }
+    }
+    chain=-1
+    m=len(conds)-1
+    while m>=0 {
+        if conds[m]<0 { chain=arms[m] }
+        else { chain=np_stmt(4,conds[m],arms[m],chain) }
+        if guard_pre[m]>=0 {
+            np_stmts[guard_pre[m]*5+4]=chain
+            chain=guard_pre[m]
+        }
+        m-=1
+    }
+    np_stmts[first_stmt*5+4]=chain
+    free(conds) free(arms) free(guard_pre) free(covered)
+    return first_stmt
+}
+fn np_assignop(tok: string) -> int {
+    return tok=="=" || tok=="+=" || tok=="-=" || tok=="*=" || tok=="/=" || tok=="%=" || tok=="&=" || tok=="|=" || tok=="^=" || tok=="<<=" || tok==">>="
+}
+fn np_store_index(lhs: int,rhs: int,assignop: string) -> int {
+    obj=np_exprs[lhs*4+1] idx=np_exprs[lhs*4+2]
+    oty=np_etypes[obj] ity=np_etypes[idx] vt=np_etypes[lhs]
+    if oty==8 && vt==0 {
+        vt=np_etypes[rhs]
+        if vt==0 { vt=1 }
+        np_vec_set(obj,vt)
+    }
+    if assignop=="=" { return np_stmt(10,obj,idx,np_convert(rhs,vt)) }
+    // The collection and index are evaluated once, including any calls.
+    os=np_slot("",oty) ix=np_slot("",ity)
+    first=np_stmt(1,os,obj,0)
+    second=np_stmt(1,ix,idx,0)
+    oref=np_node(3,os,0,0,oty) iref=np_node(3,ix,0,0,ity)
+    old=np_node(7,oref,iref,0,vt)
+    value=np_convert(np_bin_node(np_binary(assignop[0..len(assignop)-1]),old,rhs),vt)
+    third=np_stmt(10,oref,iref,value)
+    np_stmts[first*5+4]=second np_stmts[second*5+4]=third
+    return first
+}
+fn np_shortfn() -> int {
+    if !np_infer || np_kind!=1 { return 0 }
+    i=np_pos
+    while np_ch(i)==32 || np_ch(i)==9 { i+=1 }
+    if np_ch(i)!=40 { return 0 }
+    i+=1
+    while np_letter(np_ch(i)) || np_digit(np_ch(i)) || np_ch(i)==44 || np_ch(i)==32 || np_ch(i)==9 { i+=1 }
+    if np_ch(i)!=41 { return 0 }
+    i+=1
+    while np_ch(i)==32 || np_ch(i)==9 { i+=1 }
+    return np_ch(i)==61 && np_ch(i+1)!=61
+}
+fn np_block(nested: int) -> int {
+    if nested==1 { np_take("{") }
+    first=-1
+    last=-1
+    while np_kind!=0 && (np_tok!="}" || (nested==0 && np_impl_sid>=0)) {
+        if np_tok=="}" && nested==0 && np_impl_sid>=0 {
+            if np_impl_trait>=0 {
+                for j in 0..len(np_trait_method_owner) {
+                    if np_trait_method_owner[j]==np_impl_trait {
+                        if np_findfn(np_method_name(np_impl_sid,np_trait_method_names[j] as string))<0 { np_unsupported() }
+                    }
+                }
+            }
+            np_impl_sid=-1 np_impl_trait=-1 np_next()
+            continue
+        }
+        if np_tok==";" { np_next() continue }
+        if np_tok=="component" {
+            if nested || np_owner!=0 { np_unsupported() }
+            np_component_def()
+            continue
+        }
+        if np_tok=="import" {
+            if nested || np_owner!=0 { np_unsupported() }
+            np_next()
+            path: string=""
+            modname: string=""
+            if np_kind==3 {
+                path=np_literal_string(np_value)
+                if char_at(path,0)!=47 {
+                    candidate: string=np_path_dir(np_modules[np_module] as string)+path
+                    resolved=vos_map(4096)
+                    if realpath(candidate,resolved)!=0 { path=resolved as string }
+                }
+                np_next()
+            } else {
+                np_take("std") np_take(".")
+                modname=np_name()
+                path="stdlib/std/"+modname+".void"
+            }
+            if np_tok=="as" { np_next() modname=np_name() }
+            path=np_canonical(path)
+            moduleid=-1
+            for mi in 0..len(np_modules) { if (np_modules[mi] as string)==path { moduleid=mi } }
+            already=1
+            if moduleid<0 { moduleid=len(np_modules) push(np_modules,path) already=0 }
+            push(np_import_from,np_module) push(np_import_to,moduleid) push(np_import_alias,modname)
+            if !already {
+                oldsrc: string=np_src
+                oldtok: string=np_tok
+                oldpos=np_pos
+                oldkind=np_kind
+                oldvalue=np_value
+                oldscale=np_scale
+                oldinfer=np_infer
+                oldmodule=np_module
+                np_module=moduleid
+                np_src=read_file(path)
+                if len(np_src)==0 { np_unsupported() }
+                np_infer=str_find(np_src,"// @void03")>=0
+                np_pos=0
+                np_next()
+                init=np_block(0)
+                np_src=oldsrc np_tok=oldtok np_pos=oldpos np_kind=oldkind np_value=oldvalue np_scale=oldscale
+                np_module=oldmodule np_infer=oldinfer
+                if init>=0 {
+                    if first<0 { first=init } else { np_stmts[last*5+4]=init }
+                    last=init
+                    while np_stmts[last*5+4]>=0 { last=np_stmts[last*5+4] }
+                }
+            }
+            continue
+        }
+        pubflag=0
+        external=0
+        if np_tok=="pub" { pubflag=1 np_next() }
+        if np_tok=="extern" { external=1 np_next() }
+        if np_tok=="trait" {
+            if nested || np_impl_sid>=0 { np_unsupported() }
+            np_next()
+            tname: string=np_name()
+            tid=len(np_trait_names)
+            push(np_trait_names,tname)
+            np_take("{")
+            while np_tok!="}" {
+                if np_tok=="pub" { np_next() }
+                np_take("fn")
+                push(np_trait_method_names,np_name()) push(np_trait_method_owner,tid)
+                np_take("(")
+                while np_tok!=")" {
+                    param: string=np_name()
+                    if np_tok==":" { np_next() ignored=np_type() }
+                    if np_tok!="," { break }
+                    np_next()
+                }
+                np_take(")")
+                if np_tok=="->" { np_next() ignored=np_type() }
+            }
+            np_take("}")
+            continue
+        }
+        if np_tok=="impl" {
+            if nested || np_impl_sid>=0 { np_unsupported() }
+            np_next()
+            iname: string=np_name()
+            np_impl_trait=-1
+            if np_tok=="for" {
+                np_impl_trait=np_traitid(iname)
+                if np_impl_trait<0 { np_unsupported() }
+                np_next()
+                iname=np_name()
+            }
+            np_impl_sid=np_structid(iname)
+            if np_impl_sid<0 { np_unsupported() }
+            if np_impl_trait>=0 { push(np_trait_pair_type,np_impl_sid) push(np_trait_pair_id,np_impl_trait) }
+            np_take("{")
+            continue
+        }
+        if np_tok=="type" {
+            if np_owner!=0 || external { np_unsupported() }
+            np_next()
+            alias: string=np_name()
+            np_take("=")
+            aty=np_type()
+            push(np_alias_names,alias) push(np_alias_types,aty) push(np_alias_modules,np_module) push(np_alias_public,pubflag) push(np_alias_extent,np_array_length)
+            continue
+        }
+        if np_tok=="enum" {
+            if nested || np_owner!=0 || external { np_unsupported() }
+            np_next()
+            name: string=np_name()
+            if np_enumid(name)>=0 { np_unsupported() }
+            eid=len(np_enum_names)
+            push(np_enum_names,name) push(np_enum_modules,np_module) push(np_enum_public,pubflag) push(np_enum_payload,0)
+            np_take("{")
+            tag=0
+            while np_tok!="}" {
+                ename: string=np_name()
+                if np_variant(eid,ename)>=0 { np_unsupported() }
+                start=len(np_variant_types)
+                if np_tok=="(" {
+                    np_enum_payload[eid]=1
+                    np_next()
+                    while np_tok!=")" {
+                        push(np_variant_types,np_type())
+                        if np_tok!="," { break }
+                        np_next()
+                    }
+                    np_take(")")
+                } else if np_tok=="=" {
+                    np_next()
+                    sign=1
+                    if np_tok=="-" { sign=-1 np_next() }
+                    if np_kind!=2 { np_unsupported() }
+                    tag=sign*np_value
+                    np_next()
+                }
+                push(np_variant_names,ename) push(np_variant_enums,eid) push(np_variant_values,tag)
+                push(np_variant_start,start) push(np_variant_count,len(np_variant_types)-start)
+                tag+=1
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take("}")
+            continue
+        }
+        if np_tok=="struct" || np_tok=="union" {
+            if nested || np_owner!=0 || external { np_unsupported() }
+            isunion=np_tok=="union"
+            np_next()
+            name: string=np_name()
+            if np_tok=="<" {
+                if isunion { np_unsupported() }
+                np_generic_record(name,2,pubflag)
+                continue
+            }
+            if np_structid(name)>=0 { np_unsupported() }
+            sid=len(np_struct_names)
+            push(np_struct_names,name) push(np_struct_modules,np_module) push(np_struct_public,pubflag) push(np_struct_union,isunion)
+            push(np_field_start,len(np_field_names)) push(np_field_count,0)
+            np_take("{")
+            while np_tok!="}" {
+                fname: string=np_name()
+                if np_field(sid,fname)>=0 { np_unsupported() }
+                np_take(":")
+                fty=np_type()
+                push(np_field_names,fname) push(np_field_types,fty)
+                np_field_count[sid]+=1
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take("}")
+            continue
+        }
+        if np_tok=="async" { np_next() if np_tok!="fn" { np_unsupported() } }
+        if np_tok=="fn" {
+            if nested || np_owner!=0 { np_unsupported() }
+            np_next()
+            name: string = np_name()
+            if np_tok=="<" {
+                if np_impl_sid>=0 || external { np_unsupported() }
+                np_generic_record(name,1,pubflag)
+                continue
+            }
+            if np_impl_sid>=0 { name=np_method_name(np_impl_sid,name) }
+            for fi in 0..len(np_names) { if (np_names[fi] as string)==name && np_fn_module[fi]==np_module { np_unsupported() } }
+            f=len(np_names)
+            push(np_names,name) push(np_external,external) push(np_body,-1)
+            push(np_fn_module,np_module) push(np_fn_public,pubflag)
+            push(np_paramstart,len(np_params)) push(np_paramcount,0) push(np_rettype,1) push(np_fn_varargs,0) push(np_fn_inferret,0)
+            np_owner=f+1
+            np_take("(")
+            while np_tok!=")" {
+                if np_tok==".." {
+                    if external { np_unsupported() }
+                    np_next() np_take(".")
+                    np_fn_varargs[f]=1
+                    push(np_params,np_var("__va",3)) push(np_paramdefaults,-1)
+                    np_paramcount[f]+=1
+                    break
+                }
+                param: string = np_name()
+                ty=0
+                if np_tok==":" { np_next() ty=np_type() }
+                else if np_impl_sid>=0 && param=="self" && np_paramcount[f]==0 { ty=100+np_impl_sid }
+                else if !np_infer && !external { np_unsupported() }
+                push(np_params,np_var(param,ty))
+                np_paramcount[f]+=1
+                def=-1
+                if np_tok=="=" {
+                    np_next() def=np_expr(1)
+                    def=np_convert(def,ty)
+                }
+                push(np_paramdefaults,def)
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            if np_tok=="->" { np_next() np_rettype[f]=np_type() }
+            else if np_impl_sid>=0 { np_rettype[f]=0 }
+            else if !np_infer && !external { np_unsupported() }
+            else if np_infer && !external { np_fn_inferret[f]=1 np_rettype[f]=0 }
+            if external { np_owner=0 continue }
+            if np_tok=="=>" {
+                np_next()
+                e=np_expr(1)
+                e=np_infer_return(f,e)
+                np_body[f]=np_stmt(6,e,0,0)
+            } else { np_body[f]=np_append_defers(np_block(1)) }
+            np_owner=0
+            continue
+        }
+        if !nested && np_shortfn() {
+            name: string=np_name()
+            f=len(np_names)
+            push(np_names,name) push(np_external,0) push(np_body,-1)
+            push(np_fn_module,np_module) push(np_fn_public,pubflag)
+            push(np_paramstart,len(np_params)) push(np_paramcount,0) push(np_rettype,1) push(np_fn_varargs,0) push(np_fn_inferret,1)
+            np_owner=f+1
+            np_take("(")
+            while np_tok!=")" {
+                push(np_params,np_var(np_name(),0)) push(np_paramdefaults,-1)
+                np_paramcount[f]+=1
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            if np_tok!="=" && np_tok!="=>" { np_unsupported() }
+            np_next()
+            e=np_infer_return(f,np_expr(1))
+            np_body[f]=np_stmt(6,e,0,0)
+            np_owner=0
+            continue
+        }
+        if pubflag || external { np_unsupported() }
+        stmt=-1
+        if np_is_label() {
+            np_pending_label=np_name()
+            np_take(":")
+        }
+        if np_tok=="defer" {
+            np_next()
+            body=-1
+            if np_tok=="{" { body=np_block(1) }
+            else { body=np_block(2) }
+            push(np_defer_body,body) push(np_defer_owner,np_owner)
+            continue
+        } else if np_tok=="*" {
+            np_next()
+            addr=np_expr(11)
+            np_take("=")
+            val=np_expr(1)
+            stmt=np_stmt(15,addr,val,0)
+        } else if np_tok=="unsafe" {
+            np_next()
+            stmt=np_block(1)
+            if stmt<0 { continue }
+        } else if np_tok=="mem" {
+            np_next() np_take(".") np_take("write") np_take("(")
+            addr=np_expr(1) np_take(",") val=np_expr(1) np_take(")")
+            stmt=np_stmt(14,addr,val,0)
+        } else if np_tok=="const" {
+            np_next()
+            cname: string=np_name()
+            cty=0
+            if np_tok==":" { np_next() cty=np_type() }
+            else if !np_infer { np_unsupported() }
+            np_take("=")
+            cv=np_expr(1)
+            if cty==0 { cty=np_etypes[cv] }
+            cv=np_convert(cv,cty)
+            cs=np_var(cname,cty)
+            np_var_const[cs]=1
+            stmt=np_stmt(1,cs,cv,0)
+        } else if np_tok=="match" {
+            stmt=np_match(0,"",-1,0,0)
+        } else if np_tok=="if" || np_tok=="elif" {
+            np_next()
+            test=np_expr(1)
+            test=np_convert(test,1)
+            yes=-1
+            if np_tok==":" { np_next() yes=np_block(2) } else { yes=np_block(1) }
+            no=-1
+            if np_tok=="elif" { no=np_block(2) }
+            else if np_tok=="else" {
+                np_next()
+                if np_tok=="if" { no=np_block(2) }
+                else if np_tok==":" { np_next() no=np_block(2) }
+                else { no=np_block(1) }
+            }
+            stmt=np_stmt(4,test,yes,no)
+        } else if np_tok=="loop" {
+            np_next()
+            count=np_convert(np_expr(1),1)
+            idx=np_slot("",1)
+            loop_id=len(np_loops)/2
+            push(np_loops,np_node(1,0,0,0,1)) push(np_loops,count)
+            np_enter_loop()
+            body=np_block(1)
+            np_leave_loop()
+            stmt=np_stmt(7,idx,body,loop_id)
+        } else if np_tok=="while" {
+            np_next()
+            test=np_expr(1)
+            test=np_convert(test,1)
+            np_enter_loop()
+            body=np_block(1)
+            np_leave_loop()
+            stmt=np_stmt(3,test,body,0)
+        } else if np_tok=="for" {
+            np_next()
+            index_name: string = np_name()
+            second: string=""
+            if np_tok=="," { np_next() second=np_name() }
+            np_take("in")
+            a=np_expr(1)
+            if np_tok==".." {
+                if second!="" { np_unsupported() }
+                slot=np_local(index_name)
+                if slot<0 { slot=np_var(index_name,1) }
+                np_next()
+                b=np_expr(1)
+                a=np_convert(a,1) b=np_convert(b,1)
+                if np_types[slot]!=1 { np_unsupported() }
+                loop_id=len(np_loops)/2
+                push(np_loops,a) push(np_loops,b)
+                np_enter_loop()
+                body=np_block(1)
+                np_leave_loop()
+                stmt=np_stmt(7,slot,body,loop_id)
+            } else if np_etypes[a]==6 || np_etypes[a]==12 || np_etypes[a]==15 || np_etypes[a]==16 {
+                ty=np_etypes[a]
+                kt=1 vt=1 base=16 slots=64 empty=-1
+                if ty==12 || ty==16 { kt=2 base=8 slots=1024 empty=0 }
+                if ty==15 || ty==16 { vt=2 }
+                keyslot=np_bind_match(index_name,kt)
+                valslot=-1
+                if second!="" { valslot=np_bind_match(second,vt) }
+                coll=np_slot("",ty) idx=np_slot("",1)
+                first_stmt=np_stmt(1,coll,a,0)
+                loop_id=len(np_loops)/2
+                push(np_loops,np_node(1,0,0,0,1)) push(np_loops,np_node(1,slots,0,0,1))
+                cref=np_node(45,np_node(3,coll,0,0,ty),0,0,1)
+                mul=np_node(4,3,np_node(3,idx,0,0,1),np_node(1,16,0,0,1),1)
+                addr=np_node(4,1,cref,np_node(4,1,mul,np_node(1,base,0,0,1),1),1)
+                raw=np_node(38,addr,0,0,1)
+                condid=np_node(4,6,raw,np_node(1,empty,0,0,1),1)
+                head=np_stmt(1,keyslot,np_node(38,addr,0,0,kt),0)
+                maptail=head
+                if valslot>=0 {
+                    st=np_stmt(1,valslot,np_node(38,np_node(4,1,addr,np_node(1,8,0,0,1),1),0,0,vt),0)
+                    np_stmts[maptail*5+4]=st maptail=st
+                }
+                np_enter_loop()
+                np_stmts[maptail*5+4]=np_block(1)
+                np_leave_loop()
+                loopstmt=np_stmt(7,idx,np_stmt(4,condid,head,-1),loop_id)
+                np_stmts[first_stmt*5+4]=loopstmt
+                stmt=first_stmt
+            } else {
+                ty=np_etypes[a]
+                if ty<300 && ty!=3 && ty!=8 && ty!=14 { np_unsupported() }
+                et=1
+                if ty==14 { et=2 }
+                if ty==8 { et=np_vec_type(a) }
+                if ty>=300 { et=ty-200 }
+                itemname: string=index_name
+                if second!="" { itemname=second }
+                item=np_bind_match(itemname,et)
+                arr=np_slot("",ty)
+                idx=-1
+                if second!="" { idx=np_bind_match(index_name,1) }
+                else { idx=np_slot("",1) }
+                first_stmt=np_stmt(1,arr,a,0)
+                loop_id=len(np_loops)/2
+                push(np_loops,np_node(1,0,0,0,1))
+                push(np_loops,np_node(8,np_node(3,arr,0,0,ty),0,0,1))
+                get=np_node(7,np_node(3,arr,0,0,ty),np_node(3,idx,0,0,1),0,et)
+                getstmt=np_stmt(1,item,get,0)
+                np_enter_loop()
+                np_stmts[getstmt*5+4]=np_block(1)
+                np_leave_loop()
+                loopstmt=np_stmt(7,idx,getstmt,loop_id)
+                np_stmts[first_stmt*5+4]=loopstmt
+                stmt=first_stmt
+            }
+        } else if np_tok=="return" {
+            if np_owner==0 { np_unsupported() }
+            np_next()
+            if np_tok=="match" { stmt=np_match(1,"",-1,0,0) }
+            else {
+                v=np_expr(1)
+                stmt=np_return_stmt(v)
+            }
+        } else if np_tok=="break" || np_tok=="continue" {
+            if np_loop_depth==0 { np_unsupported() }
+            k=8
+            if np_tok=="continue" { k=9 }
+            np_next()
+            depth=np_relative_label()
+            stmt=np_stmt(k,depth,0,0)
+        } else if np_tok=="write_file" || np_tok=="write_bytes" {
+            bytes=np_tok=="write_bytes"
+            np_next() np_take("(")
+            pa=np_convert(np_expr(1),2) np_take(",") content=np_expr(1) np_take(")")
+            if bytes {
+                if np_etypes[content]!=8 && np_etypes[content]!=3 { np_unsupported() }
+                stmt=np_stmt(16,pa,content,0)
+            } else {
+                content=np_convert(content,2)
+                stmt=np_stmt(11,pa,content,0)
+            }
+        } else if np_tok=="mount" {
+            stmt=np_mount()
+        } else if np_tok=="print" || np_tok=="write" {
+            newline=0
+            if np_tok=="write" { newline=1 }
+            np_next()
+            np_take("(")
+            begin=len(np_prints)
+            while np_tok!=")" {
+                v=np_expr(1)
+                push(np_prints,v)
+                if np_tok!="," { break }
+                np_next()
+            }
+            np_take(")")
+            stmt=np_stmt(2,begin,len(np_prints)-begin,newline)
+        } else if np_kind==1 {
+            name: string = np_tok
+            cursor=np_pos
+            np_next()
+            declared=0
+            ty=0
+            arrlen=-1
+            if name=="let" {
+                name=np_name()
+                declared=1
+                cursor=np_pos
+            }
+            slot=np_findvar(name)
+            if np_tok==":" {
+                np_next()
+                ty=np_type()
+                arrlen=np_array_length
+                declared=1
+            }
+            tok: string = np_tok
+            if np_assignop(tok) {
+                np_next()
+                if np_tok=="match" {
+                    if tok!="=" { np_unsupported() }
+                    stmt=np_match(2,name,slot,declared,ty)
+                } else {
+                v=np_expr(1)
+                if declared {
+                    if (ty==6 || ty==12 || ty==15 || ty==16) && np_exprs[v*4]==21 {
+                        np_etypes[v]=ty
+                        if ty==12 || ty==16 { np_exprs[v*4]=35 }
+                    }
+                    if ty==0 && np_infer { ty=np_etypes[v] }
+                    if tok!="=" { np_unsupported() }
+                    v=np_convert(v,ty)
+                    if arrlen>=0 && (np_exprs[v*4]!=6 || np_exprs[v*4+2]!=arrlen) { np_unsupported() }
+                    slot=np_var(name,ty)
+                } else if slot<0 {
+                    if !np_infer || tok!="=" { np_unsupported() }
+                    slot=np_var(name,np_etypes[v])
+                }
+                if np_var_const[slot] { np_unsupported() }
+                if tok=="=" { v=np_convert(v,np_types[slot]) }
+                if np_types[slot]==8 {
+                    if np_exprs[v*4]==3 && np_exprs[v*4+1]!=slot { np_vec_elem[slot]=np_vec_elem[np_exprs[v*4+1]] }
+                    if np_exprs[v*4]==25 { np_vec_elem[slot]=0 }
+                    if np_exprs[v*4]==28 { np_vec_elem[slot]=np_vec_type(v) }
+                }
+                if tok!="=" {
+                    opid=np_binary(tok[0..len(tok)-1])
+                    v=np_bin_node(opid,np_node(3,slot,0,0,np_types[slot]),v)
+                    v=np_convert(v,np_types[slot])
+                }
+                stmt=np_stmt(1,slot,v,0)
+                }
+            } else {
+                if declared { np_unsupported() }
+                np_tok=name np_kind=1 np_pos=cursor
+                v=np_expr(1)
+                if np_assignop(np_tok) && np_exprs[v*4]==7 {
+                    assignop: string=np_tok
+                    np_next()
+                    rhs=np_expr(1)
+                    stmt=np_store_index(v,rhs,assignop)
+                } else { stmt=np_stmt(12,v,0,0) }
+            }
+        } else { np_unsupported() }
+        if first<0 { first=stmt }
+        else { np_stmts[last*5+4]=stmt }
+        last=stmt
+        while np_stmts[last*5+4]>=0 { last=np_stmts[last*5+4] }
+        if nested==2 { return first }
+    }
+    if nested==1 { np_take("}") }
+    else if np_kind!=0 { np_unsupported() }
+    return first
+}
+fn np_put8(v: int) { vos_put(buffer+np_out,v) np_out+=1 }
+fn np_put64(v: int) { vos_store(buffer+np_out,v) np_out+=8 }
+fn np_pool(v: vec,width: int) {
+    np_put64(len(v)*width)
+    for i in 0..len(v) {
+        if width==8 { np_put64(v[i]) } else { np_put8(v[i]) }
+    }
+}
+fn np_serialize(top: int) -> int {
+    np_out=0
+    np_put8(86) np_put8(73) np_put8(82) np_put8(50)
+    np_put64(top)
+    np_put64(len(np_names)*64)
+    for i in 0..len(np_names) {
+        name: string = np_names[i] as string
+        if !np_external[i] {
+            for j in 0..len(np_names) {
+                if i!=j && !np_external[j] && (np_names[j] as string)==name {
+                    name=name+"__module_"+int_to_str(np_fn_module[i])
+                    break
+                }
+            }
+        }
+        if len(name)>=64 { np_unsupported() }
+        for j in 0..64 { if j<len(name) { np_put8(char_at(name,j)) } else { np_put8(0) } }
+    }
+    np_pool(np_external,1) np_pool(np_body,8) np_pool(np_paramstart,8)
+    np_pool(np_paramcount,8) np_pool(np_rettype,8) np_pool(np_params,8)
+    np_pool(np_types,8) np_pool(np_owners,8) np_pool(np_stmts,8)
+    np_pool(np_exprs,8) np_pool(np_etypes,8) np_pool(np_calls,8)
+    np_pool(np_loops,8) np_pool(np_prints,8) np_pool(np_arrays,8) np_pool(np_strings,1)
+    np_put64(len(np_names)*12)
+    for i in 0..len(np_names) {
+        for j in 0..12 {
+            if np_external[i] && j<np_paramcount[i] { np_put8(np_types[np_params[np_paramstart[i]+j]]) }
+            else { np_put8(0) }
+        }
+    }
+    np_pool(np_field_start,8) np_pool(np_field_count,8) np_pool(np_field_types,8)
+    return np_out
+}
+fn np_main() -> int {
+    av=args()
+    if len(av)<4 { np_unsupported() }
+    object_mode=(av[1] as string)=="--emit=object-asm"
+    vir_mode=(av[1] as string)=="--emit=vir"
+    if !object_mode && !vir_mode && (av[1] as string)!="--emit=asm" { np_unsupported() }
+    mode: string = av[2] as string
+    file: string = av[3] as string
+    if file=="--allow-infer" { np_infer=1 file=av[4] as string }
+    np_block_hook=np_block as int
+    np_expr_hook=np_expr as int
+    np_type_hook=np_type_arg as int
+    np_mono_hook=np_mono_entry as int
+    push(np_modules,np_canonical(file))
+    np_src=read_file(file)
+    if str_find(np_src,"// @void03")>=0 { np_infer=1 }
+    np_next()
+    top=np_append_defers(np_block(0))
+    mainfn=np_findfn("main")
+    if top<0 && mainfn<0 && !object_mode && !vir_mode { np_unsupported() }
+    if top>=0 && mainfn>=0 {
+        if !np_infer || np_paramcount[mainfn]!=0 { np_unsupported() }
+        np_names[mainfn]="__void_user_main" as int
+        tail=top
+        while np_stmts[tail*5+4]>=0 { tail=np_stmts[tail*5+4] }
+        np_stmts[tail*5+4]=np_stmt(12,np_node(5,mainfn,len(np_calls),0,np_rettype[mainfn]),0,0)
+    }
+    lower_setup(mode)
+    total=np_serialize(top)
+    if vir_mode {
+        done=0
+        while done<total { done+=vos_write(1,buffer+done,total-done) }
+        return 0
+    }
+    return lower_emit_buffer(total)
+}
+np_main()
+// @end03

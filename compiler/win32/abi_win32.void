@@ -1,0 +1,83 @@
+// @void03
+/// W3: Win32 Calling Conventions (cdecl, stdcall, fastcall, external IAT & callbacks).
+
+import "ia32_enc.void"
+import "pe32.void"
+
+pub const ABI_CDECL: int = 0
+pub const ABI_STDCALL: int = 1
+pub const ABI_FASTCALL: int = 2
+
+/// Emit standard EBP stack frame prologue, saving requested callee-saved regs
+/// (bit 0 = EBX, bit 1 = ESI, bit 2 = EDI).
+pub fn abi_prologue(buf: vec, frame_bytes: int, save_mask: int) {
+    x86_push_r(buf, R_EBP)
+    x86_mov_rr(buf, R_EBP, R_ESP)
+    if frame_bytes > 0 {
+        x86_sub_ri(buf, R_ESP, frame_bytes)
+    }
+    if (save_mask & 1) != 0 { x86_push_r(buf, R_EBX) }
+    if (save_mask & 2) != 0 { x86_push_r(buf, R_ESI) }
+    if (save_mask & 4) != 0 { x86_push_r(buf, R_EDI) }
+}
+
+/// Emit epilogue for cdecl (ret_bytes == 0) or stdcall/fastcall (ret_bytes > 0).
+pub fn abi_epilogue(buf: vec, save_mask: int, ret_bytes: int) {
+    if (save_mask & 4) != 0 { x86_pop_r(buf, R_EDI) }
+    if (save_mask & 2) != 0 { x86_pop_r(buf, R_ESI) }
+    if (save_mask & 1) != 0 { x86_pop_r(buf, R_EBX) }
+    x86_mov_rr(buf, R_ESP, R_EBP)
+    x86_pop_r(buf, R_EBP)
+    if ret_bytes > 0 {
+        x86_ret_imm16(buf, ret_bytes)
+    } else {
+        x86_ret(buf)
+    }
+}
+
+/// Call a Win32 stdcall API through its 32-bit IAT slot (callee cleans stack).
+pub fn abi_call_win32(buf: vec, iat_slot: int) {
+    x86_call_iat(buf, pe32_iat_va(iat_slot))
+}
+
+/// Emit `ExitProcess(code)` (stdcall, 1 arg).
+pub fn abi_exit_process(buf: vec, code: int) {
+    x86_push_imm32(buf, code)
+    abi_call_win32(buf, IAT_EXIT_PROCESS)
+}
+
+/// Emit a cdecl call to a relative function offset, then caller-clean `arg_bytes`.
+pub fn abi_call_cdecl_rel(buf: vec, target_pos: int, arg_bytes: int) {
+    disp = x86_call_rel32(buf)
+    patch_rel32(buf, disp, target_pos)
+    if arg_bytes > 0 {
+        x86_add_ri(buf, R_ESP, arg_bytes)
+    }
+}
+
+/// Emit a fastcall call where arg0 is in ECX, arg1 in EDX, remaining on stack (callee cleans).
+pub fn abi_call_fastcall_rel(buf: vec, target_pos: int) {
+    disp = x86_call_rel32(buf)
+    patch_rel32(buf, disp, target_pos)
+}
+
+/// Emit a stdcall callback trampoline: receives 2 x 32-bit stdcall args at [ebp+8], [ebp+12],
+/// forwards them to a Void cdecl target (as 64-bit sign-extended ints), and returns with `ret 8`.
+pub fn abi_emit_stdcall_callback2(buf: vec, cdecl_target: int) -> int {
+    entry = len(buf)
+    abi_prologue(buf, 0, 0)
+    // Arg1 (64-bit sign-extended)
+    x86_mov_rm(buf, R_EAX, R_EBP, 12)
+    x86_cdq(buf)
+    x86_push_r(buf, R_EDX)
+    x86_push_r(buf, R_EAX)
+    // Arg0 (64-bit sign-extended)
+    x86_mov_rm(buf, R_EAX, R_EBP, 8)
+    x86_cdq(buf)
+    x86_push_r(buf, R_EDX)
+    x86_push_r(buf, R_EAX)
+    abi_call_cdecl_rel(buf, cdecl_target, 16)
+    abi_epilogue(buf, 0, 8)
+    return entry
+}
+// @end03

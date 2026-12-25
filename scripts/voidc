@@ -2,33 +2,84 @@
 # Bootstrap launcher. Void parses project data, lowers checked IR and emits
 # bindings. This script only arranges files and invokes external toolchains.
 set -eo pipefail
-root=$(cd "$(dirname "$0")/.." && pwd)
+launcher=${BASH_SOURCE[0]}
+while [[ -L $launcher ]]; do
+    link=$(readlink "$launcher")
+    if [[ $link == /* ]]; then launcher=$link; else launcher=${launcher%/*}/$link; fi
+done
+if [[ $launcher == /*/* ]]; then
+    root=${launcher%/*/*}
+else
+    root=$(cd "${launcher%/*}/.." && pwd)
+fi
 fail() { echo "voidc: $*" >&2; exit 2; }
-case $(uname -s) in
- Darwin) host=mac; compiler="$root/build/native/voidc-macos";;
- Linux) host=linux; compiler="$root/build/native/voidc-linux";;
+if [[ ${1:-} == setup-ide ]]; then exec bash "$root/scripts/install_editor_support.sh"; fi
+if [[ ${1:-} == state-ir ]]; then
+    shift
+    exec bash "$root/scripts/compile_state_ir_arm64.sh" "$@"
+fi
+case $OSTYPE in
+ darwin*) host=mac; compiler="$root/build/native/voidc-macos";;
+ linux*) host=linux; compiler="$root/build/native/voidc-linux";;
  *) fail "requires a Unix host";;
 esac
-cpu=$(uname -m)
+cpu=$HOSTTYPE
 [[ $cpu != aarch64 ]] || cpu=arm64
 lower="$root/build/native/void-lower"
-if [[ -f $root/scripts/build_unix.sh ]] && { [[ ! -x $compiler ]] || [[ -n $(find "$root/compiler" -type f \( -name '*.asm' -o -name '*.inc' \) -newer "$compiler" -print -quit) ]]; }; then
+fused="$root/build/native/voidc-fused"
+arm_host="$root/build/native/voidc-macos-arm64"
+arm_lower="$root/build/native/void-lower-arm64"
+phase6_linker="$root/build/native/voidlink-arm64"
+native_only=0
+if [[ $host == linux && $cpu == arm64 ]]; then
+    native_only=1
+    arm_host="$root/build/native/voidc-linux-arm64"
+    arm_lower="$root/build/native/void-lower-linux-arm64"
+    phase6_linker="$root/build/native/voidlink-linux-arm64"
+    compiler=$arm_host lower=$arm_lower fused=$arm_host
+    [[ -x $arm_host && -x $arm_lower && -x $phase6_linker ]] || fail 'Linux ARM64 native host kit is not installed'
+fi
+dev=${VOID_DEV:-0}
+if [[ $native_only == 0 ]] && { [[ ! -x $compiler && -f $root/scripts/build_unix.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_unix.sh ]] && [[ -n $(find "$root/compiler" -type f \( -name '*.asm' -o -name '*.inc' \) -newer "$compiler" -print -quit) ]]; }; }; then
     bash "$root/scripts/build_unix.sh" >&2
 fi
-if [[ -f $root/scripts/build_lower.sh ]] && { [[ ! -x $lower || $compiler -nt $lower ]] || [[ -n $(find "$root/compiler/unix/lower" -type f -newer "$lower" -print -quit) ]]; }; then
+if [[ $native_only == 0 ]] && { [[ ( ! -x $lower || ! -x $fused || $compiler -nt $lower ) && -f $root/scripts/build_lower.sh ]] || { [[ $dev == 1 && -f $root/scripts/build_lower.sh ]] && [[ -n $(find "$root/compiler/unix/lower" "$root/compiler/ir" -type f -newer "$lower" -print -quit) ]]; }; }; then
     bash "$root/scripts/build_lower.sh" >&2
 fi
+# On Apple Silicon, native parsing and lowering avoid the translated host.
+# The full bootstrap remains available for surface constructs not yet ported.
+if [[ $host == mac && $cpu == arm64 && ${VOID_BOOTSTRAP_HOST:-0} != 1 ]]; then
+    if [[ -x $arm_host && -x $arm_lower && $dev == 1 && ( $lower -nt $arm_host || $root/compiler/unix/native_parser_arm64.void -nt $arm_host ) && -f $root/build/native/runtime-arm64.o ]]; then
+        bash "$root/scripts/build_lower_arm64.sh" >&2
+    fi
+    [[ ! -x $arm_lower || $lower -nt $arm_lower ]] || lower=$arm_lower
+fi
 infer_flags=()
-compile_void() { (cd "$root" && "$compiler" "${infer_flags[@]}" "$@"); }
+compile_void() {
+    if [[ $native_only == 1 || ( ${VOID_ZERO_LEGACY:-0} == 1 && -x $arm_host && $# == 2 && $2 == *.vir ) ]]; then
+        [[ $# == 2 ]] || fail '[zero-legacy] this target requires a non-legacy host'
+        (cd "$root" && "$arm_host" --emit=vir "$mode" "${infer_flags[@]}" "$1") > "$2"
+    else
+        [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail '[zero-legacy] refusing legacy compiler fallback (voidc-macos/voidc-linux)'
+        (cd "$root" && "$compiler" "${infer_flags[@]}" "$@")
+    fi
+}
 cmd=$1
 shift
-tmp=$(mktemp -d)
-trap 'rm -rf "$tmp"' EXIT
-source "$root/scripts/cli_commands.sh"
-target= arch= kind= out= proofs= paths=() exports=() runargs=()
+if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
+    echo 'voidc 1.0.0 (native Void)'
+    exit 0
+fi
+tmp=
+case $cmd in
+    build|run|bindings) ;;
+    *) tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT; source "$root/scripts/cli_commands.sh";;
+esac
+target= arch= kind= out= proofs= opt_suffix= paths=() exports=() runargs=()
 while (( $# )); do
     case "$1" in
         --) [[ $cmd == run ]] || fail 'arguments require run'; shift; runargs=("$@"); break;;
+        --O0|-O0) opt_suffix=0;;
         --allow-infer) infer_flags=(--allow-infer);;
         --target=*) target=${1#*=};;
         --arch=*) arch=${1#*=};;
@@ -48,6 +99,130 @@ while (( $# )); do
 done
 (( ${#paths[@]} )) || paths=(.)
 base=$PWD
+# Single-source native executables use the fused parser/lower and one compiler
+# driver invocation. No VIR, assembler, or object file is written by the launcher.
+if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
+      ( -z $kind || $kind == exe ) && -z $proofs && ${#exports[@]} == 0 &&
+      ( -z $target || $target == "$host" || $target == mixed || ( $target == linux && ${arch:-$cpu} == arm64 ) ) ]]; then
+    fast_src=${paths[0]}
+    fast_arch=${arch:-$cpu}
+    fast_target=${target:-$host}; [[ $fast_target != mixed ]] || fast_target=$host
+    case ${fast_src##*.} in
+        void|v|vd|vo)
+            fast_text=$(<"$fast_src")
+            state_pattern='(^|[[:space:]])state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]'
+            if [[ ! $fast_text =~ $state_pattern && ( $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ) &&
+                  ( $fast_arch == arm64 || $fast_arch == x86_64 ) ]]; then
+                fast_rt="$root/build/native/runtime-$fast_arch.o"
+                fast_threads="$root/build/native/runtime-$fast_arch-threads.o"
+                elf_runtime="$root/build/native/runtime-elf-arm64.o"
+                elf_syscalls="$root/build/native/syscalls-elf-arm64.o"
+                if [[ ( -f $fast_rt && -f $fast_threads ) || ( $fast_target == linux && -f $elf_runtime && -f $elf_syscalls ) ]]; then
+                    fast_mode=x; [[ $fast_arch != arm64 ]] || fast_mode=a
+                    [[ $fast_target != linux || $fast_arch != arm64 ]] || fast_mode=l
+                    [[ $fast_src = /* ]] || fast_src="$base/$fast_src"
+                    fast_name=${fast_src##*/}; fast_name=${fast_name%.*}
+                    fast_out=${out:-"$base/build/$fast_name"}
+                    [[ $fast_out = /* ]] || fast_out="$base/$fast_out"
+                    [[ ! "$fast_out" -ef "$fast_src" ]] || fail 'output aliases input'
+                    [[ -d ${fast_out%/*} ]] || mkdir -p "${fast_out%/*}"
+                    native_linker="$phase6_linker"
+                    native_template="$root/build/native/void-template-arm64"
+                    large_template="$root/build/native/void-template-arm64-objects"
+                    expanded_template="$root/build/native/void-template-arm64-state"
+                    # Z12: Explicit platform diagnostic for Windows-only DLL APIs (ignore comments!).
+                    if [[ $fast_target != win && $fast_target != win32 ]] && sed -E 's|//.*$||' "$fast_src" | grep -Eq 'DLL\.load\("[^"]+\.dll"\)'; then
+                        fail "[platform] Windows DLL API (.dll) requires --target=win or --target=win32 (current target: $fast_target)"
+                    fi
+                    # Ultra-fast direct pipe for standalone macOS arm64 executables (both opt and -O0!).
+                    if [[ ${VOID_SYSTEM_LINK:-0} != 1 && ${VOID_BOOTSTRAP_HOST:-0} != 1 && ${VOID_NATIVE_LINK_TRACE:-0} != 1 &&
+                          $host == mac && $cpu == arm64 && $fast_target == mac && $fast_arch == arm64 &&
+                          -x $arm_host && -x $native_linker && -f $native_template &&
+                          $fast_text != *'import '* ]]; then
+                        set +e
+                        "$arm_host" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src" | "$native_linker" "$native_template" "$fast_out" >/dev/null
+                        pipe_rc=("${PIPESTATUS[@]}")
+                        set -e
+                        if [[ ${pipe_rc[0]} == 0 && ${pipe_rc[1]} == 0 ]]; then
+                            exit 0
+                        fi
+                    fi
+                    parser_rc=77
+                    if [[ $cpu == arm64 && ${VOID_BOOTSTRAP_HOST:-0} != 1 && -x $arm_host ]]; then
+                        parser_rc=0
+                        assembly=$(cd "$root" && "$arm_host" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src") || parser_rc=$?
+                        [[ $parser_rc != 0 || ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 compiler host: checked VIR' >&2
+                    fi
+                    if [[ $parser_rc == 77 ]]; then
+                        [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing legacy frontend fallback for: $fast_src"
+                        [[ $native_only == 0 ]] || fail "syntax not yet supported by the native ARM64 frontend: $fast_src"
+                        assembly=$(cd "$root" && "$fused" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src") || fail "compile failed: $fast_src"
+                    elif [[ $parser_rc != 0 ]]; then
+                        fail "native source compilation failed: $fast_src"
+                    fi
+                    # Native ARM64 executable linking uses the prelinked runtime image.
+                    # The native linker returns 77 for macro forms it does not yet select.
+                    if [[ $assembly == *'Vcall vos_launch,'* || $assembly == *'Vcall vos_pool_launch,'* || $assembly == *'Vcall vos_parallel_batch,'* ]]; then
+                        native_template="$root/build/native/void-template-arm64-threads"
+                        large_template="$root/build/native/void-template-arm64-objects-threads"
+                        expanded_template="$root/build/native/void-template-arm64-state-threads"
+                    fi
+                    if [[ ${VOID_SYSTEM_LINK:-0} != 1 && $fast_target == linux && $fast_arch == arm64 &&
+                          -x $native_linker && -f $elf_runtime && -f $elf_syscalls &&
+                          $assembly != *'Vcall vos_launch,'* && $assembly != *'Vcall vos_pool_launch,'* && $assembly != *'Vcall vos_parallel_batch,'* ]]; then
+                        elf_rc=0
+                        printf '%s\n' "$assembly" | "$native_linker" --elf "$elf_runtime" "$elf_syscalls" "$fast_out" >/dev/null || elf_rc=$?
+                        if [[ $elf_rc == 0 ]]; then
+                            [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 linker: ELF' >&2
+                            exit 0
+                        fi
+                        [[ $elf_rc == 77 ]] || exit "$elf_rc"
+                    fi
+                    if [[ $fast_target == "$host" && ! ( $host == linux && $fast_arch == arm64 && ${VOID_SYSTEM_LINK:-0} != 1 ) ]]; then
+                    if [[ ${VOID_SYSTEM_LINK:-0} != 1 && $host == mac && $fast_arch == arm64 &&
+                          -x $native_linker && -f $native_template ]]; then
+                        native_rc=0
+                        printf '%s\n' "$assembly" | "$native_linker" "$native_template" "$fast_out" >/dev/null || native_rc=$?
+                        if [[ $native_rc == 77 && -f $large_template ]]; then
+                            native_rc=0
+                            printf '%s\n' "$assembly" | "$native_linker" "$large_template" "$fast_out" >/dev/null || native_rc=$?
+                        fi
+                        if [[ $native_rc == 77 && -f $expanded_template ]]; then
+                            native_rc=0
+                            printf '%s\n' "$assembly" | "$native_linker" "$expanded_template" "$fast_out" >/dev/null || native_rc=$?
+                        fi
+                        if [[ $native_rc == 0 ]]; then
+                            [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 linker: Mach-O' >&2
+                            exit 0
+                        fi
+                        [[ $native_rc == 77 ]] || exit "$native_rc"
+                    fi
+                    if [[ ${VOID_SYSTEM_LINK:-0} != 1 && $fast_arch == x86_64 && ( $fast_target == mac || $fast_target == linux ) && -x "$root/build/native/void-x64" ]]; then
+                        x64_tmp=$(mktemp)
+                        printf '%s\n' "$assembly" > "$x64_tmp"
+                        x64_flag=--elf64; [[ $fast_target != mac ]] || x64_flag=--macho64
+                        "$root/build/native/void-x64" "$x64_flag" "$x64_tmp" "$fast_out" && rm -f "$x64_tmp" && chmod +x "$fast_out" && exit 0
+                        rm -f "$x64_tmp"
+                    fi
+                    [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system C compiler (${CC:-cc}) in fast path"
+                    fast_objects=() fast_libs=() fast_flags=()
+                    if [[ ( $assembly == *'Vcall vos_launch,'* || $assembly == *'Vcall vos_pool_launch,'* || $assembly == *'Vcall vos_parallel_batch,'* ) ]]; then
+                        fast_objects=("$fast_threads")
+                        [[ $host != linux ]] || fast_libs+=(-lpthread)
+                    elif [[ $assembly == *'Vcall voidrt_'* || $assembly == *'Vcall vos_'* || $assembly == *'Vinitargs'* || $assembly == *'LinVecPush'* ]]; then
+                        fast_objects=("$fast_rt")
+                    fi
+                    if [[ $host == mac ]]; then fast_flags=(-arch "$fast_arch"); elif [[ $fast_arch == x86_64 ]]; then fast_flags=(-m64); fi
+                    [[ $host != linux || $assembly != *'Vcall dlopen,'* ]] || fast_libs+=(-ldl)
+                    printf '%s\n' "$assembly" | "${CC:-cc}" "${fast_flags[@]}" -I"$root/compiler/unix/lower" -x assembler-with-cpp - -x none "${fast_objects[@]}" "${fast_libs[@]}" -o "$fast_out"
+                    exit
+                    fi
+                fi
+            fi;;
+    esac
+fi
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
 name=$(basename "${paths[0]}")
 name=${name%.*}
 if [[ -d ${paths[0]} ]]; then
@@ -161,31 +336,219 @@ else
     mkdir -p "$(dirname "$out")"
     for f in "${sources[@]}"; do [[ ! "$out" -ef "$f" ]] || fail 'output aliases input'; done
 fi
-case $arch in arm64) mode=a; triple=aarch64;; x86_64) mode=x; triple=x86_64;; *) fail 'invalid architecture';; esac
+case $arch in arm64) mode=a; triple=aarch64;; x86_64) mode=x; triple=x86_64;; x86|i386) mode=32; triple=i386;; *) fail 'invalid architecture';; esac
 cc=${CC:-cc}; cxx=${CXX:-c++}; flags=(); cross=
 case $target in
     mac) flags=(-arch "$arch"); triple=$triple-apple-darwin; swift=$arch-apple-macosx11.0;;
-    linux) triple=$triple-unknown-linux-gnu; swift=$triple; [[ $arch != x86_64 ]] || flags=(-m64);;
-    win) [[ $count == 1 && $kind == exe && $cmd == build ]] || fail 'PE requires one Void source'
+    linux) triple=$triple-unknown-linux-gnu; swift=$triple; [[ $arch != x86_64 ]] || flags=(-m64); [[ $arch != arm64 ]] || mode=l;;
+    win|win32)
+         [[ $count == 1 && ( $kind == exe || $kind == object || $kind == shared ) && $cmd == build ]] || fail 'PE requires one Void source'
          [[ $out == /* ]] || out="$PWD/$out"
+         if [[ $target == win32 || $arch == x86 || $arch == i386 ]]; then
+             w32="$root/build/native/void-win32"
+             [[ -x $w32 ]] || "$root/scripts/voidc" build --allow-infer "$root/compiler/win32/main.void" -o "$w32" >&2
+             w32_mode=exe
+             [[ $kind != object ]] || w32_mode=obj
+             [[ $kind != shared ]] || w32_mode=dll
+             "$w32" "$w32_mode" "${sources[0]}" "$out"; exit
+         fi
+         if [[ ( ${VOID_ZERO_LEGACY:-0} == 1 || ${VOID_WIN64_NATIVE:-0} == 1 ) && -x $arm_host && -x "$root/build/native/void-x64" ]]; then
+             (cd "$root" && "$arm_host" --emit=asm "w$opt_suffix" "${infer_flags[@]}" "${sources[0]}") > "$tmp/win64.S" || fail "native Win64 w-mode IR failed: ${sources[0]}"
+             "$root/build/native/void-x64" --pe64 "$tmp/win64.S" "$out" && exit 0
+         fi
          compile_void --target=win "${sources[0]}" "$out"; exit;;
     *) fail "unsupported target $target";;
 esac
+# E09 & E14: Native pure-Void x86-64 backend (macOS Intel Mach-O x64 & Linux x64 ELF64) without cc/clang!
+if [[ $kind == exe && $count == 1 && $arch == x86_64 && ( $target == mac || $target == linux ) &&
+      ${sources[0]} == *.void && ${VOID_SYSTEM_LINK:-0} != 1 && -x $arm_host && -x "$root/build/native/void-x64" ]]; then
+    if ! grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "${sources[0]}" 2>/dev/null; then
+        set +e
+        (cd "$root" && "$arm_host" --emit=asm "x$opt_suffix" "${infer_flags[@]}" "${sources[0]}") > "$tmp/x64.S"
+        x64_rc=$?
+        set -e
+        if [[ $x64_rc == 0 ]]; then
+            x64_flag=--elf64; [[ $target != mac ]] || x64_flag=--macho64
+            "$root/build/native/void-x64" "$x64_flag" "$tmp/x64.S" "$out" && chmod +x "$out" && {
+                if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
+                exit 0
+            }
+        fi
+    fi
+fi
+# Z12: Explicit platform diagnostic for Windows-only DLL APIs on non-Windows targets (ignore comments!).
+if [[ $target != win && $target != win32 && $count == 1 && ${sources[0]} == *.void ]]; then
+    if sed -E 's|//.*$||' "${sources[0]}" | grep -Eq 'DLL\.load\("[^"]+\.dll"\)'; then
+        fail "[platform] Windows DLL API (.dll) requires --target=win or --target=win32 (current target: $target)"
+    fi
+fi
+# Z11: Native shared library output (ELF ET_DYN / Mach-O MH_DYLIB) without system ld/cc.
+if [[ $kind == shared && $count == 1 && $arch == arm64 && ${sources[0]} == *.void &&
+      ${VOID_SYSTEM_LINK:-0} != 1 && -x $phase6_linker && -x $arm_host ]]; then
+    set +e
+    sh_asm=$(cd "$root" && "$arm_host" --emit=object-asm "$mode$opt_suffix" "${infer_flags[@]}" "${sources[0]}")
+    sh_rc=$?
+    set -e
+    if [[ $sh_rc == 0 ]]; then
+        if [[ $target == linux ]]; then
+            printf '%s\n' "$sh_asm" | "$phase6_linker" --elf-shared "$(basename "$out")" "$out" libc.so.6 && exit 0
+        elif [[ $target == mac ]]; then
+            printf '%s\n' "$sh_asm" | "$phase6_linker" --macho-dylib "@rpath/$(basename "$out")" "$out" && exit 0
+        fi
+    fi
+fi
 if [[ $target != "$host" || ( $host == linux && $arch != "$cpu" ) ]]; then
     cross=1; cc=clang; flags=(--target="$triple")
     [[ $target != linux || $arch != arm64 ]] || mode=l
 fi
+# Native Void/NASM ARM64 State frontend on supported bootstrap hosts.
+# Keep explicit opt-out and experimental override; ordinary Void uses VIR.
+native_state=${VOID_NATIVE_ARM64_STATE:-}
+if [[ -z $native_state ]]; then
+    if [[ ${VOID_EXPERIMENTAL_ARM64_STATE:-0} == 1 ]]; then native_state=0
+    elif [[ $cpu == x86_64 || $cpu == arm64 ]]; then native_state=1
+    else native_state=0; fi
+fi
+if [[ $arch == arm64 && $count == 1 && $cmd != bindings ]] &&
+   [[ $native_state == 1 || ${VOID_EXPERIMENTAL_ARM64_STATE:-0} == 1 ]] &&
+   grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "${sources[0]}"; then
+    [[ -z $entry && -z $proofs && ( $kind == exe || $kind == object ) ]] ||
+        fail 'ARM64 state supports standalone executable or state ABI object only'
+    [[ ! $cross || $kind == object || $target == linux ]] || fail 'foreign state target requires object output'
+    state_dir="$root/compiler/state/arm64"
+    if [[ $native_state == 1 ]]; then
+        frontend="$root/build/native/void-state-arm64"
+        if [[ $native_only == 1 ]]; then frontend="$root/build/native/void-state-linux-arm64"; fi
+        if [[ ! -x $frontend || ( $dev == 1 && $native_only == 0 && -n $(find "$state_dir" -name 'state_frontend*' -newer "$frontend" -print -quit) ) ]]; then
+            [[ $native_only == 0 ]] || fail 'Linux ARM64 native State frontend is not installed'
+            bash "$root/scripts/build_arm64_state_frontend.sh" >&2
+        fi
+        state_mode=()
+        [[ $kind != object ]] || state_mode=(object)
+        machine_mode=${VOID_STATE_MACHINE_IR:-auto}
+        [[ $machine_mode == auto || $machine_mode == 0 || $machine_mode == 1 ]] ||
+            fail 'VOID_STATE_MACHINE_IR must be auto, 0, or 1'
+        used_machine=0
+        state_direct=0
+        state_format=elf
+        [[ $target != mac ]] || state_format=macho
+        state_wrapper="$root/build/native/state-wrapper-$state_format-arm64.o"
+        state_runtime="$root/build/native/state-runtime-$state_format-arm64.o"
+        if [[ ( $kind == exe || $kind == object ) && ${VOID_SYSTEM_LINK:-0} != 1 && -x $phase6_linker && -f $state_wrapper && -f $state_runtime ]]; then state_direct=1; fi
+        if [[ $machine_mode != 0 ]]; then
+            ir_mode=ir
+            [[ $kind != object ]] || ir_mode=ir-object
+            ir_rc=0
+            "$frontend" "$ir_mode" < "${sources[0]}" > "$tmp/state.S" 3> "$tmp/state.vsi" || ir_rc=$?
+            if [[ $ir_rc == 0 ]]; then
+                # VSI symbol IDs are compiler-owned, never sourced from input.
+                ir_prefix=; ir_format=elf-asm
+                [[ $target != mac ]] || { ir_prefix=_; ir_format=macho-asm; }
+                ir_symbol="${ir_prefix}void_state_machine_body"
+                i=1
+                : > "$tmp/state.symbols"
+                for sym in vsi_input void_a64_state_rand void_a64_state_seed void_a64_state_query vsi_setvalue void_a64_state_put void_a64_state_update void_a64_state_delete void_a64_state_each vsi_dump vsi_print vsi_rem void_a64_state_try_virtualize void_a64_state_drift void_a64_state_scatter vsi_stream vsi_fold; do
+                    printf '%s %s%s\n' "$i" "$ir_prefix" "$sym" >> "$tmp/state.symbols"
+                    i=$((i+1))
+                done
+                if [[ $state_direct == 1 ]]; then
+                    VOID_STATE_VSI_NATIVE="${VOID_STATE_VSI_NATIVE:-1}" bash "$root/scripts/compile_state_ir_arm64.sh" "$tmp/state.vsi" "$tmp/state_body.o" "$state_format-object" --symbol "$ir_symbol" --symbols "$tmp/state.symbols" ||
+                        fail 'native State VSI body generation failed'
+                    "$phase6_linker" --state-config "$state_format" "$tmp/state_config.o" "$tmp/state.S"
+                    if [[ $kind == object ]]; then
+                        # E07/E08: Native relocatable object merge (wrapper + runtime + body + config + named exports), ZERO cc/clang!
+                        sname=$(sed -nE 's/^[[:space:]]*state[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(.*/\1/p' "${sources[0]}" | head -n 1)
+                        exp_asm="LinBegin void_bytes_${sname},16\nLinImm x0,0\nLinEnd 16\nLinBegin void_run_${sname},16\nVcall main,0\nLinEnd 16\nLinBegin void_work_${sname},16\nVcall main,0\nLinEnd 16\n"
+                        printf '%b' "$exp_asm" | "$phase6_linker" --object "$state_format" "$tmp/state_exports.o"
+                        "$phase6_linker" --reloc-merge "$state_format" "$out" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o" "$tmp/state_exports.o"
+                        [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo "Native ARM64 linker: State $state_format relocatable object" >&2
+                        exit 0
+                    fi
+                    if [[ $target == mac ]]; then
+                        state_rc=0
+                        "$phase6_linker" --macho-objects "$root/build/native/void-template-arm64-objects" "$out" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o" >/dev/null || state_rc=$?
+                        if [[ $state_rc == 77 && -f $root/build/native/void-template-arm64-state ]]; then
+                            "$phase6_linker" --macho-objects "$root/build/native/void-template-arm64-state" "$out" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o" >/dev/null
+                        elif [[ $state_rc != 0 ]]; then exit "$state_rc"; fi
+                    else
+                        "$phase6_linker" --elf-dynamic "$root/build/native/runtime-elf-arm64.o" "$root/build/native/syscalls-elf-arm64.o" "$out" "$root/build/native/elf-start-arm64.o" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o" >/dev/null
+                    fi
+                    [[ ${VOID_STATE_TRACE_BACKEND:-0} != 1 ]] || echo 'State backend: VSI machine code (native ARM64 direct linker)' >&2
+                    [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo "Native ARM64 linker: State $state_format" >&2
+                    if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
+                    exit 0
+                fi
+                VOID_STATE_VSI_NATIVE="${VOID_STATE_VSI_NATIVE:-1}" bash "$root/scripts/compile_state_ir_arm64.sh" "$tmp/state.vsi" "$tmp/state_machine_body.global.S" "$ir_format" --symbol "$ir_symbol" --symbols "$tmp/state.symbols" ||
+                    fail 'native State source lowered to VSI but machine backend rejected it'
+                # State objects are independently linkable: generated function
+                # is private to the wrapper translation unit.
+                sed '/^\.globl .*void_state_machine_body$/d' "$tmp/state_machine_body.global.S" > "$tmp/state_machine_body.S"
+                used_machine=1
+                [[ ${VOID_STATE_TRACE_BACKEND:-0} != 1 ]] || echo 'State backend: VSI machine code' >&2
+            elif [[ $ir_rc == 77 && $machine_mode == auto && ${VOID_ZERO_LEGACY:-0} != 1 ]]; then
+                echo 'State backend: native assembly (VSI capacity)' >&2
+            elif [[ $ir_rc == 77 ]]; then
+                fail 'State source exceeds current VSI capacity'
+            else
+                fail 'invalid native State source'
+            fi
+        fi
+        if [[ $used_machine == 0 ]]; then
+            "$frontend" "${state_mode[@]}" < "${sources[0]}" > "$tmp/state.S" || fail 'unsupported native ARM64 state source'
+        fi
+    else
+        python3 "$root/tools/experimental/arm64_state_frontend.py" "${sources[0]}" "$tmp/state.S" || fail 'ARM64 state compile failed'
+    fi
+    [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system C compiler for State object/exe ($cc)"
+    "$cc" "${flags[@]}" -I"$state_dir" -I"$tmp" -c "$tmp/state.S" -o "$tmp/state.o"
+    if [[ $kind == object ]]; then cp "$tmp/state.o" "$out"; exit; fi
+    "$cc" "${flags[@]}" "$tmp/state.o" -o "$tmp/state-exe"
+    mv -f "$tmp/state-exe" "$out"
+    if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
+    exit
+fi
 if [[ $arch == x86_64 && $count == 1 && $cmd != bindings && -z $proofs && ( $kind == exe || $kind == object ) ]] &&
-   { [[ $cross && $kind == exe ]] || [[ $anyfree ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "${sources[0]}"; }; then
+   { [[ $cross && $kind == exe ]] || [[ $anyfree ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "${sources[0]}"; }; then
     compile_void "--target=$target" "${sources[0]}" "$tmp/image$suffix" >&2
     cp "$tmp/image$suffix" "$out"
     if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
     exit
 fi
-[[ ! $cross || $kind == object ]] || fail 'foreign target requires object output'
+foreign_elf=0
+if [[ $kind == exe && $target == linux && $arch == arm64 && ${VOID_SYSTEM_LINK:-0} != 1 &&
+      -x $phase6_linker && -f $root/build/native/runtime-elf-arm64.o && -f $root/build/native/syscalls-elf-arm64.o ]]; then
+    foreign_elf=1
+fi
+[[ ! $cross || $kind == object || $kind == static || $foreign_elf == 1 ]] || fail 'foreign executable requires native ELF linker or object output'
 lower_source() {
-    compile_void "$1" "$2.vir" >"$tmp/log" || { cat "$tmp/log" >&2; fail "compile failed: $1"; }
-    "$lower" "$mode" "${va[@]}" < "$2.vir" >"$2.S" || fail "unsupported native IR: $1"
+    local object_direct=0 object_fmt=macho object_rc=77 parser_rc=77
+    [[ $target != linux ]] || object_fmt=elf
+    if [[ $arch == arm64 && ${VOID_SYSTEM_LINK:-0} != 1 && -x $phase6_linker && -z $proofs && -z $entry && $cmd != bindings && ${#va[@]} == 0 ]]; then
+        object_direct=1
+        if [[ $cpu == arm64 && ${VOID_BOOTSTRAP_HOST:-0} != 1 && -x $arm_host ]]; then
+            parser_rc=0
+            (cd "$root" && "$arm_host" --emit=object-asm "$mode$opt_suffix" "${infer_flags[@]}" "$1") > "$2.S" || parser_rc=$?
+            if [[ $parser_rc == 0 ]]; then
+                [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 compiler host: checked VIR (object)' >&2
+            elif [[ $parser_rc != 77 ]]; then
+                fail "native object source compilation failed: $1"
+            fi
+        fi
+    fi
+    if [[ $parser_rc != 0 ]]; then
+        compile_void "$1" "$2.vir" >"$tmp/log" || { cat "$tmp/log" >&2; fail "compile failed: $1"; }
+        "$lower" "$mode$opt_suffix" "${va[@]}" < "$2.vir" >"$2.S" || fail "unsupported native IR: $1"
+    fi
+    if [[ $object_direct == 1 ]]; then
+        object_rc=0
+        "$phase6_linker" --object "$object_fmt" "$2.o" < "$2.S" >/dev/null || object_rc=$?
+        if [[ $object_rc == 0 ]]; then
+            [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo "Native ARM64 object: $object_fmt" >&2
+            return 0
+        fi
+        [[ $object_rc == 77 ]] || exit "$object_rc"
+    fi
+    [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system C compiler for object assembly ($cc)"
     "$cc" "${flags[@]}" -I"$root/compiler/unix/lower" -c "$2.S" -o "$2.o"
 }
 objects=() archives=() irs=() cpp= swiftlink= runtime= threaded=
@@ -198,7 +561,7 @@ for ((i=0;i<count;i++)); do
         void|v|vd|vo)
             if [[ $cmd == bindings ]]; then
                 compile_void "$src" "$stem.vir" >"$tmp/log" || fail "bad source $src"
-            elif [[ $arch == x86_64 ]] && { [[ -e "$tmp/free$i" ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "$src"; }; then
+            elif [[ $arch == x86_64 ]] && { [[ -e "$tmp/free$i" ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "$src"; }; then
                 compile_void "--target=$target" "$src" "$obj" >&2
                 objects+=("$obj"); continue
             else
@@ -206,9 +569,9 @@ for ((i=0;i<count;i++)); do
                 if [[ $proofs ]]; then
                     "$lower" q < "$stem.vir" > "$stem.proof"
                 fi
-                if grep -Eq '^Vcall voidrt_|^Vcall vos_|^Vinitargs' "$stem.S"; then runtime=1; fi
+                if grep -Eq '^Vcall voidrt_|^Vcall vos_|^Vinitargs|^LinVecPush' "$stem.S"; then runtime=1; fi
                 if [[ $host == linux ]] && grep -q '^Vcall dlopen,' "$stem.S"; then libs+=(-ldl); fi
-                if grep -q "^Vcall vos_launch," "$stem.S"; then threaded=1; runtime=1; fi
+                if grep -Eq '^Vcall (vos_launch|vos_pool_launch|vos_parallel_batch),' "$stem.S"; then threaded=1; runtime=1; fi
             fi
             irs+=("$stem.vir");;
         c|m|s|S|cpp|cc|cxx|mm|f90|f95|f)
@@ -253,16 +616,33 @@ if [[ $cmd == bindings || $entry ]]; then
     echo "module.exports = require('./void_api.node');" > "$bind/void_api.js"
     if [[ $cmd == bindings ]]; then mkdir -p "$out"; cp "$bind"/* "$out/"; exit; fi
 fi
-if [[ $runtime && $kind != object ]]; then
-    va=()
-    lower_source "$root/compiler/unix/runtime.void" "$tmp/runtime"
-    if [[ $threaded ]]; then flags+=(-DVOID_THREADS); if [[ $host == linux ]]; then libs+=(-lpthread); fi; fi
-    "$cc" "${flags[@]}" -c "$root/compiler/unix/syscalls.S" -o "$tmp/syscalls.o"
-    objects+=("$tmp/runtime.o" "$tmp/syscalls.o")
+native_objects=("${objects[@]}")
+if [[ $runtime && $kind != object && $foreign_elf == 0 ]]; then
+    rt="$root/build/native/runtime-$arch${threaded:+-threads}.o"
+    if [[ $threaded && $host == linux ]]; then libs+=(-lpthread); fi
+    if [[ -f $rt ]]; then
+        objects+=("$rt")
+    else
+        va=()
+        lower_source "$root/compiler/unix/runtime.void" "$tmp/runtime"
+        [[ ! $threaded ]] || flags+=(-DVOID_THREADS)
+        [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system C compiler for syscalls.S ($cc)"
+        "$cc" "${flags[@]}" -c "$root/compiler/unix/syscalls.S" -o "$tmp/syscalls.o"
+        objects+=("$tmp/runtime.o" "$tmp/syscalls.o")
+    fi
 fi
 case $kind in
     object) [[ ${#objects[@]} == 1 ]] || fail 'expected one object'; cp "${objects[0]}" "$out";;
-    static) (( ${#archives[@]} == 0 )) || fail 'cannot nest libraries'; ar rcs "$tmp/new.a" "${objects[@]}"; cp "$tmp/new.a" "$out";;
+    static)
+        (( ${#archives[@]} == 0 )) || fail 'cannot nest libraries'
+        if [[ $arch == arm64 && ${VOID_SYSTEM_LINK:-0} != 1 && -x $phase6_linker ]]; then
+            archive_format=macho; [[ $target != linux ]] || archive_format=elf
+            "$phase6_linker" --archive "$archive_format" "$out" "${objects[@]}"
+            [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo "Native ARM64 archive: $archive_format" >&2
+        else
+            [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system ar for static archive"
+            ar rcs "$tmp/new.a" "${objects[@]}"; cp "$tmp/new.a" "$out"
+        fi;;
     *)
         driver=$cc
         [[ ! $cpp ]] || driver=$cxx
@@ -277,7 +657,58 @@ case $kind in
             elif [[ $host == mac ]]; then flags+=(-dynamiclib)
             else flags+=(-shared -Wl,-z,defs); fi
         fi
-        "$driver" "${flags[@]}" "${objects[@]}" "${archives[@]}" "${dirs[@]}" "${libs[@]}" -o "$out";;
+        native_linked=0
+        native_archives=1
+        for lib in "${archives[@]}"; do [[ $lib == *.a ]] || native_archives=0; done
+        linux_dynamic_libs=1
+        for lib in "${libs[@]}"; do
+            case $lib in -lc|-lm|-ldl|-lpthread) ;; *) linux_dynamic_libs=0;; esac
+        done
+        if [[ $foreign_elf == 1 && $native_archives == 1 && ${#dirs[@]} == 0 && $linux_dynamic_libs == 1 && -z $entry && -z $swiftlink && -z $cpp ]]; then
+            elf_rc=77
+            if [[ -z $threaded && ${#libs[@]} == 0 ]]; then
+                elf_rc=0
+                "$phase6_linker" --elf-objects "$root/build/native/runtime-elf-arm64.o" "$root/build/native/syscalls-elf-arm64.o" "$out" "${native_objects[@]}" "${archives[@]}" >/dev/null || elf_rc=$?
+                if [[ $elf_rc == 0 ]]; then
+                    native_linked=1
+                    [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 linker: ELF objects' >&2
+                fi
+            fi
+            if [[ $elf_rc == 77 ]]; then
+                elf_sys="$root/build/native/syscalls-elf-arm64${threaded:+-threads}.o"
+                elf_rc=0
+                "$phase6_linker" --elf-dynamic "$root/build/native/runtime-elf-arm64.o" "$elf_sys" "$out" "$root/build/native/elf-start-arm64.o" "${native_objects[@]}" "${archives[@]}" >/dev/null || elf_rc=$?
+                if [[ $elf_rc == 0 ]]; then
+                    native_linked=1
+                    [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 linker: dynamic ELF' >&2
+                fi
+            fi
+            [[ $elf_rc == 0 || $elf_rc == 77 ]] || exit "$elf_rc"
+        fi
+        if [[ ${VOID_SYSTEM_LINK:-0} != 1 && $kind == exe && $host == mac && $target == mac && $arch == arm64 &&
+              -z $opt_suffix && -z $entry && -z $swiftlink && -z $cpp && $native_archives == 1 && ${#dirs[@]} == 0 && ${#libs[@]} == 0 ]]; then
+            object_linker="$phase6_linker"
+            object_template="$root/build/native/void-template-arm64-objects${threaded:+-threads}"
+            if [[ -x $object_linker && -f $object_template ]]; then
+                object_rc=0
+                "$object_linker" --macho-objects "$object_template" "$out" "${native_objects[@]}" "${archives[@]}" >/dev/null || object_rc=$?
+                if [[ $object_rc == 77 && -f $root/build/native/void-template-arm64-state${threaded:+-threads} ]]; then
+                    object_rc=0
+                    "$object_linker" --macho-objects "$root/build/native/void-template-arm64-state${threaded:+-threads}" "$out" "${native_objects[@]}" "${archives[@]}" >/dev/null || object_rc=$?
+                fi
+                if [[ $object_rc == 0 ]]; then
+                    native_linked=1
+                    [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo 'Native ARM64 linker: Mach-O objects' >&2
+                else
+                    [[ $object_rc == 77 ]] || exit "$object_rc"
+                fi
+            fi
+        fi
+        [[ $foreign_elf == 0 || $native_linked == 1 ]] || fail 'unsupported foreign ELF objects'
+        if [[ $native_linked != 1 ]]; then
+            [[ ${VOID_ZERO_LEGACY:-0} != 1 ]] || fail "[zero-legacy] refusing system linker ($driver)"
+            "$driver" "${flags[@]}" "${objects[@]}" "${archives[@]}" "${dirs[@]}" "${libs[@]}" -o "$out"
+        fi;;
 esac
 if [[ $cmd == run ]]; then
     if [[ $entry ]]; then

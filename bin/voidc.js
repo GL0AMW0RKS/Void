@@ -39,21 +39,16 @@ if (args[0] === "setup-ide") {
   process.exit(0);
 }
 
-// Auto-run once on first invocation if npm skipped postinstall
-const markerDir = path.join(os.homedir(), ".void");
-const marker = path.join(markerDir, ".ide_1_0_1");
-if (!fs.existsSync(marker)) {
-  try {
-    runIdeSetup(false);
-    fs.mkdirSync(markerDir, { recursive: true });
-    fs.writeFileSync(marker, "ok\n");
-  } catch (_) {}
-}
-
 if (process.platform === "win32") {
-  const exe = path.join(pkgRoot, "build", "native", "voidc.exe");
+  const wantX86 =
+    process.arch === "ia32" ||
+    args.includes("--arch=x86") ||
+    args.includes("--arch=i386") ||
+    args.includes("--target=win32");
+  const binName = wantX86 ? "voidc-x86.exe" : "voidc.exe";
+  const exe = path.join(pkgRoot, "build", "native", binName);
   if (!fs.existsSync(exe)) {
-    console.error("voidc.exe not found in package.");
+    console.error(binName + " not found in package.");
     process.exit(1);
   }
   const res = spawnSync(exe, args, { stdio: "inherit" });

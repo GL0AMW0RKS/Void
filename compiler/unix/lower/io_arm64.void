@@ -1,0 +1,198 @@
+// @void03
+// Native implementation of the existing private VIR2 lower transport.
+// The language decoder and instruction selector are the same Void sources.
+extern fn vos_map(n: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn translate() -> int
+extern fn expr(i: int) -> int
+extern fn exit(code: int) -> int
+state: int = 0
+buffer: int = 0
+outbuf: int = 0
+outpos: int = 0
+tables: int = 0
+sizes: int = 0
+vircur: int = 0
+virend: int = 0
+options: vec = vec()
+matched: vec = vec()
+seen: vec = vec()
+
+fn die() { exit(2) }
+fn lookup(i: int) -> int {
+    if i<0 || i>=1048576 { die() }
+    return vos_word(state+i*8)
+}
+fn remember(i: int,v: int) {
+    if i<0 || i>=1048576 { die() }
+    vos_store(state+i*8,v)
+}
+fn extent(t: int) -> int {
+    if t<0 || t>=21 { die() }
+    return vos_word(sizes+t*8)
+}
+fn atword(t: int,i: int) -> int {
+    if i<0 || i>=extent(t)/8 { die() }
+    return vos_word(vos_word(tables+t*8)+i*8)
+}
+fn atbyte(t: int,i: int) -> int {
+    if i<0 || i>=extent(t) { die() }
+    return vos_get(vos_word(tables+t*8)+i)
+}
+fn symbol(i: int) -> int {
+    if i<0 || i*64>=extent(0) { die() }
+    return vos_word(tables)+i*64
+}
+fn mainname(i: int) -> int => (symbol(i) as string)=="main"
+fn lowerexpr(i: int) -> int => expr(i)
+fn literal(p: int,i: int) -> int => vos_get(p+i)
+fn appendbyte(c: int) {
+    if outpos>=4194304 { die() }
+    vos_put(outbuf+outpos,c)
+    outpos+=1
+}
+fn appendstr(p: int) {
+    i=0
+    while vos_get(p+i)!=0 { appendbyte(vos_get(p+i)) i+=1 }
+}
+fn show(fmt: int,a: int,b: int,c: int) {
+    arg=0
+    i=0
+    while vos_get(fmt+i)!=0 {
+        ch=vos_get(fmt+i)
+        i+=1
+        if ch==37 || ch==126 || ch==94 || ch==124 {
+            v=a
+            if arg==1 { v=b }
+            if arg==2 { v=c }
+            arg+=1
+            if ch==37 { appendbyte(v) }
+            else if ch==126 { appendstr(int_to_str(v) as int) }
+            else if ch==94 { appendstr(symbol(v)) }
+            else { appendstr(v) }
+        } else { appendbyte(ch) }
+    }
+}
+fn parsevir() {
+    p=vircur
+    if p+12>virend || (vos_word(p)&4294967295)!=0x32524956 { die() }
+    remember(1,vos_word(p+4))
+    p+=12
+    for t in 0..21 {
+        if p+8>virend { die() }
+        n=vos_word(p)
+        if n<0 || n>786432 { die() }
+        vos_store(tables+t*8,p+8)
+        vos_store(sizes+t*8,n)
+        p+=8+n
+    }
+    if p>virend { die() }
+    vircur=p
+}
+fn rewindvir() -> int { vircur=buffer parsevir() return 1 }
+fn nextvir() -> int {
+    if vircur==virend { return 0 }
+    parsevir()
+    return 1
+}
+fn selected(f: int) -> int {
+    if len(options)==0 { return 1 }
+    name: string = symbol(f) as string
+    yes=0
+    for i in 0..len(options) {
+        if name==(options[i] as string) { matched[i]=1 yes=1 }
+    }
+    return yes
+}
+fn checkexports() {
+    for i in 0..len(matched) { if matched[i]==0 { die() } }
+}
+fn noteexport(f: int) {
+    p=symbol(f)
+    if vos_get(p+63)!=0 { die() }
+    name: string = p as string
+    first=char_at(name,0)|32
+    if first<97 || first>122 { die() }
+    for i in 1..len(name) {
+        ch=char_at(name,i)
+        lc=ch|32
+        if ch!=95 && (ch<48 || ch>57) && (lc<97 || lc>122) { die() }
+    }
+    for j in 0..len(seen) { if name==(seen[j] as string) { die() } }
+    if len(seen)>=512 { die() }
+    push(seen,name)
+}
+fn fixedargs(f: int) -> int {
+    name: string = symbol(f) as string
+    n=len(name)
+    for i in 0..len(options) {
+        opt: string = options[i] as string
+        if len(opt)>n && opt[0..n]==name && char_at(opt,n)==61 {
+            value=0
+            for j in n+1..len(opt) {
+                d=char_at(opt,j)-48
+                if d<0 || d>9 { die() }
+                value=value*10+d
+                if value>12 { die() }
+            }
+            return value
+        }
+    }
+    return 0
+}
+fn lin_primitive(f: int) -> int {
+    name: string = symbol(f) as string
+    if name=="vos_get" { return 1 }
+    if name=="vos_word" { return 2 }
+    if name=="vos_store" { return 3 }
+    if name=="vos_put" { return 4 }
+    if name=="vrt_alloc" { return 5 }
+    return 0
+}
+fn lower_setup(mode: string) {
+    state=vos_map(8388608)
+    buffer=vos_map(786432)
+    outbuf=vos_map(4194304)
+    tables=vos_map(336)
+    sizes=tables+168
+    remember(0,char_at(mode,0))
+    if len(mode)>1 && char_at(mode,1)==48 { remember(30013,1) }
+}
+fn lower_emit_buffer(total: int) -> int {
+    virend=buffer+total
+    vircur=buffer
+    k=lookup(0)
+    if k==112 {
+        vos_store(tables,buffer)
+        vos_store(sizes,total)
+    } else {
+        parsevir()
+        if (k<65 || k>90) && vircur!=virend { die() }
+    }
+    translate()
+    done=0
+    while done<outpos { done+=vos_write(1,outbuf+done,outpos-done) }
+    return 0
+}
+fn lower_run() -> int {
+    av=args()
+    if len(av)<2 { die() }
+    lower_setup(av[1] as string)
+    for i in 2..len(av) { push(options,av[i]) push(matched,0) }
+    total=0
+    while total<786432 {
+        n=vos_read(0,buffer+total,786432-total)
+        if n<0 { die() }
+        if n==0 { break }
+        total+=n
+    }
+    if total==786432 { die() }
+    return lower_emit_buffer(total)
+}
+lower_run()
+// @end03

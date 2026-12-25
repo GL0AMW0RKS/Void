@@ -1,12 +1,17 @@
-/// Windows x64 fork/join adapter. Each worker owns a private 256 KiB
-/// region and 4 MiB slab until join. Captures are borrowed and read-only.
+/// Windows x64 fork/join adapter with a lazy SPSC worker pool.
+/// Each worker owns a private 256 KiB region and 4 MiB slab.
+/// Captures are borrowed and read-only. Falls back to serial execution
+/// if OS thread/memory creation fails.
 extern fn VirtualAlloc(base: int, bytes: int, flags: int, protection: int) -> int
 extern fn VirtualFree(base: int, bytes: int, flags: int) -> int
 extern fn CreateThread(sa: int, stack: int, entry: int, arg: int, flags: int, tid: int) -> int
+extern fn CreateEventA(sa: int, manual: int, initial: int, name: int) -> int
+extern fn SetEvent(handle: int) -> int
 extern fn WaitForSingleObject(handle: int, timeout: int) -> u32
 extern fn CloseHandle(handle: int) -> int
 extern fn ExitProcess(code: int)
 extern fn win_worker_address() -> int
+extern fn win_apply(cb: int, arg: int) -> int
 extern fn vos_root() -> int
 pub extern fn atomic_load(p: int) -> int
 pub extern fn atomic_store(p: int, value: int) -> int
@@ -39,21 +44,163 @@ pub fn thread_finish(ctx: int, cb: fn(int) -> int, arg: int) -> int {
     VirtualFree(ctx,0,32768)
     return result
 }
+
+// Per-worker SPSC mailbox layout inside each 256+262144+4194304 worker block:
+//   +160: thread handle, +168: entry closure, +176: entry arg
+//   +184: task result,   +192: status (0=idle,1=reserved,2=ready,3=done,4=shutdown)
+//   +200: task cb,       +208: task arg
+//   +216: work_event,    +224: done_event
+win_pool_ptr: int = 0
+
+fn win_pool_worker(ctx: int) -> int {
+    status: int = ctx+192
+    work_ev: int = 0
+    done_ev: int = 0
+    unsafe {
+        work_ev = mem.read(ctx+216,8)
+        done_ev = mem.read(ctx+224,8)
+    }
+    while 1 {
+        state: int = atomic_load(status)
+        if state == 4 { return 0 }
+        if state != 2 {
+            WaitForSingleObject(work_ev,4294967295)
+            continue
+        }
+        cb: int = 0
+        arg: int = 0
+        unsafe {
+            cb = mem.read(ctx+200,8)
+            arg = mem.read(ctx+208,8)
+        }
+        res: int = win_apply(cb,arg)
+        unsafe {
+            mem.write(ctx+8,ctx+256)
+            mem.write(ctx+24,ctx+256+262144)
+            mem.write(ctx+184,res)
+        }
+        atomic_store(status,3)
+        SetEvent(done_ev)
+    }
+    return 0
+}
+
+fn win_pool_init() -> int {
+    p: int = atomic_load(&win_pool_ptr)
+    if p > 0 { return p }
+    if p == -1 {
+        while atomic_load(&win_pool_ptr) == -1 { }
+        return atomic_load(&win_pool_ptr)
+    }
+    if !atomic_cas(&win_pool_ptr,0,-1) { return win_pool_init() }
+    count: int = 7
+    table: int = VirtualAlloc(0, 16+count*8+256, 12288, 4)
+    if table == 0 {
+        atomic_store(&win_pool_ptr,0)
+        return 0
+    }
+    actual: int = 0
+    for i in 0..count {
+        ctx: int = VirtualAlloc(0, 256+262144+4194304, 12288, 4)
+        if ctx == 0 { break }
+        work_ev: int = CreateEventA(0,0,0,0)
+        done_ev: int = CreateEventA(0,0,0,0)
+        if work_ev == 0 || done_ev == 0 {
+            if work_ev != 0 { CloseHandle(work_ev) }
+            if done_ev != 0 { CloseHandle(done_ev) }
+            VirtualFree(ctx,0,32768)
+            break
+        }
+        unsafe {
+            mem.write(ctx+168,win_pool_worker)
+            mem.write(ctx+176,ctx)
+            mem.write(ctx+216,work_ev)
+            mem.write(ctx+224,done_ev)
+        }
+        h: int = CreateThread(0,0,win_worker_address(),ctx,0,0)
+        if h == 0 {
+            CloseHandle(work_ev)
+            CloseHandle(done_ev)
+            VirtualFree(ctx,0,32768)
+            break
+        }
+        unsafe {
+            mem.write(ctx+160,h)
+            mem.write(table+16+actual*8,ctx)
+        }
+        actual += 1
+    }
+    unsafe { mem.write(table,actual) }
+    atomic_store(&win_pool_ptr,table)
+    return table
+}
+
+fn win_pool_start(cb: fn(int) -> int, arg: int) -> int {
+    p: int = win_pool_init()
+    if p == 0 { return 0 }
+    n: int = 0
+    unsafe { n = mem.read(p,8) }
+    for i in 0..n {
+        ctx: int = 0
+        unsafe { ctx = mem.read(p+16+i*8,8) }
+        status: int = ctx+192
+        if atomic_cas(status,0,1) {
+            work_ev: int = 0
+            unsafe {
+                mem.write(ctx+200,cb)
+                mem.write(ctx+208,arg)
+                work_ev = mem.read(ctx+216,8)
+            }
+            atomic_store(status,2)
+            SetEvent(work_ev)
+            return ctx
+        }
+    }
+    return 0
+}
+
+fn win_pool_finish(ctx: int, cb: fn(int) -> int, arg: int) -> int {
+    if ctx == 0 { return cb(arg) }
+    status: int = ctx+192
+    done_ev: int = 0
+    unsafe { done_ev = mem.read(ctx+224,8) }
+    while atomic_load(status) != 3 {
+        WaitForSingleObject(done_ev,4294967295)
+    }
+    res: int = 0
+    unsafe { res = mem.read(ctx+184,8) }
+    atomic_store(status,0)
+    return res
+}
+
 /// Visit each shard exactly once. The caller executes shard zero.
-/// Failed OS launches run serially. Sum in ascending shard order.
+/// Uses the lazy worker pool with fixed stack slots (zero heap allocation);
+/// overflow or failed OS launches run serially.
 pub fn parallel_sum(shards: int, cb: fn(int) -> int) -> int {
     if shards <= 0 { return 0 }
     if shards == 1 { return cb(0) }
+    p: int = win_pool_init()
+    if p == 0 {
+        total_ser: int = 0
+        for s in 0..shards { total_ser += cb(s) }
+        return total_ser
+    }
+    pending: int = p + 72
     total: int = 0
     start: int = 0
     while start < shards {
         size: int = shards-start
         if size > 32 { size = 32 }
-        pending: list = list(size)
-        for i in 1..size { push(pending,thread_start(cb,start+i)) }
+        for i in 1..size {
+            ctx: int = win_pool_start(cb,start+i)
+            unsafe { mem.write(pending+(i-1)*8, ctx) }
+        }
         total += cb(start)
-        for j in 1..size { total += thread_finish(pending[j-1],cb,start+j) }
-        free(pending)
+        for j in 1..size {
+            ctx2: int = 0
+            unsafe { ctx2 = mem.read(pending+(j-1)*8, 8) }
+            total += win_pool_finish(ctx2,cb,start+j)
+        }
         start += size
     }
     return total

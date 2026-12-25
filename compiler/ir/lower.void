@@ -1,0 +1,1623 @@
+// @void03
+// VIR2 to a linear, single-definition value IR. Lexical variables have
+// explicit LOAD/STORE operations and may be promoted into register homes.
+// Control-flow is explicit; value-producing joins use edge copies and PHI.
+extern fn atword(table,i)
+extern fn atbyte(table,i)
+extern fn extent(t)
+extern fn lookup(i)
+extern fn remember(i,v)
+extern fn show(fmt,a,b,c)
+extern fn fresh()
+extern fn place(s)
+extern fn paramtype(f,i)
+extern fn exprty(i)
+extern fn fixedargs(f)
+extern fn mainname(f)
+extern fn quotient_loop(a,b,c)
+extern fn stream_loop(a,b,c)
+extern fn lin_primitive(f)
+extern fn lin_a64_reg(n)
+extern fn lin_a64_tmp(n)
+extern fn doublebits(n,scale)
+
+// Each record: op, a, b, c, last use, use count, location, block.
+//  1 const  2 load  3 store  4 bin  5 call  6 arg  7 label
+//  8 branch  9 jump  10 ret  11 helper call  12 phi copy  13 phi
+//  14 memory load  15 memory store  16 string  17 address  18 bool.
+fn li(i,k) { return lookup(64000+i*8+k) }
+fn ls(i,k,v) { remember(64000+i*8+k,v) }
+fn sy(s,k) { return lookup(40000+s*4+k) }
+fn ss(s,k,v) { remember(40000+s*4+k,v) }
+fn le(op,a,b,c) {
+    n = lookup(30000)+1
+    remember(30000,n)
+    ls(n,0,op)
+    ls(n,1,a)
+    ls(n,2,b)
+    ls(n,3,c)
+    ls(n,4,n)
+    ls(n,5,0)
+    ls(n,6,0)
+    ls(n,7,lookup(30010))
+    if op == 7 || op == 8 || op == 9 || op == 10 || op == 5 || op == 11 {
+        remember(30010,n+1)
+    }
+    return n
+}
+fn lc(x) {
+    i = lookup(30000)
+    while i >= lookup(30010) && i > 0 {
+        if li(i,0)==1 && li(i,1)==x { return i }
+        i -= 1
+    }
+    return le(1,x,0,0)
+}
+fn ll(s) { ss(s,0,sy(s,0)+1) return le(2,s,0,0) }
+fn st(s,v) { ss(s,0,sy(s,0)+1) return le(3,s,v,0) }
+fn constbin(op,a,b) {
+    if op==1 { return a+b }
+    if op==2 { return a-b }
+    if op==3 { return a*b }
+    if op==4 { return a/b }
+    if op==5 { return a==b }
+    if op==6 { return a!=b }
+    if op==7 { return a<b }
+    if op==8 { return a<=b }
+    if op==9 { return a>b }
+    if op==10 { return a>=b }
+    if op==11 { return a%b }
+    if op==12 { return a&b }
+    if op==13 { return a|b }
+    if op==14 { return a^b }
+    if op==15 { return a<<b }
+    return a>>b
+}
+fn lb(op,a,b) {
+    ka = li(a,0)
+    kb = li(b,0)
+    if ka==1 && kb==1 {
+        av = li(a,1)
+        bv = li(b,1)
+        if op!=4 && op!=11 || (bv!=0 && !(av==-9223372036854775807-1 && bv==-1)) {
+            return lc(constbin(op,av,bv))
+        }
+    }
+    if kb==1 {
+        x = li(b,1)
+        if x==0 && (op==1 || op==2 || op==13 || op==14 || op==15 || op==16) { return a }
+        if x==0 && (op==3 || op==12) { return lc(0) }
+        if x==1 && (op==3 || op==4) { return a }
+    }
+    if ka==1 {
+        x = li(a,1)
+        if x==0 && (op==1 || op==13 || op==14) { return b }
+        if x==0 && (op==3 || op==12) { return lc(0) }
+        if x==1 && op==3 { return b }
+    }
+    if a==b {
+        if op==2 || op==14 || op==6 || op==7 || op==9 { return lc(0) }
+        if op==5 || op==8 || op==10 { return lc(1) }
+        if op==12 || op==13 { return a }
+    }
+    // Power-of-two induction strides use a shift rather than a multiply.
+    if op==3 && (ka==1 || kb==1) {
+        factor=li(b,1)
+        value=a
+        if ka==1 { factor=li(a,1) value=b }
+        if factor>1 && (factor&(factor-1))==0 {
+            shift=0
+            while factor>1 { factor=factor>>1 shift+=1 }
+            return lb(15,value,lc(shift))
+        }
+    }
+    // Local GVN for pure operations on already single-definition operands.
+    i = lookup(30000)
+    while i >= lookup(30010) && i > 0 {
+        if li(i,0)==4 && li(i,1)==op && li(i,2)==a && li(i,3)==b { return i }
+        i -= 1
+    }
+    return le(4,op,a,b)
+}
+fn la(index,v) { return le(6,index,v,0) }
+fn lh0(h) { return le(11,h,0,0) }
+fn lh1(h,a) { la(0,a) return le(11,h,1,0) }
+fn lh2(h,a,b) { la(0,a) la(1,b) return le(11,h,2,0) }
+fn lh3(h,a,b,c) { la(0,a) la(1,b) la(2,c) return le(11,h,3,0) }
+fn lphi() {
+    p = lookup(30002)
+    remember(30002,p+1)
+    return p
+}
+fn lwidth(v,t) {
+    if t==27 { return le(25,v,23,0) }
+    if t>=20 && t<=25 { return le(25,v,t,0) }
+    return v
+}
+fn lscalar(t) { return t<100 }
+fn lsig_int(t) { return t!=4 && t<100 }
+fn lin_has_parallel_batch(st_id) {
+    cur=st_id
+    while cur!=-1 {
+        sk=atword(9,cur*5)
+        if sk==1 {
+            ex=atword(9,cur*5+2)
+            if atword(10,ex*4)==4 && atword(10,ex*4+1)==1 {
+                r=atword(10,ex*4+3)
+                if atword(10,r*4)==5 && atword(10,r*4+3)==3 && atbyte(1,atword(10,r*4+1)) { return 1 }
+            }
+        }
+        if sk==3 || sk==7 {
+            if lin_has_parallel_batch(atword(9,cur*5+2)) { return 1 }
+        }
+        if sk==4 {
+            if lin_has_parallel_batch(atword(9,cur*5+2)) { return 1 }
+            if lin_has_parallel_batch(atword(9,cur*5+3)) { return 1 }
+        }
+        cur=atword(9,cur*5+4)
+    }
+    return 0
+}
+fn lexpr(i) {
+    if i<0 { remember(30009,0) return lc(0) }
+    k = atword(10,i*4)
+    a = atword(10,i*4+1)
+    b = atword(10,i*4+2)
+    c = atword(10,i*4+3)
+    if !lscalar(exprty(i)) { remember(30009,0) return lc(0) }
+    if k==1 {
+        if atword(11,i)==4 { return lc(doublebits(a,b)) }
+        return lc(a)
+    }
+    if k==2 { return le(16,a,0,0) }
+    if k==3 { return ll(a) }
+    if k==4 {
+        if exprty(b)==2 || exprty(c)==2 {
+            x=lexpr(b)
+            y=lexpr(c)
+            if a==1 { return lh2(42,x,y) }
+            if a==5 { return lh2(43,x,y) }
+            if a==6 { return lh2(44,x,y) }
+            if a>=7 && a<=10 { return lb(a,lh2(45,x,y),lc(0)) }
+            remember(30009,0)
+            return lc(0)
+        }
+        if exprty(b)==4 || exprty(c)==4 {
+            if a<1 || a>10 { remember(30009,0) return lc(0) }
+            x=lexpr(b)
+            if exprty(b)!=4 { x=le(28,x,0,0) }
+            y=lexpr(c)
+            if exprty(c)!=4 { y=le(28,y,0,0) }
+            return le(27,a,x,y)
+        }
+        x = lexpr(b)
+        if a==17 || a==18 {
+            alt = fresh()
+            end = fresh()
+            p = lphi()
+            le(8,x,alt,a-17)
+            y = le(18,lexpr(c),0,0)
+            le(12,p,y,0)
+            le(9,end,0,0)
+            le(7,alt,0,0)
+            v = lc(a-17)
+            le(12,p,v,0)
+            le(7,end,0,0)
+            return le(13,p,0,0)
+        }
+        if a<1 || a>16 { remember(30009,0) return lc(0) }
+        y = lexpr(c)
+        return lwidth(lb(a,x,y),exprty(i))
+    }
+    if k==5 {
+        limit=8
+        if lookup(0)==120 { limit=6 }
+        if lookup(0)==119 { limit=4 }
+        // S6: Auto parallel cost model — fuse parallel_sum(shards, cb) when cb
+        // is a provably pure O(1)/O(log N) closed-form reduction (zero side effects,
+        // zero un-eliminated loops) so thread-pool wakeup never dominates tiny work.
+        if c==2 && atword(4,a)==2 && paramtype(a,0)==1 && paramtype(a,1)==7 && lin_has_parallel_batch(atword(2,a)) {
+            arg0=atword(12,b)
+            arg1=atword(12,b+1)
+            if atword(10,arg1*4)==41 && atword(10,arg1*4+2)==0 {
+                cb_fn=atword(10,arg1*4+1)
+                if cb_fn>=0 && cb_fn<1024 && lookup(34000+cb_fn)==1 {
+                    n_sh=lexpr(arg0)
+                    p_s=lphi()
+                    p_tot=lphi()
+                    le(12,p_s,lc(0),0)
+                    le(12,p_tot,lc(0),0)
+                    l_ps=fresh()
+                    l_pe=fresh()
+                    le(7,l_ps,0,0)
+                    sv=le(13,p_s,0,0)
+                    tv=le(13,p_tot,0,0)
+                    le(8,lb(10,sv,n_sh),l_pe,1)
+                    la(0,sv)
+                    rv=le(5,cb_fn,1,0)
+                    le(12,p_tot,lb(1,tv,rv),0)
+                    le(12,p_s,lb(1,sv,lc(1)),0)
+                    le(9,l_ps,0,0)
+                    le(7,l_pe,0,0)
+                    return tv
+                }
+            }
+        }
+        if c>limit || fixedargs(a)!=0 || !lsig_int(atword(5,a)) { remember(30009,0) return lc(0) }
+        // Evaluation proceeds in source order before constructing ABI arguments.
+        cursor = lookup(30011)
+        remember(30011,cursor+c)
+        for j in 0..c {
+            if !lsig_int(paramtype(a,j)) { remember(30009,0) }
+            v = lexpr(atword(12,b+j))
+            remember(31000+cursor+j,v)
+        }
+        remember(30011,cursor)
+        prim = lin_primitive(a)
+        if lookup(30015) && atbyte(1,a) && prim>0 && prim<=2 && c==1 {
+            size=1
+            if prim==2 { size=8 }
+            return le(14,lookup(31000+cursor),size,0)
+        }
+        for q in 0..c { la(q,lookup(31000+cursor+q)) }
+        return le(5,a,c,0)
+    }
+    if k==37 { ss(a,2,1) return le(17,a,0,0) }
+    if k==36 || k==38 {
+        size=8
+        if k==36 && atword(10,b*4)==1 { size=atword(10,b*4+1) }
+        if size!=1 && size!=2 && size!=4 { size=8 }
+        return le(14,lexpr(a),size,0)
+    }
+    if k==39 {
+        alt=fresh()
+        end=fresh()
+        p=lphi()
+        v=lexpr(a)
+        le(8,v,alt,0)
+        le(12,p,lexpr(b),0)
+        le(9,end,0,0)
+        le(7,alt,0,0)
+        le(12,p,lexpr(c),0)
+        le(7,end,0,0)
+        return le(13,p,0,0)
+    }
+    if k==7 {
+        x=lexpr(a)
+        y=lexpr(b)
+        ty=atword(11,a)
+        if ty==15 { return lh2(8,x,y) }
+        if ty==16 { return lh2(9,x,y) }
+        if ty==6 { return lh2(10,x,y) }
+        if ty==12 { return lh2(11,x,y) }
+        return lh2(3,x,y)
+    }
+    if k==8 {
+        x=lexpr(a)
+        ty=exprty(a)
+        if ty==2 || (ty==0 && atword(10,a*4)!=5) { return lh1(12,x) }
+        if ty==6 || ty==15 { return lh1(13,x) }
+        return lh1(14,x)
+    }
+    if k==25 {
+        if a<0 { return lh1(1,lc(0)) }
+        return lh1(1,lexpr(a))
+    }
+    if k==26 { x=lexpr(a) y=lexpr(b) return lh2(2,x,y) }
+    if k==27 { return lh1(15,lexpr(a)) }
+    if k==42 {
+        x=lexpr(a)
+        ty=atword(11,a)
+        if ty==8 || ty==3 || ty==11 || ty==14 || ty>=300 { return lh1(5,x) }
+        return lh1(4,x)
+    }
+    if k==10 { return lh0(16) }
+    if k==11 { return lh1(17,lexpr(a)) }
+    if k==43 { return lh0(18) }
+    if k==29 { x=lexpr(a) y=lexpr(b) return lh2(19,x,y) }
+    if k==30 { return lh1(20,lexpr(a)) }
+    if k==31 { x=lexpr(a) y=lexpr(b) return lh2(21,x,y) }
+    if k==9 { return lh1(22,lexpr(a)) }
+    if k==23 { return lh0(23) }
+    if k==21 { return lh0(24) }
+    if k==35 { return lh0(25) }
+    if k==22 {
+        x=lexpr(a)
+        y=lexpr(b)
+        if exprty(a)==12 || exprty(a)==16 { return lh2(26,x,y) }
+        return lh2(27,x,y)
+    }
+    if k==28 {
+        x=lexpr(a)
+        y=lexpr(b)
+        z=lexpr(c)
+        if exprty(a)==2 { return lh3(28,x,y,z) }
+        return lh3(29,x,y,z)
+    }
+    if k==44 {
+        x=lexpr(a)
+        if exprty(a)==2 { return lh1(30,x) }
+        return lh1(31,x)
+    }
+    if k==12 {
+        x=lexpr(a)
+        if exprty(a)!=4 { return le(28,x,0,0) }
+        return x
+    }
+    if k==13 {
+        x=lexpr(a)
+        if exprty(a)==4 { return le(29,x,0,0) }
+        return x
+    }
+    if k==14 {
+        x=lexpr(a)
+        if exprty(a)!=4 { x=le(28,x,0,0) }
+        return le(30,x,0,0)
+    }
+    if k==15 {
+        // abs(x) = (x ^ (x >> 63)) - (x >> 63) (branchless SSA, folds constants)
+        x=lexpr(a)
+        m=lb(16,x,lc(63))
+        return lb(2,lb(14,x,m),m)
+    }
+    if k==45 { return lwidth(lexpr(a),exprty(i)) }
+    if k==46 {
+        x=lexpr(b)
+        y=lexpr(c)
+        return le(26,a,x,y)
+    }
+    remember(30009,0)
+    return lc(0)
+}
+// A counted loop's back edge and dominating header are explicit in VIR.
+// This reduction form has no memory accesses, calls, or variable writes except
+// its induction variable and accumulator. The upper bound is invariant.
+fn lvec_ok(i,index,depth) {
+    if depth>8 { return 0 }
+    k=atword(10,i*4)
+    a=atword(10,i*4+1)
+    b=atword(10,i*4+2)
+    c=atword(10,i*4+3)
+    if k==1 { return 1 }
+    if k==3 {
+        if a==index { return 1 }
+        if a==lookup(30023) || atword(7,a)!=1 { return 0 }
+        if lookup(30024)>=0 || (lookup(30022)>=0 && lookup(30022)!=a) { return 0 }
+        remember(30022,a)
+        return 1
+    }
+    if k==7 {
+        if lookup(30021)>=0 && atword(10,a*4)==3 && atword(10,a*4+1)==lookup(30021) && atword(10,b*4)==3 && atword(10,b*4+1)==index { return 1 }
+        // A closure environment is immutable for the duration of the call.
+        // Its constant capture slot is loop invariant, so read it once.
+        if atword(10,a*4)==3 && atword(11,a)==7 && atword(10,b*4)==1 && lookup(30022)<0 {
+            prev=lookup(30024)
+            if prev>=0 {
+                pa=atword(10,prev*4+1)
+                pb=atword(10,prev*4+2)
+                if atword(10,pa*4+1)!=atword(10,a*4+1) || atword(10,pb*4+1)!=atword(10,b*4+1) { return 0 }
+            }
+            remember(30024,i)
+            return 1
+        }
+        return 0
+    }
+    if k!=4 { return 0 }
+    if a==15 || a==16 {
+        return atword(10,c*4)==1 && atword(10,c*4+1)>=0 && atword(10,c*4+1)<64 && lvec_ok(b,index,depth+1)
+    }
+    if a!=1 && a!=2 && a!=3 && a!=12 && a!=13 && a!=14 { return 0 }
+    return lvec_ok(b,index,depth+1) && lvec_ok(c,index,depth+1)
+}
+fn lvec_emit(i,index,d) {
+    k=atword(10,i*4)
+    a=atword(10,i*4+1)
+    b=atword(10,i*4+2)
+    c=atword(10,i*4+3)
+    if k==1 { show("LinVecImm ~,~\n",d,a,0) return 0 }
+    if k==3 {
+        if a==index { show("LinVecIndex ~\n",d,0,0) }
+        else { show("LinVecCapture ~\n",d,0,0) }
+        return 0
+    }
+    if k==7 {
+        if atword(10,b*4)==1 && atword(11,a)==7 { show("LinVecCapture ~\n",d,0,0) }
+        else if lookup(30020) { show("LinVecLoadTail ~\n",d,0,0) }
+        else { show("LinVecLoad ~\n",d,0,0) }
+        return 0
+    }
+    lvec_emit(b,index,d)
+    if a==15 || a==16 { show("LinVecShift ~,~,~\n",a,d,atword(10,c*4+1)) }
+    else { lvec_emit(c,index,d+1) show("LinVecBin ~,~,~\n",a,d,d+1) }
+    return 0
+}
+fn lvec_same(x,y) {
+    if atword(10,x*4)!=atword(10,y*4) { return 0 }
+    k=atword(10,x*4)
+    if k==1 || k==3 { return atword(10,x*4+1)==atword(10,y*4+1) }
+    if k==4 && atword(10,x*4+1)==atword(10,y*4+1) { return lvec_same(atword(10,x*4+2),atword(10,y*4+2)) && lvec_same(atword(10,x*4+3),atword(10,y*4+3)) }
+    if k==7 { return lvec_same(atword(10,x*4+1),atword(10,y*4+1)) && lvec_same(atword(10,x*4+2),atword(10,y*4+2)) }
+    return 0
+}
+// Invariant expressions dominate the counted loop's body; only the loop
+// index and reduction home change. Evaluate the checked upper bound once.
+fn lbound_invariant(i,index,acc) {
+    k=atword(10,i*4)
+    a=atword(10,i*4+1)
+    if k==1 { return 1 }
+    if k==3 { return a!=index && a!=acc && atword(7,a)==1 }
+    if k==4 && a>=1 && a<=18 {
+        return lbound_invariant(atword(10,i*4+2),index,acc) && lbound_invariant(atword(10,i*4+3),index,acc)
+    }
+    return 0
+}
+fn lbit_count(m,b,half) {
+    // Exact count of integers in [0, m) with bit b set (0 <= b <= 62, m >= 0).
+    // Branchless: ((m >> (b+1)) << b) + max(0, (m & ((2<<b)-1)) - (1<<b)).
+    b1=lb(1,b,lc(1))
+    full=lb(16,m,b1)
+    mask=lb(2,lb(15,half,lc(1)),lc(1))
+    rem=lb(12,m,mask)
+    diff=lb(2,rem,half)
+    neg=lb(16,diff,lc(63))
+    pos=lb(12,diff,lb(14,neg,lc(-1)))
+    return lb(1,lb(15,full,b),pos)
+}
+fn lbit_prefix(n_val,k,bop) {
+    // Compute sum_{i=0}^{n_val-1} (i bop (i >> k)) mod 2^64 in O(log n_val)
+    // for n_val >= 0, 1 <= k < 63, bop in {12:&, 13:|, 14:^}.
+    p_b=lphi()
+    p_res=lphi()
+    p_cnt=lphi()
+    p_rem=lphi()
+    le(12,p_b,lc(0),0)
+    le(12,p_res,lc(0),0)
+    l_loop=fresh()
+    l_done=fresh()
+    le(7,l_loop,0,0)
+    b=le(13,p_b,0,0)
+    res=le(13,p_res,0,0)
+    le(8,lb(10,b,lc(63)),l_done,1)
+    half=lb(15,lc(1),b)
+    le(8,lb(10,half,n_val),l_done,1)
+    bk=lb(1,b,lc(k))
+    l_hi=fresh()
+    l_join=fresh()
+    le(8,lb(10,bk,lc(63)),l_hi,1)
+    // Normal case: bk < 63, H = 1 << bk.
+    h_val=lb(15,lc(1),bk)
+    p_full=lphi()
+    p_r=lphi()
+    l_bk62=fresh()
+    l_bkjoin=fresh()
+    le(8,lb(5,bk,lc(62)),l_bk62,1)
+    pshift=lb(1,bk,lc(1))
+    le(12,p_full,lb(16,n_val,pshift),0)
+    le(12,p_r,lb(12,n_val,lb(2,lb(15,lc(1),pshift),lc(1))),0)
+    le(9,l_bkjoin,0,0)
+    le(7,l_bk62,0,0)
+    le(12,p_full,lc(0),0)
+    le(12,p_r,n_val,0)
+    le(7,l_bkjoin,0,0)
+    full=le(13,p_full,0,0)
+    r_val=le(13,p_r,0,0)
+    l_rgt=fresh()
+    l_rjoin=fresh()
+    le(8,lb(9,r_val,h_val),l_rgt,1)
+    // r <= H: bit_{b+k} is 0 throughout [0, r)
+    if bop==12 { le(12,p_rem,lc(0),0) }
+    else { le(12,p_rem,lbit_count(r_val,b,half),0) }
+    le(9,l_rjoin,0,0)
+    le(7,l_rgt,0,0)
+    // r > H: [0, H) has bit_{b+k}=0, [H, r) has bit_{b+k}=1
+    r2=lb(2,r_val,h_val)
+    h_half=lb(16,h_val,lc(1))
+    if bop==14 {
+        c2=lbit_count(r2,b,half)
+        le(12,p_rem,lb(1,h_half,lb(2,r2,c2)),0)
+    } else if bop==12 {
+        le(12,p_rem,lbit_count(r2,b,half),0)
+    } else {
+        le(12,p_rem,lb(1,h_half,r2),0)
+    }
+    le(7,l_rjoin,0,0)
+    rem_c=le(13,p_rem,0,0)
+    full_c=lc(0)
+    if bop==14 { full_c=lb(15,full,bk) }
+    else if bop==12 { full_c=lb(15,full,lb(2,bk,lc(1))) }
+    else { full_c=lb(15,lb(1,full,lb(15,full,lc(1))),lb(2,bk,lc(1))) }
+    le(12,p_cnt,lb(1,full_c,rem_c),0)
+    le(9,l_join,0,0)
+    le(7,l_hi,0,0)
+    // bk >= 63: bit_{b+k} is always 0 for non-negative signed 64-bit i
+    if bop==12 { le(12,p_cnt,lc(0),0) }
+    else { le(12,p_cnt,lbit_count(n_val,b,half),0) }
+    le(7,l_join,0,0)
+    cnt=le(13,p_cnt,0,0)
+    le(12,p_res,lb(1,res,lb(15,cnt,b)),0)
+    le(12,p_b,lb(1,b,lc(1)),0)
+    le(9,l_loop,0,0)
+    le(7,l_done,0,0)
+    return res
+}
+fn lclosed_form_loop(index,body,range) {
+    // S1: General symbolic closed-form reduction for single-accumulator
+    // counted loops:
+    //   1) Affine sums: acc += a*i + b  -> O(1)
+    //   2) Bitwise-shift sums: acc += i (^|&||) (i >> k) -> O(log N)
+    if body<0 || atword(9,body*5+4)!=-1 { return 0 }
+    if atword(9,body*5)!=1 { return 0 }
+    acc=atword(9,body*5+1)
+    expr=atword(9,body*5+2)
+    if acc==index || atword(7,acc)!=1 || atword(7,index)!=1 { return 0 }
+    if atword(10,expr*4)!=4 || atword(10,expr*4+1)!=1 { return 0 }
+    left=atword(10,expr*4+2)
+    right=atword(10,expr*4+3)
+    if atword(10,left*4)==3 && atword(10,left*4+1)==acc {
+        // acc = acc + right
+    } else if atword(10,right*4)==3 && atword(10,right*4+1)==acc {
+        right=left
+    } else { return 0 }
+    start_node=atword(13,range*2)
+    end_node=atword(13,range*2+1)
+    if !lbound_invariant(start_node,index,acc) || !lbound_invariant(end_node,index,acc) { return 0 }
+
+    // Check Pattern 2: i OP (i >> k) or (i >> k) OP i where OP in {^, &, |}, k const.
+    rk=atword(10,right*4)
+    if rk==4 {
+        bop=atword(10,right*4+1)
+        if bop==12 || bop==13 || bop==14 {
+            rl=atword(10,right*4+2)
+            rr=atword(10,right*4+3)
+            k_shift=-1
+            // Check rl == index && rr == (index >> k)
+            if atword(10,rl*4)==3 && atword(10,rl*4+1)==index &&
+               atword(10,rr*4)==4 && atword(10,rr*4+1)==16 &&
+               atword(10,atword(10,rr*4+2)*4)==3 && atword(10,atword(10,rr*4+2)*4+1)==index &&
+               atword(10,atword(10,rr*4+3)*4)==1 {
+                k_shift=atword(10,atword(10,rr*4+3)*4+1)
+            } else if atword(10,rr*4)==3 && atword(10,rr*4+1)==index &&
+               atword(10,rl*4)==4 && atword(10,rl*4+1)==16 &&
+               atword(10,atword(10,rl*4+2)*4)==3 && atword(10,atword(10,rl*4+2)*4+1)==index &&
+               atword(10,atword(10,rl*4+3)*4)==1 {
+                k_shift=atword(10,atword(10,rl*4+3)*4+1)
+            }
+            if k_shift>=1 && k_shift<63 {
+                s_val=lexpr(start_node)
+                e_val=lexpr(end_node)
+                st(index,s_val)
+                l_skip=fresh()
+                l_neg=fresh()
+                le(8,lb(10,s_val,e_val),l_skip,1)
+                le(8,lb(7,s_val,lc(0)),l_neg,1)
+                // Fast O(log N) exact path for 0 <= start < end:
+                remember(30025,1)
+                remember(30028,1)
+                pe=lbit_prefix(e_val,k_shift,bop)
+                ps=lbit_prefix(s_val,k_shift,bop)
+                st(acc,lb(1,ll(acc),lb(2,pe,ps)))
+                st(index,e_val)
+                le(9,l_skip,0,0)
+                // Exact fallback for negative start:
+                le(7,l_neg,0,0)
+                l_fhead=fresh()
+                le(7,l_fhead,0,0)
+                cur=ll(index)
+                le(8,lb(10,cur,e_val),l_skip,1)
+                term=lb(bop,cur,lb(16,cur,lc(k_shift)))
+                st(acc,lb(1,ll(acc),term))
+                st(index,lb(1,cur,lc(1)))
+                le(9,l_fhead,0,0)
+                le(7,l_skip,0,0)
+                return 1
+            }
+        }
+    }
+
+    // Check Pattern 1: Affine linear sum a*i + b (a, b constants or i itself).
+    coef=0
+    offs=0
+    matched_aff=0
+    if rk==1 { coef=0 offs=atword(10,right*4+1) matched_aff=1 }
+    else if rk==3 && atword(10,right*4+1)==index { coef=1 offs=0 matched_aff=1 }
+    else if rk==4 {
+        aop=atword(10,right*4+1)
+        al=atword(10,right*4+2)
+        ar=atword(10,right*4+3)
+        if aop==3 {
+            if atword(10,al*4)==3 && atword(10,al*4+1)==index && atword(10,ar*4)==1 { coef=atword(10,ar*4+1) matched_aff=1 }
+            else if atword(10,ar*4)==3 && atword(10,ar*4+1)==index && atword(10,al*4)==1 { coef=atword(10,al*4+1) matched_aff=1 }
+        } else if aop==1 {
+            if atword(10,al*4)==3 && atword(10,al*4+1)==index && atword(10,ar*4)==1 { coef=1 offs=atword(10,ar*4+1) matched_aff=1 }
+            else if atword(10,ar*4)==3 && atword(10,ar*4+1)==index && atword(10,al*4)==1 { coef=1 offs=atword(10,al*4+1) matched_aff=1 }
+        } else if aop==2 {
+            if atword(10,al*4)==3 && atword(10,al*4+1)==index && atword(10,ar*4)==1 { coef=1 offs=0-atword(10,ar*4+1) matched_aff=1 }
+        }
+    }
+    if matched_aff {
+        s_val=lexpr(start_node)
+        e_val=lexpr(end_node)
+        st(index,s_val)
+        l_done=fresh()
+        le(8,lb(10,s_val,e_val),l_done,1)
+        n=lb(2,e_val,s_val)
+        delta=lc(0)
+        if coef!=0 {
+            sum2=lb(2,lb(1,s_val,e_val),lc(1))
+            p_si=lphi()
+            l_odd=fresh()
+            l_sj=fresh()
+            le(8,lb(12,n,lc(1)),l_odd,1)
+            le(12,p_si,lb(3,lb(16,n,lc(1)),sum2),0)
+            le(9,l_sj,0,0)
+            le(7,l_odd,0,0)
+            le(12,p_si,lb(3,n,lb(16,sum2,lc(1))),0)
+            le(7,l_sj,0,0)
+            sum_i=le(13,p_si,0,0)
+            delta=lb(3,lc(coef),sum_i)
+        }
+        if offs!=0 {
+            delta=lb(1,delta,lb(3,lc(offs),n))
+        }
+        st(acc,lb(1,ll(acc),delta))
+        st(index,e_val)
+        le(7,l_done,0,0)
+        remember(30028,1)
+        return 1
+    }
+    return 0
+}
+fn lvec_loop(index,body,range) {
+    if body<0 || atword(9,body*5+4)!=-1 { return 0 }
+    kind=atword(9,body*5)
+    acc=-1
+    right=-1
+    op=0
+    if kind==1 {
+        acc=atword(9,body*5+1)
+        expr=atword(9,body*5+2)
+        if atword(10,expr*4)!=4 { return 0 }
+        op=atword(10,expr*4+1)
+        if op!=1 && op!=3 && op!=12 && op!=13 && op!=14 { return 0 }
+        left=atword(10,expr*4+2)
+        right=atword(10,expr*4+3)
+        if atword(10,left*4)==3 && atword(10,left*4+1)==acc {
+            // acc = acc op right
+        } else if atword(10,right*4)==3 && atword(10,right*4+1)==acc {
+            // Commutative reduction: acc = left op acc
+            right=left
+        } else { return 0 }
+    } else if kind==4 {
+        test=atword(9,body*5+1)
+        yes=atword(9,body*5+2)
+        if yes<0 || atword(9,body*5+3)!=-1 || atword(9,yes*5)!=1 || atword(9,yes*5+4)!=-1 || atword(10,test*4)!=4 { return 0 }
+        acc=atword(9,yes*5+1)
+        right=atword(9,yes*5+2)
+        cmp=atword(10,test*4+1)
+        lhs=atword(10,test*4+2)
+        rhs=atword(10,test*4+3)
+        if atword(10,lhs*4)==3 && atword(10,lhs*4+1)==acc && lvec_same(rhs,right) {
+            if cmp==7 || cmp==8 { op=31 }
+            else if cmp==9 || cmp==10 { op=30 }
+        } else if atword(10,rhs*4)==3 && atword(10,rhs*4+1)==acc && lvec_same(lhs,right) {
+            if cmp==7 || cmp==8 { op=30 }
+            else if cmp==9 || cmp==10 { op=31 }
+        }
+        if op==0 { return 0 }
+    } else { return 0 }
+    if acc==index || atword(7,acc)!=1 || atword(7,index)!=1 { return 0 }
+    bound=atword(13,range*2+1)
+    bkind=atword(10,bound*4)
+    array=-1
+    if bkind==8 {
+        vecnode=atword(10,bound*4+1)
+        if atword(10,vecnode*4)!=3 { return 0 }
+        array=atword(10,vecnode*4+1)
+        ty=atword(7,array)
+        startnode=atword(13,range*2)
+        if (ty!=3 && ty!=8) || atword(10,startnode*4)!=1 || atword(10,startnode*4+1)<0 { return 0 }
+    } else {
+        if !lbound_invariant(bound,index,acc) { return 0 }
+    }
+    remember(30021,array)
+    remember(30022,-1)
+    remember(30023,acc)
+    remember(30024,-1)
+    if !lvec_ok(right,index,0) { return 0 }
+    captured=lookup(30022)
+    capture_expr=lookup(30024)
+    st(index,lexpr(atword(13,range*2)))
+    start=ll(index)
+    stop=lexpr(bound)
+    initial=ll(acc)
+    av=0
+    cv=0
+    if array>=0 { av=ll(array) }
+    if captured>=0 { cv=ll(captured) }
+    if capture_expr>=0 { cv=lexpr(capture_expr) }
+    le(19,right,index,op)
+    if array>=0 { le(22,av,0,0) }
+    if captured>=0 || capture_expr>=0 { le(23,cv,0,0) }
+    total=le(20,start,stop,initial)
+    last=le(21,0,0,0)
+    st(acc,total)
+    st(index,last)
+    return 1
+}
+fn lstmts(i) {
+    while i!=-1 && lookup(30009) {
+        k=atword(9,i*5)
+        a=atword(9,i*5+1)
+        b=atword(9,i*5+2)
+        c=atword(9,i*5+3)
+        i=atword(9,i*5+4)
+        if k==1 {
+            if !lscalar(atword(7,a)) { remember(30009,0) return 0 }
+            st(a,lwidth(lexpr(b),atword(7,a)))
+            continue
+        }
+        if k==2 {
+            for j in 0..b {
+                x=atword(14,a+j)
+                ty=atword(11,x)
+                v=lexpr(x)
+                if ty==4 { lh1(46,v) }
+                else if ty==27 { lh1(40,v) }
+                else if ty==26 { lh1(41,v) }
+                else if ty==2 { lh1(33,v) }
+                else { lh1(32,v) }
+            }
+            if c==0 { lh0(34) }
+            continue
+        }
+        if k==3 || k==7 {
+            if k==7 {
+                if lclosed_form_loop(a,b,c) { continue }
+                if lvec_loop(a,b,c) { continue }
+                remember(30001,1)
+                matched=quotient_loop(a,b,c)
+                if !matched { matched=stream_loop(a,b,c) }
+                remember(30001,0)
+                if matched { remember(30009,0) return 0 }
+                st(a,lexpr(atword(13,c*2)))
+            }
+            remember(30025,1)
+            remember(30029,1)
+            head=fresh()
+            step=fresh()
+            exit=fresh()
+            depth=lookup(30008)
+            remember(30008,depth+1)
+            remember(26000+depth*2,exit)
+            remember(26001+depth*2,step)
+            le(7,head,0,0)
+            if k==7 {
+                last=lexpr(atword(13,c*2+1))
+                cur=ll(a)
+                cond=lb(10,cur,last)
+                le(8,cond,exit,1)
+            } else { le(8,lexpr(a),exit,0) }
+            lstmts(b)
+            remember(30008,depth)
+            le(7,step,0,0)
+            if k==7 { st(a,lb(1,ll(a),lc(1))) }
+            le(9,head,0,0)
+            le(7,exit,0,0)
+            continue
+        }
+        if k==4 {
+            alt=fresh()
+            end=fresh()
+            le(8,lexpr(a),alt,0)
+            lstmts(b)
+            le(9,end,0,0)
+            le(7,alt,0,0)
+            lstmts(c)
+            le(7,end,0,0)
+            continue
+        }
+        if k==5 {
+            // Statements encode a direct call without a corresponding expression.
+            limit=8
+            if lookup(0)==120 { limit=6 }
+            if lookup(0)==119 { limit=4 }
+            if c>limit || fixedargs(a)!=0 { remember(30009,0) return 0 }
+            cursor=lookup(30011)
+            remember(30011,cursor+c)
+            for j in 0..c {
+                if !lsig_int(paramtype(a,j)) { remember(30009,0) return 0 }
+                remember(31000+cursor+j,lexpr(atword(12,b+j)))
+            }
+            remember(30011,cursor)
+            prim=lin_primitive(a)
+            if lookup(30015) && atbyte(1,a) && (prim==3 || prim==4) && c==2 {
+                size=8
+                if prim==4 { size=1 }
+                le(15,lookup(31000+cursor),lookup(31001+cursor),size)
+                continue
+            }
+            for q in 0..c { la(q,lookup(31000+cursor+q)) }
+            le(5,a,c,0)
+            continue
+        }
+        if k==6 {
+            if a==-1 { le(10,lc(0),0,0) }
+            else {
+                rv=lexpr(a)
+                cf=lookup(30026)
+                if cf>=0 { rv=lwidth(rv,atword(5,cf)) }
+                le(10,rv,0,0)
+            }
+            continue
+        }
+        if k==8 || k==9 {
+            depth=lookup(30008)
+            if a<depth { le(9,lookup(26000+(depth-1-a)*2+k-8),0,0) }
+            continue
+        }
+        if k==10 {
+            x=lexpr(a)
+            y=lexpr(b)
+            z=lexpr(c)
+            ty=atword(11,a)
+            if ty==6 || ty==15 { lh3(35,x,y,z) }
+            else if ty==12 || ty==16 { lh3(36,x,y,z) }
+            else { lh3(37,x,y,z) }
+            continue
+        }
+        if k==11 { x=lexpr(a) y=lexpr(b) lh2(38,x,y) continue }
+        if k==12 { lexpr(a) continue }
+        if k==13 { st(a,le(24,0,0,0)) continue }
+        if k==14 || k==15 { x=lexpr(a) y=lexpr(b) le(15,x,y,8) continue }
+        if k==16 { x=lexpr(a) y=lexpr(b) lh2(39,x,y) continue }
+        remember(30009,0)
+    }
+    return 0
+}
+fn lu(v,i) {
+    if li(v,4)<i { ls(v,4,i) }
+    ls(v,5,li(v,5)+1)
+}
+fn lresult(op) {
+    return op==1 || op==2 || op==4 || op==5 || op==11 || op==13 || op==14 || op==16 || op==17 || op==18 || op==20 || op==21 || op==24 || op==25 || op==26 || op==27 || op==28 || op==29 || op==30
+}
+fn luses() {
+    // Reverse DCE and precise SSA use positions. Calls, writes, loads that
+    // may fault and dividing/modulo operations retain their side effects.
+    total=lookup(30000)
+    for k in 1..total+1 {
+        ls(k,4,k)
+        ls(k,5,0)
+    }
+    i=total
+    while i>0 {
+        op=li(i,0)
+        a=li(i,1)
+        b=li(i,2)
+        c=li(i,3)
+        effect=op==19 || op==20 || op==22 || op==23 || op==3 || op==5 || op==6 || op==7 || op==8 || op==9 || op==10 || op==11 || op==12 || op==14 || op==15 || ((op==4 || op==26) && (a==4 || a==11))
+        if li(i,5)==0 && !effect { ls(i,0,0) }
+        else {
+            if op==3 || op==6 || op==12 { lu(b,i) }
+            if op==4 || op==26 || op==27 { lu(b,i) lu(c,i) }
+            if op==8 || op==10 || op==14 || op==18 || op==25 || op==28 || op==29 || op==30 { lu(a,i) }
+            if op==15 { lu(a,i) lu(b,i) }
+            if op==20 { lu(a,i) lu(b,i) lu(c,i) }
+            if op==22 || op==23 { lu(a,i) }
+        }
+        i-=1
+    }
+}
+// The lowered graph has ordinary basic blocks and at most two outgoing
+// edges per block. Compute immediate dominators in structured block order
+// and record only back edges whose target dominates the latch.
+fn ldom_intersect(a,b) {
+    while a!=b {
+        if a>b { a=li(a,6) }
+        else { b=li(b,6) }
+    }
+    return a
+}
+fn lcfg_edge(base,span,edge,from,to) {
+    remember(base+span+edge,from)
+    remember(base+3*span+edge,lookup(base+to))
+    remember(base+to,edge)
+}
+fn lcfg_dominators(total) {
+    span=total+2
+    base=64000+span*8
+    // predecessor heads, edge source, edge chain and the natural loop latch.
+    for j in 0..span { remember(base+j,0) remember(base+5*span+j,0) }
+    prev=0
+    leader=1
+    for i in 1..total+1 {
+        op=li(i,0)
+        if op==7 || prev==8 || prev==9 || prev==10 { leader=i }
+        ls(i,7,leader)
+        ls(i,6,0)
+        prev=op
+    }
+    count=0
+    for i in 1..total+1 {
+        if i<total && li(i+1,7)==li(i,7) { continue }
+        op=li(i,0)
+        if op==8 || op==9 {
+            label=li(i,1)
+            if op==8 { label=li(i,2) }
+            target=1
+            while target<=total && (li(target,0)!=7 || li(target,1)!=label) { target+=1 }
+            if target<=total {
+                count+=1
+                lcfg_edge(base,span,count,li(i,7),target)
+                if target<i { remember(base+5*span+i,target) }
+            }
+        }
+        if op!=9 && op!=10 && i<total {
+            count+=1
+            lcfg_edge(base,span,count,li(i,7),i+1)
+        }
+    }
+    ls(1,6,1)
+    changed=1
+    while changed {
+        changed=0
+        for i in 2..total+1 {
+            if li(i,7)!=i { continue }
+            d=0
+            pred=lookup(base+i)
+            while pred>0 {
+                from=lookup(base+span+pred)
+                if li(from,6)>0 {
+                    if d==0 { d=from } else { d=ldom_intersect(d,from) }
+                }
+                pred=lookup(base+3*span+pred)
+            }
+            if d!=0 && d!=li(i,6) { ls(i,6,d) changed=1 }
+        }
+    }
+    for i in 1..total+1 {
+        head=lookup(base+5*span+i)
+        if head==0 { continue }
+        d=li(i,7)
+        while d>head && li(d,6)!=d { d=li(d,6) }
+        if d!=head { remember(base+5*span+i,0) }
+    }
+    return base+5*span
+}
+fn linvariant(v,head) {
+    return li(v,0)==1 || v<head || (li(v,7)>0 && li(v,7)<=head)
+}
+fn lreplace(total,old,repl) {
+    for k in 1..total+1 {
+        op=li(k,0)
+        if op==0 { continue }
+        if op==3 || op==6 || op==12 {
+            if li(k,2)==old { ls(k,2,repl) }
+        }
+        if op==4 || op==26 || op==27 {
+            if li(k,2)==old { ls(k,2,repl) }
+            if li(k,3)==old { ls(k,3,repl) }
+        }
+        if op==8 || op==10 || op==14 || op==18 || op==22 || op==23 || op==25 || op==28 || op==29 || op==30 {
+            if li(k,1)==old { ls(k,1,repl) }
+        }
+        if op==15 {
+            if li(k,1)==old { ls(k,1,repl) }
+            if li(k,2)==old { ls(k,2,repl) }
+        }
+        if op==20 {
+            if li(k,1)==old { ls(k,1,repl) }
+            if li(k,2)==old { ls(k,2,repl) }
+            if li(k,3)==old { ls(k,3,repl) }
+        }
+    }
+}
+fn ldominates(dom,blk) {
+    d=blk
+    while d>0 {
+        if d==dom { return 1 }
+        if d==1 || li(d,6)==d { return 0 }
+        d=li(d,6)
+    }
+    return 0
+}
+fn lis_param(f,sym) {
+    if f<0 { return 0 }
+    for j in 0..atword(4,f) {
+        if atword(6,atword(3,f)+j)==sym { return 1 }
+    }
+    return 0
+}
+fn lmem2reg(f,total) {
+    owner=f+1
+    // 1. Intra-block store-to-load forwarding and redundant load elimination.
+    for i in 1..total+1 {
+        if li(i,0)!=2 { continue }
+        s=li(i,1)
+        if atword(8,s)!=owner || sy(s,2)!=0 { continue }
+        if owner==0 && !lookup(30016) { continue }
+        blk=li(i,7)
+        j=i-1
+        while j>=blk {
+            jop=li(j,0)
+            if jop==3 && li(j,1)==s {
+                lreplace(total,i,li(j,2))
+                ls(i,0,0)
+                break
+            }
+            if jop==2 && li(j,1)==s {
+                lreplace(total,i,j)
+                ls(i,0,0)
+                break
+            }
+            if owner==0 && (jop==5 || jop==11) { break }
+            j-=1
+        }
+    }
+    // 2. Single-definition dominator-tree SSA promotion for local scalars.
+    if f>=0 {
+        for s in 0..extent(8)/8 {
+            if atword(8,s)!=owner || sy(s,2)!=0 || lis_param(f,s) { continue }
+            defs=0
+            def_i=0
+            for i in 1..total+1 {
+                if li(i,0)==3 && li(i,1)==s { defs+=1 def_i=i }
+            }
+            if defs==1 {
+                def_blk=li(def_i,7)
+                val=li(def_i,2)
+                for i in 1..total+1 {
+                    if li(i,0)==2 && li(i,1)==s {
+                        use_blk=li(i,7)
+                        if (use_blk==def_blk && def_i<i) || (use_blk!=def_blk && ldominates(def_blk,use_blk)) {
+                            lreplace(total,i,val)
+                            ls(i,0,0)
+                        }
+                    }
+                }
+            }
+            // 3. Dead store elimination when no loads of this local remain.
+            loads=0
+            for i in 1..total+1 {
+                if li(i,0)==2 && li(i,1)==s { loads+=1 break }
+            }
+            if loads==0 {
+                for i in 1..total+1 {
+                    if li(i,0)==3 && li(i,1)==s { ls(i,0,0) }
+                }
+            }
+        }
+    }
+}
+fn lgvn(total) {
+    // Dominator-tree Global Value Numbering for pure binary and boolean ops.
+    for i in 1..total+1 {
+        op=li(i,0)
+        if op!=4 && op!=18 { continue }
+        a=li(i,1)
+        b=li(i,2)
+        c=li(i,3)
+        if op==4 {
+            if a==4 || a==11 { continue }
+            if (a==1 || a==3 || a==5 || a==6 || a==12 || a==13 || a==14) && b>c {
+                t=b b=c c=t
+                ls(i,2,b)
+                ls(i,3,c)
+            }
+        }
+        cur_blk=li(i,7)
+        dom=cur_blk
+        found=0
+        while dom>0 && found==0 {
+            limit=total
+            if dom==cur_blk { limit=i-1 }
+            j=dom
+            while j<=limit && li(j,7)==dom {
+                if li(j,0)==op && li(j,1)==a && li(j,2)==b && li(j,3)==c {
+                    lreplace(total,i,j)
+                    ls(i,0,0)
+                    found=1
+                    break
+                }
+                j+=1
+            }
+            if dom==1 || li(dom,6)==dom { break }
+            dom=li(dom,6)
+        }
+    }
+}
+fn lsccp(total) {
+    // Constant branch simplification: fold branches on known constants into
+    // unconditional jumps or no-ops.
+    for i in 1..total+1 {
+        if li(i,0)!=8 { continue }
+        cond=li(i,1)
+        if li(cond,0)!=1 { continue }
+        val=li(cond,1)
+        nonzero=li(i,3)
+        taken=0
+        if nonzero!=0 && val!=0 { taken=1 }
+        if nonzero==0 && val==0 { taken=1 }
+        if taken {
+            tgt=li(i,2)
+            ls(i,0,9)
+            ls(i,1,tgt)
+            ls(i,2,0)
+            ls(i,3,0)
+        } else {
+            ls(i,0,0)
+        }
+    }
+}
+fn llicm() {
+    total=lookup(30000)
+    if !lookup(30025) {
+        for i in 1..total+1 { ls(i,7,0) }
+        return 0
+    }
+    loops=lcfg_dominators(total)
+    for i in 1..total+1 { ls(i,7,0) ls(i,6,0) }
+    edge=total
+    while edge>0 {
+        if li(edge,0)==9 {
+            head=lookup(loops+edge)
+            if head>0 {
+                for i in head+1..edge {
+                    op=li(i,0)
+                    if li(i,7)!=0 { continue }
+                    if op==2 {
+                        sym=li(i,1)
+                        if atword(8,sym)==0 || sy(sym,2) { continue }
+                        written=0
+                        for j in head+1..edge {
+                            if li(j,0)==3 && li(j,1)==sym { written=1 break }
+                        }
+                        if !written { ls(i,7,head) }
+                    }
+                    if op==4 {
+                        kind=li(i,1)
+                        if kind!=4 && kind!=11 && linvariant(li(i,2),head) && linvariant(li(i,3),head) { ls(i,7,head) }
+                    }
+                    if op==18 && linvariant(li(i,1),head) { ls(i,7,head) }
+                }
+            }
+        }
+        edge-=1
+    }
+    // A lone scalar load already has a register home when possible. Move
+    // loads only when they feed an expression moved to the same preheader.
+    for i in 1..total+1 {
+        if li(i,0)==2 && li(i,7)>0 {
+            needed=0
+            for j in i+1..li(i,4)+1 {
+                if li(j,7)>=li(i,7) && (li(j,0)==4 && (li(j,2)==i || li(j,3)==i) || li(j,0)==18 && li(j,1)==i) { needed=1 break }
+            }
+            if !needed { ls(i,7,0) }
+        }
+    }
+    // Extend live intervals of SSA values defined before a loop header and
+    // used inside the loop so linear scan never reuses their register before
+    // the back edge.
+    edge=total
+    while edge>0 {
+        if li(edge,0)==9 {
+            head=lookup(loops+edge)
+            if head>0 {
+                for v in 1..head {
+                    if li(v,0)!=0 && li(v,5)>0 && li(v,4)>=head && li(v,4)<edge {
+                        ls(v,4,edge)
+                    }
+                }
+            }
+        }
+        edge-=1
+    }
+}
+fn lr(n) {
+    if lookup(0)==120 || lookup(0)==119 {
+        if n==1 { return "rbx" }
+        if n==2 { return "r12" }
+        if n==3 { return "r13" }
+        if n==4 { return "r14" }
+        if n==5 { return "r15" }
+        if lookup(0)==119 {
+            if n==6 { return "rsi" }
+            if n==7 { return "rdi" }
+            if n==11 { return "r8" }
+            if n==12 { return "r9" }
+            if n==13 { return "r10" }
+            return "r11"
+        }
+        if n==11 { return "r8" }
+        if n==12 { return "r9" }
+        if n==13 { return "r10" }
+        if n==14 { return "r11" }
+        if n==15 { return "rsi" }
+        return "rdi"
+    }
+    return lin_a64_reg(n)
+}
+fn ltmp(n) {
+    if lookup(0)==120 || lookup(0)==119 {
+        if n==0 { return "rax" }
+        if n==1 { return "rcx" }
+        return "rdx"
+    }
+    return lin_a64_tmp(n)
+}
+fn lmove(d,s) { show("LinMove |,|\n",d,s,0) }
+fn lreload(d,off) { show("LinReload |,~\n",d,off,0) }
+fn lsave(s,off) { show("LinSpill |,~\n",s,off,0) }
+fn lhome(f) {
+    limit=10
+    if lookup(0)==120 { limit=5 }
+    if lookup(0)==119 { limit=7 }
+    owner=f+1
+    count=0
+    for k in 1..limit+1 {
+        best=-1
+        score=0
+        for s in 0..extent(8)/8 {
+            if atword(8,s)==owner && (owner!=0 || lookup(30016)) && sy(s,1)==0 && sy(s,2)==0 && sy(s,0)>score {
+                best=s
+                score=sy(s,0)
+            }
+        }
+        if best<0 { break }
+        ss(best,1,k)
+        remember(25000+k,best)
+        count+=1
+    }
+    remember(30003,count)
+}
+fn lspill() {
+    off=lookup(30006)
+    remember(30006,off+8)
+    return 0-off-1
+}
+fn lalloc(f,frame) {
+    lhome(f)
+    // register saves, phi edge slots, and the outgoing integer argument area.
+    off=frame+lookup(30003)*8
+    remember(30004,frame)
+    remember(30012,off)
+    off+=lookup(30002)*8
+    remember(30014,off)
+    remember(30006,off+64)
+    limit=17
+    if lookup(0)==120 { limit=16 }
+    if lookup(0)==119 { limit=14 }
+    for r in 11..limit+1 { remember(25200+r,0) }
+    for i in 1..lookup(30000)+1 {
+        op=li(i,0)
+        if !lresult(op) || op==1 || li(i,5)==0 { continue }
+        end=li(i,4)
+        if li(i,7)>0 { ls(i,6,lspill()) continue }
+        loc=0
+        if op==2 {
+            s=li(i,1)
+            loc=sy(s,1)
+            if loc {
+                // Coalesce the SSA load with its non-escaping register home
+                // only while that home retains this value.
+                for n in i+1..end {
+                    if li(n,0)==3 && li(n,1)==s { loc=0 break }
+                }
+            }
+        }
+        if loc==0 && li(i,5)==1 && end==i+1 && li(end,0)==3 {
+            // Coalesce a one-use producer directly with its destination.
+            loc=sy(li(end,1),1)
+        }
+        if loc==0 {
+            across=0
+            for j in i+1..end {
+                if li(j,0)==5 || li(j,0)==11 || li(j,0)==20 { across=1 break }
+            }
+            if !across {
+                for r in 11..limit+1 {
+                    old=lookup(25200+r)
+                    if old==0 || li(old,4)<i {
+                        loc=r
+                        remember(25200+r,i)
+                        break
+                    }
+                }
+            }
+            if loc==0 { loc=lspill() }
+        }
+        ls(i,6,loc)
+    }
+    remember(30005,(lookup(30006)+15)/16*16)
+}
+fn lread(v,scratch) {
+    if li(v,0)==1 {
+        d=ltmp(scratch)
+        show("LinImm |,~\n",d,li(v,1),0)
+        return d
+    }
+    loc=li(v,6)
+    if loc>0 { return lr(loc) }
+    d=ltmp(scratch)
+    lreload(d,0-loc-1)
+    return d
+}
+fn ldest(v) {
+    loc=li(v,6)
+    if loc>0 { return lr(loc) }
+    return ltmp(0)
+}
+fn lfinish(v,d) {
+    loc=li(v,6)
+    if loc<0 { lsave(d,0-loc-1) }
+}
+fn lhelper(h) {
+    if h==1 { return "vec" }
+    if h==2 { return "push" }
+    if h==3 { return "get" }
+    if h==4 { return "free" }
+    if h==5 { return "destroy" }
+    if h==8 { return "map_str_get" }
+    if h==9 { return "smap_str_get" }
+    if h==10 { return "map_get" }
+    if h==11 { return "smap_get" }
+    if h==12 { return "strlen" }
+    if h==13 { return "map_len" }
+    if h==14 { return "length" }
+    if h==15 { return "pop" }
+    if h==16 { return "argc" }
+    if h==17 { return "argv" }
+    if h==18 { return "args" }
+    if h==19 { return "char_at" }
+    if h==20 { return "itos" }
+    if h==21 { return "str_find" }
+    if h==22 { return "read" }
+    if h==23 { return "readline" }
+    if h==24 { return "map_new" }
+    if h==25 { return "smap_new" }
+    if h==26 { return "smap_has" }
+    if h==27 { return "map_has" }
+    if h==28 { return "substr" }
+    if h==29 { return "slice" }
+    if h==30 { return "strdup" }
+    if h==31 { return "copy" }
+    if h==32 { return "int" }
+    if h==33 { return "str" }
+    if h==34 { return "newline" }
+    if h==35 { return "map_set" }
+    if h==36 { return "smap_set" }
+    if h==37 { return "set" }
+    if h==38 { return "write" }
+    if h==40 { return "char" }
+    if h==41 { return "uint" }
+    if h==42 { return "concat" }
+    if h==43 { return "equal" }
+    if h==44 { return "unequal" }
+    if h==45 { return "strcmp" }
+    if h==46 { return "float" }
+    return "write_bytes"
+}
+fn lemit(i) {
+    op=li(i,0)
+    a=li(i,1)
+    b=li(i,2)
+    c=li(i,3)
+    if op==0 || op==1 { return 0 }
+    if op==19 {
+        remember(30017,a)
+        remember(30018,b)
+        remember(30019,c)
+        remember(30021,0)
+        remember(30022,0)
+        return 0
+    }
+    d=ldest(i)
+    if op==22 { lsave(lread(a,1),lookup(30014)+24) remember(30021,1) return 0 }
+    if op==23 { lsave(lread(a,1),lookup(30014)+32) remember(30022,1) return 0 }
+    if op==20 {
+        base=lookup(30014)
+        lsave(lread(a,1),base)
+        lsave(lread(b,1),base+8)
+        lsave(lread(c,1),base+16)
+        reduction=lookup(30019)
+        header=fresh()
+        tail=fresh()
+        done=fresh()
+        show("LinRedInit ~,~\n",base,reduction,0)
+        if lookup(30021) { show("LinRedArray ~\n",base+24,0,0) }
+        if lookup(30022) { show("LinRedCapture ~\n",base+32,0,0) }
+        remember(30020,0)
+        show("LinRedHead ~,~\n",header,tail,0)
+        for lane in 0..4 {
+            show("LinRedIndex ~\n",lane*2,0,0)
+            lvec_emit(lookup(30017),lookup(30018),1)
+            show("LinRedAcc ~,~\n",lane,reduction,0)
+        }
+        show("LinRedNext ~\n",header,0,0)
+        show("LinRedTailInit ~,~\n",tail,reduction,0)
+        remain=fresh()
+        show("LinRedTailHead ~,~\n",remain,done,0)
+        show("LinRedIndex 0\n",0,0,0)
+        remember(30020,1)
+        lvec_emit(lookup(30017),lookup(30018),1)
+        show("LinRedTailAcc ~,~\n",reduction,remain,0)
+        show("LinRedEnd ~,~\n",done,base,0)
+        lreload(d,base)
+    }
+    if op==21 { lreload(d,lookup(30014)+8) }
+    if op==24 { show("Vloadenv\n",0,0,0) lmove(d,ltmp(0)) }
+    if op==2 {
+        r=sy(a,1)
+        if r { lmove(d,lr(r)) }
+        else if atword(8,a)==0 {
+            show("LinGload |,~\n",d,place(a),0)
+        } else { lreload(d,place(a)) }
+    }
+    if op==3 {
+        v=lread(b,1)
+        r=sy(a,1)
+        if r { lmove(lr(r),v) }
+        else if atword(8,a)==0 {
+            show("LinGstore |,~\n",v,place(a),0)
+        } else { lsave(v,place(a)) }
+    }
+    if op==4 {
+        l=lread(b,1)
+        imm=li(c,1)
+        if li(c,0)==1 && ((imm>=0 && imm<=4095 && (a==1 || a==2)) || (imm>=0 && imm<64 && (a==15 || a==16))) {
+            show("LinBinImm ~,|,|,",a,d,l)
+            show("~\n",imm,0,0)
+        } else {
+            right=lread(c,2)
+            show("LinBin ~,|,|,",a,d,l)
+            show("|\n",right,0,0)
+        }
+    }
+    if op==6 { lsave(lread(b,1),lookup(30014)+a*8) }
+    if op==5 || op==11 {
+        if op==11 && a==46 {
+            show("LinFArg 0,~\n",lookup(30014),0,0)
+        } else {
+            for j in 0..b { show("LinArg ~,~\n",j,lookup(30014)+j*8,0) }
+        }
+        if op==5 { show("Vcall ^,0,0\n",a,0,0) }
+        else if a==3 { show("LinVecGet\n",0,0,0) }
+        else if a==37 { show("LinVecSet\n",0,0,0) }
+        else if a==2 { show("LinVecPush\n",0,0,0) }
+        else if a==14 { show("LinVecLength\n",0,0,0) }
+        else { show("Vcall voidrt_|,0,0\n",lhelper(a),0,0) }
+        if li(i,5)>0 { lmove(d,ltmp(0)) }
+    }
+    if op==7 { show("Lv~:\n",a,0,0) }
+    if op==8 { show("LinBranch |,~,~\n",lread(a,1),b,c) }
+    if op==9 { show("Vjump ~\n",a,0,0) }
+    if op==10 {
+        lmove(ltmp(0),lread(a,1))
+        show("Vjump ~\n",lookup(3),0,0)
+    }
+    if op==12 { lsave(lread(b,1),lookup(30012)+a*8) }
+    if op==13 { lreload(d,lookup(30012)+a*8) }
+    if op==14 { show("LinMemLoad |,|,~\n",d,lread(a,1),b) }
+    if op==15 { show("LinMemStore |,|,~\n",lread(a,1),lread(b,2),c) }
+    if op==16 { show("LinString |,~\n",d,a,0) }
+    if op==17 {
+        if atword(8,a)==0 { show("LinGaddr |,~\n",d,place(a),0) }
+        else { show("LinAddr |,~\n",d,place(a),0) }
+    }
+    if op==18 { show("LinBool |,|\n",d,lread(a,1),0) }
+    if op==25 { show("LinWidth |,|,~\n",d,lread(a,1),b) }
+    if op==26 {
+        l=lread(b,1)
+        right=lread(c,2)
+        show("LinUBin ~,|,|,",a,d,l)
+        show("|\n",right,0,0)
+    }
+    if op==27 {
+        l=lread(b,1)
+        right=lread(c,2)
+        show("LinFBin ~,|,|,",a,d,l)
+        show("|\n",right,0,0)
+    }
+    if op==28 { show("LinItof |,|\n",d,lread(a,1),0) }
+    if op==29 { show("LinFtoi |,|\n",d,lread(a,1),0) }
+    if op==30 { show("LinFsqrt |,|\n",d,lread(a,1),0) }
+    if lresult(op) { lfinish(i,d) }
+    return 0
+}
+fn lin_routine(f,frame) {
+    if lookup(30013) || lookup(590) { return 0 }
+    if f>=0 {
+        limit=8
+        if lookup(0)==120 { limit=6 }
+        if lookup(0)==119 { limit=4 }
+        if atword(4,f)>limit || !lsig_int(atword(5,f)) { return 0 }
+        for j in 0..atword(4,f) {
+            if !lsig_int(atword(7,atword(6,atword(3,f)+j))) { return 0 }
+        }
+    }
+    for s in 0..extent(8)/8 {
+        ss(s,0,0)
+        ss(s,1,0)
+        ss(s,2,0)
+    }
+    remember(30000,0)
+    remember(30002,0)
+    remember(30008,0)
+    remember(30009,1)
+    remember(30010,1)
+    remember(30011,0)
+    remember(30016,1)
+    remember(30025,0)
+    remember(30026,f)
+    remember(30028,0)
+    remember(30029,0)
+    for j in 0..extent(1) {
+        if atbyte(1,j)==0 { remember(30016,0) }
+    }
+    if f==-1 { lstmts(lookup(1)) }
+    else { lstmts(atword(2,f)) }
+    if !lookup(30009) { return 0 }
+    le(10,lc(0),0,0)
+    total_ir=lookup(30000)
+    if f>=0 && f<1024 {
+        // Detect pure O(1)/O(log N) closed-form reduction callbacks for S6 fusion.
+        pure_fast=0
+        if atword(4,f)==1 && lookup(30028)==1 && lookup(30029)==0 {
+            pure_fast=1
+            for pi in 1..total_ir+1 {
+                pop=li(pi,0)
+                if pop==5 || pop==11 || pop==15 || pop==20 { pure_fast=0 break }
+                if pop==3 && atword(8,li(pi,1))==0 { pure_fast=0 break }
+            }
+        }
+        remember(34000+f,pure_fast)
+        // Detect parallel_sum(shards, cb) semantically (2 args: int, closure; calls 3-arg extern).
+        if atword(4,f)==2 && paramtype(f,0)==1 && paramtype(f,1)==7 {
+            for pi in 1..total_ir+1 {
+                if li(pi,0)==5 && li(pi,2)==3 && atbyte(1,li(pi,1)) {
+                    remember(30030,f)
+                    break
+                }
+            }
+        }
+    }
+    if total_ir>0 && total_ir<=1024 {
+        lcfg_dominators(total_ir)
+        lmem2reg(f,total_ir)
+        lgvn(total_ir)
+        lsccp(total_ir)
+    }
+    luses()
+    llicm()
+    lalloc(f,frame)
+    total=lookup(30005)
+    if f==-1 { show("LinBegin main,~\n",total,0,0) }
+    else { show("LinBegin ^,~\n",f,total,0) }
+    for r in 1..lookup(30003)+1 { lsave(lr(r),frame+(r-1)*8) }
+    if f==-1 {
+        if lookup(594) { show("Vinitargs\n",0,0,0) }
+        for r in 1..lookup(30003)+1 { show("LinImm |,0\n",lr(r),0,0) }
+    } else {
+        if lookup(594) && mainname(f) { show("Vinitargs\n",0,0,0) }
+        for j in 0..atword(4,f) {
+            slot=atword(6,atword(3,f)+j)
+            show("Vin ~,~,~\n",j,place(slot),total)
+        }
+        for j in 0..atword(4,f) {
+            slot=atword(6,atword(3,f)+j)
+            r=sy(slot,1)
+            if r { lreload(lr(r),place(slot)) }
+        }
+    }
+    for i in 1..lookup(30000)+1 {
+        if li(i,0)==7 {
+            for j in i+1..lookup(30000)+1 { if li(j,7)==i { lemit(j) } }
+        }
+        if li(i,7)==0 { lemit(i) }
+    }
+    show("Lv~:\n",lookup(3),0,0)
+    for r in 1..lookup(30003)+1 { lreload(lr(r),frame+(r-1)*8) }
+    show("LinEnd ~\n",total,0,0)
+    return 1
+}
+// @end03

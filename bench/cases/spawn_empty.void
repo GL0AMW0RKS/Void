@@ -1,0 +1,3 @@
+import std.thread
+fn empty(n: int) -> int { return 0 }
+print(parallel_sum(4, empty))

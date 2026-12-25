@@ -1,0 +1,5 @@
+import std.thread
+fn empty(n: int) -> int { return 0 }
+total: int = 0
+for i in 0..1000 { total += parallel_sum(4, empty) }
+print(total)

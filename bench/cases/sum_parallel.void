@@ -1,0 +1,9 @@
+import std.thread
+fn shard(n: int) -> int {
+    start: int = n * 5000000
+    end: int = start + 5000000
+    total: int = 0
+    for i in start..end { total += (i ^ (i >> 3)) }
+    return total
+}
+print(parallel_sum(4, shard))

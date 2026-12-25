@@ -8,6 +8,7 @@ win_store_name db "atomic_store",0
 win_add_name db "atomic_add",0
 win_cas_name db "atomic_cas",0
 win_entry_name db "win_worker_address",0
+win_apply_name db "win_apply",0
 win_root_name db "vos_root",0
 win_ctl_name db "vos_ctl",0
 section .bss
@@ -33,6 +34,9 @@ win_cas:     mov rax,rdx
              sete al
              movzx eax,al
              ret
+win_apply:   mov r11,rcx
+             mov rcx,rdx
+             jmp [r11+8]
 win_entry:
     lea rax,[rel .worker]
     ret
@@ -150,6 +154,7 @@ win_init_externals:
     shl r12,6
     add r12,function_name_storage
     win_match win_entry_name,.thread
+    win_match win_apply_name,.next
     win_match win_ctl_name,.thread
     win_match win_root_name,.next
     win_match win_add_name,.next
@@ -216,6 +221,7 @@ win_emit_external:
     win_match win_ctl_name,.ctl
     win_match win_root_name,.root
     win_match win_entry_name,.worker
+    win_match win_apply_name,.apply
     surface_fragment win_frame,win_frame_end
     mov r12d,4
     mov rax,[current_param_counts_ptr]
@@ -256,7 +262,10 @@ win_emit_external:
     surface_fragment win_add,win_cas
     jmp .done
 .cas:
-    surface_fragment win_cas,win_entry
+    surface_fragment win_cas,win_apply
+    jmp .done
+.apply:
+    surface_fragment win_apply,win_entry
     jmp .done
 .ctl:
     surface_fragment win_get_ctl,win_load

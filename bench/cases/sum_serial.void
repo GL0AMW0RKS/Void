@@ -1,0 +1,6 @@
+fn sum(start: int, end: int) -> int {
+    total: int = 0
+    for i in start..end { total += (i ^ (i >> 3)) }
+    return total
+}
+print(sum(0, 20000000))

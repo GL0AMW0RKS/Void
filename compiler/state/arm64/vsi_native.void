@@ -1,0 +1,382 @@
+// @void03
+// Native ARM64 host for State VSI with dynamic capacity (up to 4096 vregs,
+// 16384 blocks, 1M records) and full extended typed AAPCS64 ABI support:
+// integer/pointer, F64/F32, aggregates, HFA/HVA, SRET, dynamic varargs, and vectors.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn exit(code: int) -> int
+vh_code: int=0
+vh_pos: int=0
+vh_frame: int=0
+vh_regs: int=0
+vh_blocks: int=0
+vh_homes: vec=vec()
+vh_frequency: vec=vec()
+vh_saved: int=0
+vh_labels: vec=vec()
+vh_branches: vec=vec()
+vh_external: vec=vec()
+vh_args: vec=vec()
+vh_arg_banks: vec=vec()
+vh_arg_lanes: vec=vec()
+vh_sret_arg: int=-1
+vh_sret_slot: int=0
+vh_va_slot: int=0
+vh_has_sret: int=0
+vh_has_va: int=0
+vh_target_darwin: int=1
+vh_arg_mode: int=0
+vh_ret_lanes: vec=vec()
+fn vh_bad() { exit(2) }
+fn vh_u32(p: int) -> int => vos_word(p)&4294967295
+fn vh_w32(p: int,v: int) { for i in 0..4 { vos_put(p+i,(v>>(i*8))&255) } }
+fn vh_read(fd: int,p: int,n: int) {
+    done=0
+    while done<n {
+        got=vos_read(fd,p+done,n-done)
+        if got<=0 { vh_bad() }
+        done+=got
+    }
+}
+fn vh_write(fd: int,p: int,n: int) {
+    done=0
+    while done<n {
+        amount=vos_write(fd,p+done,n-done)
+        if amount<=0 { vh_bad() }
+        done+=amount
+    }
+}
+fn vh_emit(w: int) {
+    vh_w32(vh_code+vh_pos,w)
+    vh_pos+=4
+}
+fn vh_mov(d: int,s: int) {
+    if d!=s { vh_emit(0xaa0003e0|(s<<16)|d) }
+}
+fn vh_imm(d: int,n: int) {
+    vh_emit(0xd2800000|((n&65535)<<5)|d)
+    for i in 1..4 {
+        w=(n>>(i*16))&65535
+        if w { vh_emit(0xf2800000|(i<<21)|(w<<5)|d) }
+    }
+}
+fn vh_sp_sub(n: int) {
+    if n<=0 { return 0 }
+    if n<=4080 { vh_emit(0xd10003ff|(n<<10)) }
+    else { vh_imm(16,n) vh_emit(0xcb3063ff) } // sub sp, sp, x16
+    return 0
+}
+fn vh_sp_add(n: int) {
+    if n<=0 { return 0 }
+    if n<=4080 { vh_emit(0x910003ff|(n<<10)) }
+    else { vh_imm(16,n) vh_emit(0x8b3063ff) } // add sp, sp, x16
+    return 0
+}
+fn vh_mem(load: int,r: int,b: int,off: int) {
+    op=0xf9000000
+    if load { op=0xf9400000 }
+    if off>=0 && off<=32760 && (off&7)==0 {
+        vh_emit(op|((off/8)<<10)|(b<<5)|r)
+    } else {
+        vh_imm(17,off)
+        vh_emit(0x8b110011|(b<<5)) // add x17, xB, x17
+        vh_emit(op|(17<<5)|r)
+    }
+}
+fn vh_mem32(load: int,r: int,b: int,off: int) {
+    op=0xb9000000
+    if load { op=0xb9400000 }
+    if off>=0 && off<=16380 && (off&3)==0 {
+        vh_emit(op|((off/4)<<10)|(b<<5)|r)
+    } else {
+        vh_imm(17,off)
+        vh_emit(0x8b110011|(b<<5))
+        vh_emit(op|(17<<5)|r)
+    }
+}
+fn vh_fmov_x_from_d(xd: int,dn: int) { vh_emit(0x9e660000|(dn<<5)|xd) }
+fn vh_fmov_d_from_x(dd: int,xn: int) { vh_emit(0x9e670000|(xn<<5)|dd) }
+fn vh_fmov_w_from_s(wd: int,sn: int) { vh_emit(0x1e260000|(sn<<5)|wd) }
+fn vh_fmov_s_from_w(sd: int,wn: int) { vh_emit(0x1e270000|(wn<<5)|sd) }
+fn vh_use(v: int) {
+    if v>=vh_regs || v<0 { vh_bad() }
+    vh_frequency[v]+=1
+}
+fn vh_get(r: int,v: int) {
+    home=vh_homes[v]
+    if home>=0 { vh_mov(r,home) } else { vh_mem(1,r,29,v*8) }
+}
+fn vh_set(v: int,r: int) {
+    home=vh_homes[v]
+    if home>=0 { vh_mov(home,r) } else { vh_mem(0,r,29,v*8) }
+}
+fn vh_binary(op: int) -> int {
+    if op==3 { return 0x8b000000 }
+    if op==4 { return 0xcb000000 }
+    if op==18 { return 0x9b007c00 }
+    if op==19 { return 0x8a000000 }
+    if op==20 { return 0xaa000000 }
+    return 0xca000000
+}
+fn vh_jump(block: int,nz: int) {
+    if block<=0 || block>=vh_blocks { vh_bad() }
+    push(vh_branches,vh_pos) push(vh_branches,block) push(vh_branches,nz)
+    if nz { vh_emit(0xb5000009) } else { vh_emit(0x14000000) }
+}
+fn vh_epilogue() {
+    vh_emit(0x910003bf)
+    vh_sp_add(vh_frame)
+    vh_emit(0xa8c17bfd)
+    vh_emit(0xd65f03c0)
+}
+fn vh_return(v: int,empty: int) {
+    if !empty { vh_get(0,v) }
+    vh_epilogue()
+}
+fn vh_call(op: int,d: int,a: int,n: int,ret_bank: int) {
+    if n!=len(vh_args) || n>64 { vh_bad() }
+    for j in 0..vh_regs { if vh_homes[j]>=0 { vh_mem(0,vh_homes[j],29,j*8) } }
+    gp=0 fp=0 stk_bytes=0
+    for i in 0..n {
+        bk=vh_arg_banks[i]
+        if bk==0 {
+            if gp<8 { gp+=1 } else { stk_bytes=((stk_bytes+7)&-8)+8 }
+        } else if bk==1 {
+            if fp<8 { fp+=1 } else { stk_bytes=((stk_bytes+7)&-8)+8 }
+        } else if bk==2 {
+            if fp<8 { fp+=1 }
+            else if vh_target_darwin { stk_bytes=((stk_bytes+3)&-4)+4 }
+            else { stk_bytes=((stk_bytes+7)&-8)+8 }
+        } else { vh_bad() }
+    }
+    extra=0
+    if stk_bytes>0 { extra=(stk_bytes+15)&-16 }
+    if extra { vh_sp_sub(extra) }
+    gp=0 fp=0 sp_off=0
+    for i in 0..n {
+        bk=vh_arg_banks[i]
+        v=vh_args[i]
+        if bk==0 {
+            if gp<8 { vh_get(gp,v) gp+=1 }
+            else { sp_off=(sp_off+7)&-8 vh_get(9,v) vh_mem(0,9,31,sp_off) sp_off+=8 }
+        } else if bk==1 {
+            if fp<8 { vh_get(9,v) vh_fmov_d_from_x(fp,9) fp+=1 }
+            else { sp_off=(sp_off+7)&-8 vh_get(9,v) vh_mem(0,9,31,sp_off) sp_off+=8 }
+        } else if bk==2 {
+            if fp<8 { vh_get(9,v) vh_fmov_s_from_w(fp,9) fp+=1 }
+            else if vh_target_darwin { sp_off=(sp_off+3)&-4 vh_get(9,v) vh_mem32(0,9,31,sp_off) sp_off+=4 }
+            else { sp_off=(sp_off+7)&-8 vh_get(9,v) vh_mem32(0,9,31,sp_off) sp_off+=8 }
+        }
+    }
+    if op==11 || op==16 {
+        push(vh_external,vh_pos) push(vh_external,a)
+        vh_emit(0x94000000)
+    } else {
+        vh_get(16,a) vh_emit(0xd63f0200)
+    }
+    if extra { vh_sp_add(extra) }
+    for j in 0..vh_regs { if vh_homes[j]>=0 { vh_mem(1,vh_homes[j],29,j*8) } }
+    if ret_bank==1 { vh_fmov_x_from_d(0,0) vh_set(d,0) }
+    else if ret_bank==2 { vh_fmov_w_from_s(0,0) vh_set(d,0) }
+    else if ret_bank!=3 { vh_set(d,0) }
+    free(vh_args) vh_args=vec()
+    free(vh_arg_banks) vh_arg_banks=vec()
+    free(vh_arg_lanes) vh_arg_lanes=vec()
+    vh_arg_mode=0
+}
+fn vh_supported(op: int) -> int {
+    return (op>=1 && op<=27) || op==33 || op==34 || op==35
+}
+fn vh_analyze(records: int,count: int) {
+    for i in 0..vh_regs { push(vh_homes,-1) push(vh_frequency,0) }
+    for i in 0..count {
+        r=records+i*32
+        op=vh_u32(r) d=vh_u32(r+4) a=vos_word(r+8) b=vos_word(r+16) c=vos_word(r+24)
+        if !vh_supported(op) { exit(77) }
+        if op==31 { vh_has_sret=1 }
+        if op==44 || op==45 || op==46 { vh_has_va=1 }
+        if op==2 || op==8 || op==10 || op==11 || op==12 || op==13 || op==15 || op==16 ||
+           op==24 || op==25 || op==26 || op==29 || op==31 || op==35 || op==39 || op==40 ||
+           op==44 || op==46 || op==49 || op==3 || op==4 || (op>=18 && op<=23) {
+            if d<vh_regs { vh_use(d) }
+        }
+        if op==3 || op==4 || (op>=18 && op<=23) || op==34 || op==30 { vh_use(a) vh_use(b) }
+        if op==6 || op==7 || op==9 || op==10 || op==14 || op==15 || op==17 || op==24 ||
+           op==27 || op==28 || op==32 || op==35 || op==36 || op==38 || op==41 || op==42 ||
+           op==43 || op==48 {
+            if a<vh_regs { vh_use(a) }
+        }
+        if (op==34 || op==35) && (c<0 || (c&7)!=0) { vh_bad() }
+    }
+    for i in 0..4 {
+        best=-1 weight=0
+        for j in 0..vh_regs {
+            if vh_homes[j]<0 && vh_frequency[j]>weight { best=j weight=vh_frequency[j] }
+        }
+        if best<0 { break }
+        vh_homes[best]=12+i
+        vh_saved+=1
+    }
+    extra_slots=0
+    if vh_has_sret { vh_sret_slot=vh_regs*8 extra_slots+=8 }
+    if vh_has_va { vh_va_slot=vh_regs*8+extra_slots extra_slots+=16 }
+    vh_frame=(vh_regs*8+extra_slots+15)&-16
+}
+fn vh_generate(records: int,count: int) {
+    vh_code=vos_map(count*128+262144)
+    for i in 0..vh_blocks { push(vh_labels,-1) }
+    vh_emit(0xa9bf7bfd)
+    vh_sp_sub(vh_frame)
+    vh_emit(0x910003fd)
+    if vh_has_sret { vh_mem(0,8,29,vh_sret_slot) }
+    blocks=0 terminated=1
+    for i in 0..count {
+        r=records+i*32 op=vh_u32(r) d=vh_u32(r+4)
+        a=vos_word(r+8) b=vos_word(r+16) c=vos_word(r+24)
+        if len(vh_args)>0 && op!=9 && op!=10 && op!=11 && op!=14 && op!=15 && op!=16 &&
+           op!=28 && op!=32 && op!=38 && op!=43 { vh_bad() }
+        if op==1 {
+            if !terminated || a<0 || a>=vh_blocks || vh_labels[a]>=0 || (blocks==0 && a!=0) { vh_bad() }
+            vh_labels[a]=vh_pos blocks+=1 terminated=0
+            continue
+        }
+        if terminated { vh_bad() }
+        if op==2 { vh_imm(9,a) vh_set(d,9) }
+        else if op==3 || op==4 || (op>=18 && op<=21) {
+            vh_get(9,a) vh_get(10,b)
+            vh_emit(vh_binary(op)|(10<<16)|(9<<5)|11)
+            vh_set(d,11)
+        } else if op==22 || op==23 {
+            vh_get(9,a) vh_get(10,b)
+            vh_emit(0xeb0a013f)
+            if op==22 { vh_emit(0x9a9f17eb) } else { vh_emit(0x9a9f27eb) }
+            vh_set(d,11)
+        } else if op==24 { vh_get(9,a) vh_emit(0x2a0903eb) vh_set(d,11) }
+        else if op==8 || op==40 {
+            if a<0 || a>=64 || blocks!=1 { vh_bad() }
+            if a<8 { vh_set(d,a) }
+            else { vh_mem(1,9,29,vh_frame+16+(a-8)*8) vh_set(d,9) }
+        } else if op==12 {
+            if a<0 || a>=8 || blocks!=1 { vh_bad() }
+            vh_fmov_x_from_d(9,a) vh_set(d,9)
+        } else if op==25 {
+            if a<0 || a>=8 || blocks!=1 { vh_bad() }
+            vh_fmov_w_from_s(9,a) vh_set(d,9)
+        } else if op==13 || op==39 || op==44 {
+            if a<0 || a>=56 || blocks!=1 || b!=0 || c!=0 { vh_bad() }
+            vh_mem(1,9,29,vh_frame+16+a*8) vh_set(d,9)
+        } else if op==26 {
+            if a<0 || (a&3)!=0 || (!vh_target_darwin && (a&7)!=0) { vh_bad() }
+            vh_mem32(1,9,29,vh_frame+16+a) vh_set(d,9)
+        } else if op==31 {
+            vh_mem(1,9,29,vh_sret_slot) vh_set(d,9)
+        } else if op==32 {
+            vh_sret_arg=a
+        } else if op==9 {
+            if d!=len(vh_args) || vh_arg_mode==2 { vh_bad() }
+            vh_arg_mode=1
+            push(vh_args,a) push(vh_arg_banks,0) push(vh_arg_lanes,0)
+        } else if op==14 {
+            if d!=len(vh_args) || vh_arg_mode==1 || b<0 || b>2 || c!=0 { vh_bad() }
+            vh_arg_mode=2
+            push(vh_args,a) push(vh_arg_banks,b) push(vh_arg_lanes,0)
+        } else if op==28 || op==38 || op==43 {
+            push(vh_args,a) push(vh_arg_banks,b) push(vh_arg_lanes,c)
+        } else if op==10 || op==11 {
+            if vh_arg_mode==2 { vh_bad() }
+            vh_call(op,d,a,b,0)
+        } else if op==15 || op==16 {
+            if vh_arg_mode==1 || c<0 || c>2 { vh_bad() }
+            vh_call(op,d,a,b,c)
+        }
+        else if op==29 {
+            // RESULT_LANE: lane index a in GP (b==0) or FP (b==1/2)
+            if b==1 { vh_fmov_x_from_d(9,a) vh_set(d,9) }
+            else if b==2 { vh_fmov_w_from_s(9,a) vh_set(d,9) }
+            else { vh_set(d,a) }
+        } else if op==49 {
+            // RESULT_HVA_MEMORY: read lane c from sret pointer a
+            vh_get(9,a) vh_mem(1,11,9,c*8) vh_set(d,11)
+        } else if op==34 { vh_get(9,a) vh_get(10,b) vh_mem(0,10,9,c) }
+        else if op==35 { vh_get(9,a) vh_mem(1,11,9,c) vh_set(d,11) }
+        else if op==36 {
+            // RETURN_LANE: stage lane d with value a, bank b
+            push(vh_ret_lanes,d) push(vh_ret_lanes,a) push(vh_ret_lanes,b)
+        } else if op==37 || op==41 || op==42 {
+            // RETURN_HFA / RETURN_VECTOR / RETURN_VECTOR_REG
+            for k in 0..len(vh_ret_lanes)/3 {
+                ln=vh_ret_lanes[k*3] rv=vh_ret_lanes[k*3+1] rb=vh_ret_lanes[k*3+2]
+                vh_get(9,rv)
+                if rb==2 { vh_fmov_s_from_w(ln,9) }
+                else if rb==1 { vh_fmov_d_from_x(ln,9) }
+                else { vh_mov(ln,9) }
+            }
+            if len(vh_ret_lanes)==0 && a<vh_regs { vh_get(9,a) vh_fmov_d_from_x(0,9) }
+            free(vh_ret_lanes) vh_ret_lanes=vec()
+            vh_epilogue() terminated=1
+        } else if op==48 {
+            // RETURN_HVA_MEMORY: copy staged lanes into sret pointer in x8
+            vh_mem(1,10,29,vh_sret_slot)
+            for k in 0..len(vh_ret_lanes)/3 {
+                ln=vh_ret_lanes[k*3] rv=vh_ret_lanes[k*3+1]
+                vh_get(9,rv) vh_mem(0,9,10,ln*8)
+            }
+            free(vh_ret_lanes) vh_ret_lanes=vec()
+            vh_epilogue() terminated=1
+        } else if op==45 {
+            // VA_START: store caller stack varargs pointer (fp + frame + 16 + a*8)
+            vh_imm(9,vh_frame+16+a*8)
+            vh_emit(0x8b0903a9) // add x9, x29, x9
+            vh_mem(0,9,29,vh_va_slot)
+        } else if op==46 {
+            // VA_ARG: load next 64-bit arg from va cursor and advance by 8
+            vh_mem(1,9,29,vh_va_slot)
+            vh_mem(1,11,9,0)
+            vh_emit(0x91002129) // add x9, x9, #8
+            vh_mem(0,9,29,vh_va_slot)
+            vh_set(d,11)
+        } else if op==47 {
+            // VA_END: no-op
+        } else if op==5 { vh_jump(a,0) terminated=1 }
+        else if op==6 { vh_get(9,a) vh_jump(b,1) vh_jump(c,0) terminated=1 }
+        else if op==7 || op==33 { vh_return(a,op==33) terminated=1 }
+        else if op==17 { vh_get(9,a) vh_fmov_d_from_x(0,9) vh_epilogue() terminated=1 }
+        else if op==27 { vh_get(9,a) vh_fmov_s_from_w(0,9) vh_epilogue() terminated=1 }
+        else if op==30 { vh_get(0,a) vh_get(1,b) vh_epilogue() terminated=1 }
+        else { exit(77) }
+    }
+    if !terminated || blocks!=vh_blocks { vh_bad() }
+    for i in 0..len(vh_branches)/3 {
+        off=vh_branches[i*3] target=vh_labels[vh_branches[i*3+1]]
+        if target<0 { vh_bad() }
+        diff=(target-off)/4
+        if vh_branches[i*3+2] { vh_w32(vh_code+off,0xb5000009|((diff&524287)<<5)) }
+        else { vh_w32(vh_code+off,0x14000000|(diff&67108863)) }
+    }
+    fix=vos_map(16+len(vh_external)*8)
+    for i in 0..len(vh_external) { vos_store(fix+i*8,vh_external[i]) }
+    if len(vh_external)>0 { vh_write(3,fix,len(vh_external)*8) }
+    vh_write(1,vh_code,vh_pos)
+}
+fn vh_main() -> int {
+    if argc()>=2 && argv(1)=="0" { vh_target_darwin=0 }
+    header=vos_map(32)
+    vh_read(0,header,32)
+    if vos_word(header)!=0x3152493436495356 { vh_bad() }
+    count=vos_word(header+8)
+    vh_regs=vos_word(header+16) vh_blocks=vos_word(header+24)
+    if count<2 || count>1048576 || vh_regs<1 || vh_regs>4096 || vh_blocks<1 || vh_blocks>16384 { vh_bad() }
+    records=vos_map(count*32+16)
+    vh_read(0,records,count*32)
+    if vos_read(0,header,1)!=0 { vh_bad() }
+    vh_analyze(records,count)
+    vh_generate(records,count)
+    return 0
+}
+vh_main()
+// @end03

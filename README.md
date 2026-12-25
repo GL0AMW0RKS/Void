@@ -34,20 +34,26 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 ## Benchmarks & Proof (Reproducible)
 
 > Performance limits and benchmark context are documented in [`docs/PERFORMANCE_CEILING.md`](docs/PERFORMANCE_CEILING.md).
-> **Measured host:** Apple M6 (arm64), macOS 27.2.1 · `voidc 1.0.0` (native Void), `rustc 1.100.0`, `go 1.27.4` (`zig` not installed on test host). Median wall-clock time across repeated runs.
+> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · voidc 1.0.0 (native Void), rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using a local installed Native ARM64 launcher.
 
-| Benchmark | Void 1.0 (`voidc`) | Rust (`rustc -O`) | Zig (`zig build-exe`) | Go (`go build`) |
-|---|---|---|---|---|
-| **Cold compile (`examples/01_hello.void`)** | `228.5 ms` | `79.4 ms` | `N/A` | `1936.3 ms` |
-| **Stripped binary size (`hello`)** | `33.8 KB` | `334.9 KB` | `N/A` | `1.51 MB` |
-| **Prime sieve (`examples/03_primes.void`)** | `3.86 ms` | `4.98 ms` | `N/A` | `3.63 ms` |
-| **Parallel sum (`std.thread`, 4 × 5M)** | `17.42 ms` | `5.85 ms` | `N/A` | `7.45 ms` |
+| Benchmark | Void | Rust | Go |
+|---|---:|---:|---:|
+| Cold compile (hello) | 7.949 ms | 56.250 ms | 29.093 ms |
+| Hot compile (hello) | 7.942 ms | 56.092 ms | 28.763 ms |
+| Process startup (hello) | 0.765 ms | 0.972 ms | 1.229 ms |
+| Primes (N=100) | 0.776 ms | 0.954 ms | 1.260 ms |
+| Prime sieve (N=10M) | 74.264 ms | 39.526 ms | 42.449 ms |
+| Serial sum (20M) | 3.668 ms | 3.194 ms | 7.059 ms |
+| Parallel sum (4×5M) | 1.951 ms | 1.785 ms | 2.967 ms |
+| Empty parallel callback (4 shards) | 0.922 ms | 1.038 ms | 1.261 ms |
+| Stripped hello size | 37168 B | 376208 B | 2330800 B |
 
 ```bash
-# Verify locally from a fresh checkout:
-voidc run examples/03_primes.void
-voidc test
+python3 bench/run.py
+VOIDC=/path/to/installed/voidc python3 bench/run.py
 ```
+
+See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
 
 ---
 

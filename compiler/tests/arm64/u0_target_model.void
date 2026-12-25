@@ -1,0 +1,29 @@
+import "../../target/spec.void"
+
+// Verify all 6 first-class target specs and data layout invariants.
+for id in 0..TARGET_COUNT() {
+    s: TargetSpec = target_spec(id)
+    if s.id != id { print("FAIL id") }
+    if s.ptr_bytes != 4 && s.ptr_bytes != 8 { print("FAIL ptr") }
+    if s.word_bits != s.ptr_bytes * 8 { print("FAIL bits") }
+    if s.simd_bytes != 16 { print("FAIL simd") }
+}
+w32: TargetSpec = target_spec(target_from_name("win32"))
+w64: TargetSpec = target_spec(target_from_name("win64"))
+lx64: TargetSpec = target_spec(target_from_name("linux-x64"))
+la64: TargetSpec = target_spec(target_from_name("linux-arm64"))
+mx64: TargetSpec = target_spec(target_from_name("mac-x64"))
+ma64: TargetSpec = target_spec(target_from_name("mac-arm64"))
+
+print(w32.ptr_bytes)
+print(w64.shadow_space)
+print(lx64.int_arg_regs)
+print(la64.callee_saved_gpr)
+print(mx64.leading_underscore)
+print(ma64.requires_codesign)
+print(target_align_frame(TARGET_WIN64(), 24))
+print(target_align_frame(TARGET_MAC_ARM64(), 24))
+print(target_symbol_name(TARGET_MAC_ARM64(), "main"))
+print(target_symbol_name(TARGET_LINUX_ARM64(), "main"))
+print(target_triple(TARGET_WIN32()))
+print(target_triple(TARGET_MAC_ARM64()))

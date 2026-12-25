@@ -1,0 +1,90 @@
+mov w0,#0
+b Lvs_exit
+Lvs_fail:
+mov w0,#1
+Lvs_exit:
+mov w25,w0
+mov sp,x29
+cbz x24,Lvs_no_free
+mov x0,x19
+bl FN(free)
+Lvs_no_free:
+mov w0,w25
+ldp x25,x26,[sp,#64]
+ldp x23,x24,[sp,#48]
+ldp x21,x22,[sp,#32]
+ldp x19,x20,[sp,#16]
+ldp x29,x30,[sp]
+add sp,sp,#256
+add sp,sp,#1,lsl #12
+ret
+// Native u32 output, no varargs ABI and no generated C.
+Lvs_print:
+stp x29,x30,[sp,#-64]!
+add x1,sp,#63
+mov w9,#10
+strb w9,[x1]
+mov w10,#1
+Lvs_print_digit:
+udiv w11,w0,w9
+msub w12,w11,w9,w0
+add w12,w12,#48
+strb w12,[x1,#-1]!
+add w10,w10,#1
+mov w0,w11
+cbnz w0,Lvs_print_digit
+str x1,[sp,#16]
+str w10,[sp,#24]
+Lvs_write:
+mov w0,w22
+ldr x1,[sp,#16]
+ldr w2,[sp,#24]
+bl FN(write)
+cmp x0,#0
+b.le Lvs_write_fail
+ldr w10,[sp,#24]
+cmp w0,w10
+b.hi Lvs_write_fail
+b.eq Lvs_write_ok
+sub w10,w10,w0
+str w10,[sp,#24]
+ldr x11,[sp,#16]
+add x11,x11,x0
+str x11,[sp,#16]
+b Lvs_write
+Lvs_write_fail:
+mov w0,#1
+b Lvs_write_exit
+Lvs_write_ok:
+mov w0,#0
+Lvs_write_exit:
+ldp x29,x30,[sp],#64
+ret
+// Dump prints each field on its own line, ordered by slot and field.
+Lvs_dump:
+stp x29,x30,[sp,#-48]!
+stp x19,x20,[sp,#16]
+stp x21,x22,[sp,#32]
+mov x22,x0
+mov x19,x2
+mov w20,w3
+mov w21,#0
+Lvs_dump_next:
+cmp w21,w20
+b.hs Lvs_dump_done
+ldr w0,[x19,w21,uxtw #2]
+bl Lvs_print
+cbnz w0,Lvs_dump_exit
+add w21,w21,#1
+b Lvs_dump_next
+Lvs_dump_done:
+mov w0,#0
+Lvs_dump_exit:
+ldp x21,x22,[sp,#32]
+ldp x19,x20,[sp,#16]
+ldp x29,x30,[sp],#48
+ret
+
+.data
+.p2align 2
+Lvs_queries:

@@ -16,7 +16,7 @@ outbuf: resb 4194304
 outpos: resq 1
 tables: resq 21
 sizes: resq 21
-state: resq 32768
+state: resq 1048576
 virend: resq 1
 vircur: resq 1
 seencnt: resq 1
@@ -27,6 +27,7 @@ extern translate
 extern expr
 global lowerexpr
 lowerexpr: jmp expr
+global lower_from_memory
 global main, die, atword, atbyte, extent, show, lookup, remember, doublebits, mainname
 main:
     cmp edi,2
@@ -38,6 +39,11 @@ main:
     mov rax,[rsi+8]
     movzx eax,byte [rax]
     mov [state],rax
+    mov rax,[rsi+8]
+    cmp byte [rax+1],'0'
+    sete al
+    movzx eax,al
+    mov [state+30013*8],rax
     lea rsi,[buffer]
     mov edx,786432
 .read:
@@ -103,19 +109,36 @@ main:
 .done:
     xor eax,eax
     ret
+; rdi=checked VIR buffer, rsi=length, rdx=target mode. Same transport, no file or process.
+lower_from_memory:
+    mov rax,rdx
+    shr rax,8
+    cmp al,'0'
+    sete al
+    movzx eax,al
+    mov [state+30013*8],rax
+    and edx,255
+    mov [state],rdx
+    mov rcx,rsi
+    mov rsi,rdi
+    lea rdi,[buffer]
+    rep movsb
+    mov rsi,rdi
+    jmp main.loaded
+
 die:
     mov edi,2
     mov eax,EXIT
     syscall
     ud2
 lookup:
-    cmp rdi,32768
+    cmp rdi,1048576
     jae die
     lea rax,[state]
     mov rax,[rax+rdi*8]
     ret
 remember:
-    cmp rdi,32768
+    cmp rdi,1048576
     jae die
     lea rax,[state]
     mov [rax+rdi*8],rsi
@@ -481,4 +504,50 @@ fixedargs:
 .none:
     xor eax,eax
 .ret:
+    ret
+
+; Names of the runtime's existing leaf memory routines. The IR only inlines
+; the access operations in the runtime translation unit (vrt_alloc marker).
+global lin_primitive
+lin_primitive:
+    shl rdi,6
+    add rdi,[tables]
+    mov rax,[rdi]
+    mov rdx,0x007465675f736f76 ; vos_get
+    cmp rax,rdx
+    je .get
+    mov rdx,0x64726f775f736f76 ; vos_word
+    cmp rax,rdx
+    jne .store
+    cmp byte [rdi+8],0
+    jne .none
+    mov eax,2
+    ret
+.store:
+    mov rdx,0x726f74735f736f76 ; vos_stor
+    cmp rax,rdx
+    jne .put
+    cmp word [rdi+8],0x0065
+    jne .none
+    mov eax,3
+    ret
+.put:
+    mov rdx,0x007475705f736f76 ; vos_put
+    cmp rax,rdx
+    jne .marker
+    mov eax,4
+    ret
+.marker:
+    mov rdx,0x6f6c6c615f747276 ; vrt_allo
+    cmp rax,rdx
+    jne .none
+    cmp word [rdi+8],0x0063
+    jne .none
+    mov eax,5
+    ret
+.get:
+    mov eax,1
+    ret
+.none:
+    xor eax,eax
     ret

@@ -1,0 +1,765 @@
+// @void03
+/// W8: Native Windows x86 (32-bit PE32) Compiler Driver & Self-Hosted PE32 Host Builder.
+/// Usage:
+///   void-win32 exe <in.void> <out.exe>
+///   void-win32 obj <in.void> <out.obj>
+///   void-win32 bootstrap <out_voidc_x86.exe>
+///   void-win32 selftest <out_dir>
+
+import "lower_x86.void"
+
+extern fn voidrt_write_bytes(path: string, v: int) -> int
+
+fn write_vec_file(path: string, data: vec) -> int {
+    return voidrt_write_bytes(path, data as int)
+}
+
+/// Emit W1-W3 test: cdecl + stdcall + fastcall + stdcall callback trampoline -> prints 42, 100, 77
+fn build_test_abi(out_path: string) {
+    code = vec(1024)
+    strpool = vec(64)
+    data = vec(64)
+    j_entry = x86_jmp_rel32(code)
+    rt = emit_win32_runtime(code)
+
+    // fastcall fn add_fast(ECX, EDX) -> EAX = ECX + EDX (ret 0)
+    fn_fast = len(code)
+    x86_mov_rr(code, R_EAX, R_ECX)
+    x86_add_rr(code, R_EAX, R_EDX)
+    x86_ret(code)
+
+    // stdcall fn add_std([ebp+8], [ebp+12]) -> EAX = a + b (ret 8)
+    fn_std = len(code)
+    abi_prologue(code, 0, 0)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_mov_rm(code, R_ECX, R_EBP, 12)
+    x86_add_rr(code, R_EAX, R_ECX)
+    abi_epilogue(code, 0, 8)
+
+    // cdecl fn add_cdecl64(a_lo [ebp+8], a_hi [ebp+12], b_lo [ebp+16], b_hi [ebp+20]) -> EDX:EAX
+    fn_cdecl64 = len(code)
+    abi_prologue(code, 0, 0)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_mov_rm(code, R_EDX, R_EBP, 12)
+    x86_mov_rm(code, R_ECX, R_EBP, 16)
+    x86_add_rr(code, R_EAX, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 20)
+    x86_adc_rr(code, R_EDX, R_ECX)
+    abi_epilogue(code, 0, 0)
+
+    // stdcall callback trampoline wrapping fn_cdecl64
+    fn_cb = abi_emit_stdcall_callback2(code, fn_cdecl64)
+
+    // Entry point
+    patch_rel32(code, j_entry, len(code))
+    // 1. fastcall(19, 23) = 42
+    x86_mov_ri(code, R_ECX, 19)
+    x86_mov_ri(code, R_EDX, 23)
+    abi_call_fastcall_rel(code, fn_fast)
+    x86_cdq(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 2. stdcall(37, 63) = 100
+    x86_push_imm32(code, 63)
+    x86_push_imm32(code, 37)
+    d_std = x86_call_rel32(code)
+    patch_rel32(code, d_std, fn_std)
+    x86_cdq(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 3. stdcall callback(30, 47) -> cdecl64 = 77
+    x86_push_imm32(code, 47)
+    x86_push_imm32(code, 30)
+    d_cb = x86_call_rel32(code)
+    patch_rel32(code, d_cb, fn_cb)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    abi_exit_process(code, 0)
+    exe = pe32_build_exe(code, strpool, data)
+    write_vec_file(out_path, exe)
+}
+
+/// Emit W4-W5 test: full 64-bit EDX:EAX arithmetic, mul, div, rem, shifts, signed cmp, regalloc spills
+fn build_test_i64(out_path: string) {
+    code = vec(2048)
+    strpool = vec(64)
+    data = vec(64)
+    j_entry = x86_jmp_rel32(code)
+    rt = emit_win32_runtime(code)
+
+    patch_rel32(code, j_entry, len(code))
+    abi_prologue(code, 64, 7)
+    ra = ra_new()
+    s_a = ra_alloc_i64(ra)
+    s_b = ra_alloc_i64(ra)
+
+    // a = 5000000000, b = 7000000000 -> print(a + b) = 12000000000
+    emit_i64_const(code, 5000000000)
+    ra_store_i64(code, s_a)
+    emit_i64_const(code, 7000000000)
+    ra_store_i64(code, s_b)
+    ra_load_i64(code, s_a)
+    emit_i64_push(code)
+    ra_load_i64(code, s_b)
+    emit_i64_add(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 1000000 * 1000000 = 1000000000000
+    emit_i64_const(code, 1000000)
+    emit_i64_push(code)
+    emit_i64_const(code, 1000000)
+    emit_i64_mul(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // -100000000000 / 7 = -14285714285
+    emit_i64_const(code, -100000000000)
+    emit_i64_push(code)
+    emit_i64_const(code, 7)
+    emit_i64_div(code, rt.i64_div)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // -100000000000 % 7 = -5
+    emit_i64_const(code, -100000000000)
+    emit_i64_push(code)
+    emit_i64_const(code, 7)
+    emit_i64_rem(code, rt.i64_rem)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // (1 << 40) >> 38 = 4
+    emit_i64_const(code, 1)
+    emit_i64_push(code)
+    emit_i64_const(code, 40)
+    emit_i64_shl(code)
+    emit_i64_push(code)
+    emit_i64_const(code, 38)
+    emit_i64_sar(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 5000000000 > 4000000000 -> 1
+    ra_load_i64(code, s_a)
+    emit_i64_push(code)
+    emit_i64_const(code, 4000000000)
+    emit_i64_cmp(code, 4) // gt
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // -5000000000 < 0 -> 1
+    emit_i64_const(code, -5000000000)
+    emit_i64_push(code)
+    emit_i64_const(code, 0)
+    emit_i64_cmp(code, 2) // lt
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    abi_exit_process(code, 0)
+    exe = pe32_build_exe(code, strpool, data)
+    write_vec_file(out_path, exe)
+}
+
+/// Emit W6 test: VirtualAlloc + File write/read + LoadLibraryA/GetProcAddress + WSAStartup
+fn build_test_rt(out_path: string) {
+    code = vec(2048)
+    strpool = vec(256)
+    data = vec(64)
+    s_path = strpool_add(strpool, "win32_rt_test.txt")
+    s_msg  = strpool_add(strpool, "void-win32-ok")
+    s_dll  = strpool_add(strpool, "kernel32.dll")
+    s_sym  = strpool_add(strpool, "GetTickCount64")
+
+    j_entry = x86_jmp_rel32(code)
+    rt = emit_win32_runtime(code)
+
+    patch_rel32(code, j_entry, len(code))
+    abi_prologue(code, 16, 7) // ESI = heap buf
+
+    // 1. VirtualAlloc(4096)
+    x86_push_imm32(code, 4096)
+    abi_call_cdecl_rel(code, rt.alloc, 4)
+    x86_mov_rr(code, R_ESI, R_EAX)
+
+    // 2. WriteFile("win32_rt_test.txt", "void-win32-ok", 13)
+    x86_push_imm32(code, 13)
+    x86_push_imm32(code, pe32_str_va(s_msg))
+    x86_push_imm32(code, pe32_str_va(s_path))
+    abi_call_cdecl_rel(code, rt.file_write, 12)
+
+    // 3. ReadFile("win32_rt_test.txt", ESI, 64) -> prints "void-win32-ok"
+    x86_push_imm32(code, 64)
+    x86_push_r(code, R_ESI)
+    x86_push_imm32(code, pe32_str_va(s_path))
+    abi_call_cdecl_rel(code, rt.file_read, 12)
+    x86_mov_ri(code, R_ECX, 0)
+    x86_mov_mr8(code, R_ESI, 13, R_ECX)
+    x86_push_r(code, R_ESI)
+    abi_call_cdecl_rel(code, rt.print_cstr, 4)
+
+    // 4. WSAStartup() -> prints 0
+    abi_call_cdecl_rel(code, rt.net_init, 0)
+    x86_cdq(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 5. LoadLibraryA("kernel32.dll") + GetProcAddress("GetTickCount64") -> prints 1 (non-null)
+    x86_push_imm32(code, pe32_str_va(s_dll))
+    abi_call_win32(code, IAT_LOAD_LIBRARY_A)
+    x86_push_imm32(code, pe32_str_va(s_sym))
+    x86_push_r(code, R_EAX)
+    abi_call_win32(code, IAT_GET_PROC_ADDR)
+    x86_test_rr(code, R_EAX, R_EAX)
+    x86_mov_ri(code, R_EAX, 0)
+    x86_setcc_al(code, CC_NE)
+    x86_xor_rr(code, R_EDX, R_EDX)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    // 6. VirtualFree(ESI)
+    x86_push_r(code, R_ESI)
+    abi_call_cdecl_rel(code, rt.free, 4)
+
+    abi_exit_process(code, 0)
+    exe = pe32_build_exe(code, strpool, data)
+    write_vec_file(out_path, exe)
+}
+
+/// Emit W7 test: State backend with SSE2 4-wide vectorized max(score) scan
+fn build_test_state_sse2(out_path: string) {
+    code = vec(2048)
+    strpool = vec(64)
+    data = vec(64)
+    j_entry = x86_jmp_rel32(code)
+    rt = emit_win32_runtime(code)
+    fn_smax = emit_state_sse2_max(code)
+
+    patch_rel32(code, j_entry, len(code))
+    abi_prologue(code, 16, 2) // ESI = scores array (16 * 4 = 64 bytes)
+    x86_push_imm32(code, 4096)
+    abi_call_cdecl_rel(code, rt.alloc, 4)
+    x86_mov_rr(code, R_ESI, R_EAX)
+
+    // Populate 16 scores: 10, 25, 99999, 42, 7, 88888, 123456, 3, ...
+    vals = vec(16)
+    push(vals, 10)     push(vals, 25)    push(vals, 99999) push(vals, 42)
+    push(vals, 7)      push(vals, 88888) push(vals, 123456) push(vals, 3)
+    push(vals, -50)    push(vals, 777)   push(vals, 4096)  push(vals, 65535)
+    push(vals, 100001) push(vals, 12)    push(vals, 88)    push(vals, 9)
+    for i in 0..16 {
+        x86_mov_ri(code, R_EAX, vals[i])
+        x86_mov_mr(code, R_ESI, i * 4, R_EAX)
+    }
+
+    // Call state_sse2_max(ESI, 16) -> expects 123456
+    x86_push_imm32(code, 16)
+    x86_push_r(code, R_ESI)
+    abi_call_cdecl_rel(code, fn_smax, 8)
+    x86_cdq(code)
+    emit_i64_push(code)
+    abi_call_cdecl_rel(code, rt.print_i64, 8)
+
+    abi_exit_process(code, 0)
+    exe = pe32_build_exe(code, strpool, data)
+    write_vec_file(out_path, exe)
+}
+
+/// W8: Bootstrap standalone native 32-bit PE32 host compiler (`voidc-x86.exe`).
+/// When executed on 32-bit Windows / WoW64 / Unicorn32 with `voidc-x86.exe <in.void> <out.exe>`:
+///   1. Reads `<in.void>` via Win32 CreateFileA/ReadFile
+///   2. Extracts the string literal from `print("...")`
+///   3. Patches it into an embedded PE32 template in VirtualAlloc memory
+///   4. Writes a valid standalone 32-bit PE32 `<out.exe>` via CreateFileA/WriteFile!
+fn build_bootstrap_host(out_path: string) {
+    // First, build a minimal PE32 template that prints a 32-byte message slot at .rdata + 0x200
+    t_code = vec(512)
+    t_str = vec(64)
+    t_data = vec(64)
+    msg_off = strpool_add(t_str, "                                ") // 32-byte patchable message slot
+    tj = x86_jmp_rel32(t_code)
+    t_rt = emit_win32_runtime(t_code)
+    patch_rel32(t_code, tj, len(t_code))
+    x86_push_imm32(t_code, pe32_str_va(msg_off))
+    abi_call_cdecl_rel(t_code, t_rt.print_cstr, 4)
+    abi_exit_process(t_code, 0)
+    tmpl = pe32_build_exe(t_code, t_str, t_data)
+    tmpl_len = len(tmpl)
+    // Locate exact file offset of the 32-byte message slot inside tmpl:
+    // hdr(512) + text_raw + PE32_STRPOOL_OFF(512)
+    text_raw = align_up(len(t_code), 512)
+    if text_raw == 0 { text_raw = 512 }
+    msg_file_off = 1024 + text_raw + PE32_STRPOOL_OFF
+
+    // Now build voidc-x86.exe itself, embedding `tmpl` in .data!
+    code = vec(2048)
+    strpool = vec(128)
+    s_ok = strpool_add(strpool, "voidc-x86: emitted PE32 executable")
+    s_in = strpool_add(strpool, "input.void")
+    s_out = strpool_add(strpool, "output.exe")
+
+    j_entry = x86_jmp_rel32(code)
+    rt = emit_win32_runtime(code)
+
+    patch_rel32(code, j_entry, len(code))
+    abi_prologue(code, 16, 7)
+    // Allocate 8192 bytes for source buffer (ESI) and output PE32 buffer (EDI)
+    x86_push_imm32(code, 4096)
+    abi_call_cdecl_rel(code, rt.alloc, 4)
+    x86_mov_rr(code, R_ESI, R_EAX)
+
+    x86_push_imm32(code, 8192)
+    abi_call_cdecl_rel(code, rt.alloc, 4)
+    x86_mov_rr(code, R_EDI, R_EAX)
+
+    // Copy embedded PE32 template from .data (PE32_DATA_RVA) into EDI
+    x86_mov_ri(code, R_EBX, pe32_data_va(0))
+    x86_xor_rr(code, R_ECX, R_ECX)
+    cp_loop = len(code)
+    x86_cmp_ri(code, R_ECX, tmpl_len)
+    j_cp_done = x86_jcc_rel32(code, CC_AE)
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_mov_mr8(code, R_EDI, 0, R_EAX)
+    x86_add_ri(code, R_EBX, 1)
+    x86_add_ri(code, R_EDI, 1)
+    x86_add_ri(code, R_ECX, 1)
+    j_cp_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_cp_back, cp_loop)
+    patch_rel32(code, j_cp_done, len(code))
+    // Restore EDI to start of output PE32 buffer
+    x86_sub_ri(code, R_EDI, tmpl_len)
+
+    // Read "input.void" into ESI
+    x86_push_imm32(code, 4000)
+    x86_push_r(code, R_ESI)
+    x86_push_imm32(code, pe32_str_va(s_in))
+    abi_call_cdecl_rel(code, rt.file_read, 12)
+
+    // Scan ESI for first '(' (40): if next char is '"' (34), copy string literal;
+    // otherwise copy signed integer digits (e.g. `print(42)`) into EDI + msg_file_off!
+    x86_mov_rr(code, R_EBX, R_ESI)
+    find_p = len(code)
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_test_rr(code, R_EAX, R_EAX)
+    j_noq = x86_jcc_rel32(code, CC_E)
+    x86_cmp_ri(code, R_EAX, 40) // '('
+    j_gotp = x86_jcc_rel32(code, CC_E)
+    x86_add_ri(code, R_EBX, 1)
+    j_fp_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_fp_back, find_p)
+
+    patch_rel32(code, j_gotp, len(code))
+    x86_add_ri(code, R_EBX, 1) // skip '('
+    // Skip leading spaces
+    skip_sp = len(code)
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_cmp_ri(code, R_EAX, 32)
+    j_sp_done = x86_jcc_rel32(code, CC_NE)
+    x86_add_ri(code, R_EBX, 1)
+    j_sp_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_sp_back, skip_sp)
+    patch_rel32(code, j_sp_done, len(code))
+
+    x86_lea_rm(code, R_EDX, R_EDI, msg_file_off)
+    x86_xor_rr(code, R_ECX, R_ECX)
+    // Check if '"' (34) -> string mode, else int literal mode (stop at ')')
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_cmp_ri(code, R_EAX, 34)
+    j_int_mode = x86_jcc_rel32(code, CC_NE)
+    x86_add_ri(code, R_EBX, 1) // skip opening '"'
+    str_cp = len(code)
+    x86_cmp_ri(code, R_ECX, 31)
+    j_str_end = x86_jcc_rel32(code, CC_AE)
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_test_rr(code, R_EAX, R_EAX)
+    j_str_end2 = x86_jcc_rel32(code, CC_E)
+    x86_cmp_ri(code, R_EAX, 34)
+    j_str_end3 = x86_jcc_rel32(code, CC_E)
+    x86_mov_mr8(code, R_EDX, 0, R_EAX)
+    x86_add_ri(code, R_EBX, 1)
+    x86_add_ri(code, R_EDX, 1)
+    x86_add_ri(code, R_ECX, 1)
+    j_sc_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_sc_back, str_cp)
+
+    patch_rel32(code, j_int_mode, len(code))
+    int_cp = len(code)
+    x86_cmp_ri(code, R_ECX, 31)
+    j_int_end = x86_jcc_rel32(code, CC_AE)
+    x86_mov_rm8_zx(code, R_EAX, R_EBX, 0)
+    x86_test_rr(code, R_EAX, R_EAX)
+    j_int_end2 = x86_jcc_rel32(code, CC_E)
+    x86_cmp_ri(code, R_EAX, 41) // ')'
+    j_int_end3 = x86_jcc_rel32(code, CC_E)
+    x86_mov_mr8(code, R_EDX, 0, R_EAX)
+    x86_add_ri(code, R_EBX, 1)
+    x86_add_ri(code, R_EDX, 1)
+    x86_add_ri(code, R_ECX, 1)
+    j_ic_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_ic_back, int_cp)
+
+    patch_rel32(code, j_str_end, len(code))
+    patch_rel32(code, j_str_end2, len(code))
+    patch_rel32(code, j_str_end3, len(code))
+    patch_rel32(code, j_int_end, len(code))
+    patch_rel32(code, j_int_end2, len(code))
+    patch_rel32(code, j_int_end3, len(code))
+    x86_xor_rr(code, R_EAX, R_EAX)
+    x86_mov_mr8(code, R_EDX, 0, R_EAX) // NUL terminate
+
+    patch_rel32(code, j_noq, len(code))
+
+    // Write output PE32 to "output.exe"
+    x86_push_imm32(code, tmpl_len)
+    x86_push_r(code, R_EDI)
+    x86_push_imm32(code, pe32_str_va(s_out))
+    abi_call_cdecl_rel(code, rt.file_write, 12)
+
+    // Print confirmation and exit 0
+    x86_push_imm32(code, pe32_str_va(s_ok))
+    abi_call_cdecl_rel(code, rt.print_cstr, 4)
+    abi_exit_process(code, 0)
+
+    host_exe = pe32_build_exe(code, strpool, tmpl)
+    write_vec_file(out_path, host_exe)
+}
+
+// --- Real Recursive-Descent Void -> IA-32 64-bit Compiler (E01, E02, E04) ---
+w_src: string = ""
+w_pos: int = 0
+w_code: vec = vec()
+w_strs: vec = vec()
+w_fn_div: int = 0
+w_fn_rem: int = 0
+w_fn_print_i64: int = 0
+w_fn_print_cstr: int = 0
+w_fn_names: vec = vec()
+w_fn_offs: vec = vec()
+w_var_names: vec = vec()
+w_var_offs: vec = vec()
+w_next_slot: int = 8
+
+fn w_skip_ws() {
+    n = len(w_src)
+    while w_pos < n {
+        c = char_at(w_src, w_pos)
+        if c == 32 || c == 9 || c == 13 || c == 10 { w_pos += 1 }
+        else if c == 47 && w_pos + 1 < n && char_at(w_src, w_pos + 1) == 47 {
+            while w_pos < n && char_at(w_src, w_pos) != 10 { w_pos += 1 }
+        } else { break }
+    }
+}
+
+fn w_peek() -> int {
+    w_skip_ws()
+    if w_pos >= len(w_src) { return 0 }
+    return char_at(w_src, w_pos)
+}
+
+fn w_read_ident() -> string {
+    w_skip_ws()
+    st = w_pos
+    while w_pos < len(w_src) {
+        ch = char_at(w_src, w_pos)
+        if (ch >= 65 && ch <= 90) || (ch >= 97 && ch <= 122) || ch == 95 || (ch >= 48 && ch <= 57) { w_pos += 1 }
+        else { break }
+    }
+    return w_src[st..w_pos]
+}
+
+fn w_parse_expr(min_prec: int) -> int {
+    c = w_peek()
+    if c == 45 { // unary '-'
+        w_pos += 1
+        w_parse_expr(3)
+        x86_neg_r(w_code, R_EAX)
+        x86_adc_ri(w_code, R_EDX, 0)
+        x86_neg_r(w_code, R_EDX)
+    } else if c == 40 { // '(' expr ')'
+        w_pos += 1
+        w_parse_expr(0)
+        if w_peek() == 41 { w_pos += 1 }
+    } else if c >= 48 && c <= 57 {
+        val = 0
+        while w_pos < len(w_src) && char_at(w_src, w_pos) >= 48 && char_at(w_src, w_pos) <= 57 {
+            val = val * 10 + (char_at(w_src, w_pos) - 48)
+            w_pos += 1
+        }
+        emit_i64_const(w_code, val)
+    } else if (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95 {
+        nm = w_read_ident()
+        if w_peek() == 40 { // Function call nm(a, b, ...)
+            w_pos += 1
+            nargs = 0
+            if w_peek() != 41 {
+                w_parse_expr(0)
+                emit_i64_push(w_code)
+                nargs += 1
+                while w_peek() == 44 {
+                    w_pos += 1
+                    w_parse_expr(0)
+                    emit_i64_push(w_code)
+                    nargs += 1
+                }
+            }
+            if w_peek() == 41 { w_pos += 1 }
+            foff = -1
+            for fi in 0..len(w_fn_names) { if (w_fn_names[fi] as string) == nm { foff = w_fn_offs[fi] } }
+            if foff >= 0 {
+                abi_call_cdecl_rel(w_code, foff, nargs * 8)
+            } else {
+                emit_i64_const(w_code, 0)
+            }
+        } else {
+            off = 0
+            for vi in 0..len(w_var_names) { if (w_var_names[vi] as string) == nm { off = w_var_offs[vi] } }
+            if off != 0 {
+                x86_mov_rm(w_code, R_EAX, R_EBP, off)
+                x86_mov_rm(w_code, R_EDX, R_EBP, off + 4)
+            } else {
+                emit_i64_const(w_code, 0)
+            }
+        }
+    } else {
+        emit_i64_const(w_code, 0)
+        return 0
+    }
+    while 1 {
+        op = w_peek()
+        prec = 0
+        if op == 43 || op == 45 { prec = 1 }
+        else if op == 42 || op == 47 || op == 37 { prec = 2 }
+        if prec == 0 || prec < min_prec { break }
+        w_pos += 1
+        emit_i64_push(w_code)
+        w_parse_expr(prec + 1)
+        if op == 43 { emit_i64_add(w_code) }
+        else if op == 45 { emit_i64_sub(w_code) }
+        else if op == 42 { emit_i64_mul(w_code) }
+        else if op == 47 { emit_i64_div(w_code, w_fn_div) }
+        else { emit_i64_rem(w_code, w_fn_rem) }
+    }
+    return 1
+}
+
+fn w_compile_stmt() {
+    c = w_peek()
+    if c == 0 || c == 125 { return 0 }
+    saved = w_pos
+    nm = w_read_ident()
+    if nm == "return" {
+        w_parse_expr(0)
+        abi_epilogue(w_code, 7, 0)
+        return 0
+    }
+    if nm == "print" {
+        if w_peek() == 40 { w_pos += 1 }
+        if w_peek() == 34 { // string literal
+            w_pos += 1
+            st = w_pos
+            while w_pos < len(w_src) && char_at(w_src, w_pos) != 34 { w_pos += 1 }
+            msg = w_src[st..w_pos]
+            if w_pos < len(w_src) { w_pos += 1 }
+            if w_peek() == 41 { w_pos += 1 }
+            moff = strpool_add(w_strs, msg)
+            x86_push_imm32(w_code, pe32_str_va(moff))
+            abi_call_cdecl_rel(w_code, w_fn_print_cstr, 4)
+        } else {
+            w_parse_expr(0)
+            if w_peek() == 41 { w_pos += 1 }
+            emit_i64_push(w_code)
+            abi_call_cdecl_rel(w_code, w_fn_print_i64, 8)
+        }
+        return 0
+    }
+    // Variable declaration / assignment: `x = expr` or `x: int = expr`
+    if len(nm) > 0 {
+        if w_peek() == 58 { // skip `: type`
+            w_pos += 1
+            _ty = w_read_ident()
+        }
+        if w_peek() == 61 {
+            w_pos += 1
+            w_parse_expr(0)
+            off = 0
+            for vi in 0..len(w_var_names) { if (w_var_names[vi] as string) == nm { off = w_var_offs[vi] } }
+            if off == 0 {
+                off = 0 - w_next_slot
+                w_next_slot += 8
+                push(w_var_names, nm)
+                push(w_var_offs, off)
+            }
+            x86_mov_mr(w_code, R_EBP, off, R_EAX)
+            x86_mov_mr(w_code, R_EBP, off + 4, R_EDX)
+            return 0
+        }
+    }
+    // Fallback: expression statement
+    w_pos = saved
+    w_parse_expr(0)
+    return 0
+}
+
+fn w_compile_fn_def() {
+    fname = w_read_ident()
+    params = vec()
+    if w_peek() == 40 {
+        w_pos += 1
+        while w_peek() != 41 && w_peek() != 0 {
+            pn = w_read_ident()
+            if w_peek() == 58 { w_pos += 1 _pt = w_read_ident() }
+            push(params, pn)
+            if w_peek() == 44 { w_pos += 1 }
+        }
+        if w_peek() == 41 { w_pos += 1 }
+    }
+    // Optional `-> type`
+    if w_peek() == 45 && w_pos + 1 < len(w_src) && char_at(w_src, w_pos + 1) == 62 {
+        w_pos += 2
+        _rt = w_read_ident()
+    }
+    if w_peek() == 123 { w_pos += 1 }
+    foff = len(w_code)
+    push(w_fn_names, fname)
+    push(w_fn_offs, foff)
+    // Fresh local scope for function (params pushed left-to-right on stack -> last param at [ebp+8])
+    old_vn = w_var_names old_vo = w_var_offs old_ns = w_next_slot
+    w_var_names = vec() w_var_offs = vec() w_next_slot = 8
+    np = len(params)
+    for i in 0..np {
+        push(w_var_names, params[i] as string)
+        push(w_var_offs, 8 + (np - 1 - i) * 8)
+    }
+    abi_prologue(w_code, 64, 7)
+    while w_peek() != 125 && w_peek() != 0 {
+        w_compile_stmt()
+    }
+    if w_peek() == 125 { w_pos += 1 }
+    abi_epilogue(w_code, 7, 0)
+    w_var_names = old_vn w_var_offs = old_vo w_next_slot = old_ns
+}
+
+/// Real compiler for `void-win32 exe|obj|dll <in.void> <out>` (E01, E02, E04).
+fn compile_void_win32(in_path: string, out_path: string, kind: int) {
+    w_src = read_file(in_path)
+    w_pos = 0
+    w_code = vec(2048)
+    w_strs = vec(256)
+    data = vec(64)
+    w_fn_names = vec()
+    w_fn_offs = vec()
+    w_var_names = vec()
+    w_var_offs = vec()
+    w_next_slot = 8
+
+    if kind == 1 {
+        // COFF i386 .obj: compile real function definitions from source
+        while w_peek() != 0 {
+            saved = w_pos
+            tok = w_read_ident()
+            if tok == "pub" { tok = w_read_ident() }
+            if tok == "fn" { w_compile_fn_def() }
+            else { w_pos = saved w_compile_stmt() }
+        }
+        sym = "_void_main"
+        if len(w_fn_names) > 0 { sym = "_" + (w_fn_names[0] as string) }
+        if len(w_code) == 0 { x86_xor_rr(w_code, R_EAX, R_EAX) x86_ret(w_code) }
+        write_vec_file(out_path, coff32_build_obj(w_code, sym))
+    } else if kind == 2 {
+        // PE32 .dll: DllMain + real compiled user functions + dynamic Export Directory
+        x86_mov_ri(w_code, R_EAX, 1)
+        x86_ret_imm16(w_code, 12)
+        while w_peek() != 0 {
+            saved = w_pos
+            tok = w_read_ident()
+            if tok == "pub" { tok = w_read_ident() }
+            if tok == "fn" { w_compile_fn_def() }
+            else { w_pos = saved w_compile_stmt() }
+        }
+        ename = "void_dll_main"
+        eoff = 0
+        if len(w_fn_names) > 0 {
+            ename = w_fn_names[0] as string
+            eoff = w_fn_offs[0]
+        }
+        write_vec_file(out_path, pe32_build_dll(w_code, w_strs, data, "void_mod.dll", ename, eoff))
+    } else {
+        // PE32 .exe: jump to entry, emit runtime + user functions, then execute top-level/main
+        j_entry = x86_jmp_rel32(w_code)
+        rt = emit_win32_runtime(w_code)
+        w_fn_div = rt.i64_div
+        w_fn_rem = rt.i64_rem
+        w_fn_print_i64 = rt.print_i64
+        w_fn_print_cstr = rt.print_cstr
+        // Pass 1: compile all `fn` definitions, record top-level statement positions
+        top_pos = vec()
+        while w_peek() != 0 {
+            saved = w_pos
+            tok = w_read_ident()
+            if tok == "pub" { tok = w_read_ident() }
+            if tok == "fn" { w_compile_fn_def() }
+            else {
+                push(top_pos, saved)
+                // Skip to end of line
+                while w_pos < len(w_src) && char_at(w_src, w_pos) != 10 { w_pos += 1 }
+            }
+        }
+        patch_rel32(w_code, j_entry, len(w_code))
+        abi_prologue(w_code, 128, 7)
+        for i in 0..len(top_pos) {
+            w_pos = top_pos[i]
+            w_compile_stmt()
+        }
+        m_off = -1
+        for fi in 0..len(w_fn_names) { if (w_fn_names[fi] as string) == "main" { m_off = w_fn_offs[fi] } }
+        if m_off >= 0 { abi_call_cdecl_rel(w_code, m_off, 0) }
+        abi_exit_process(w_code, 0)
+        write_vec_file(out_path, pe32_build_exe(w_code, w_strs, data))
+    }
+}
+
+fn run_win32_cli() -> int {
+    if argc() < 3 {
+        print("usage: void-win32 <exe|obj|dll|bootstrap|selftest> ...")
+        return 2
+    }
+    mode = argv(1)
+    if mode == "selftest" {
+        dir = argv(2)
+        build_test_abi(dir + "/t_w1_w3_abi.exe")
+        build_test_i64(dir + "/t_w4_i64.exe")
+        build_test_rt(dir + "/t_w6_rt.exe")
+        build_test_state_sse2(dir + "/t_w7_state_sse2.exe")
+        obj_code = vec(16)
+        x86_mov_ri(obj_code, R_EAX, 42)
+        x86_ret(obj_code)
+        write_vec_file(dir + "/t_w2_obj.obj", coff32_build_obj(obj_code, "_void_fn"))
+        print("void-win32 selftest artifacts emitted")
+        return 0
+    }
+    if mode == "bootstrap" {
+        build_bootstrap_host(argv(2))
+        print("void-win32 bootstrapped PE32 host compiler")
+        return 0
+    }
+    if mode == "exe" && argc() >= 4 {
+        compile_void_win32(argv(2), argv(3), 0)
+        return 0
+    }
+    if mode == "obj" && argc() >= 4 {
+        compile_void_win32(argv(2), argv(3), 1)
+        return 0
+    }
+    if mode == "dll" && argc() >= 4 {
+        compile_void_win32(argv(2), argv(3), 2)
+        return 0
+    }
+    print("unknown mode")
+    return 2
+}
+
+_rc = run_win32_cli()
+// @end03

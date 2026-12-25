@@ -1,0 +1,261 @@
+// @void03
+// ELF64/AArch64 ET_EXEC dynamic image support. The dynamic loader resolves
+// eager GLOB_DAT slots. Each imported function has a normal AAPCS64 stub.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+fn ed16(p: int,v: int) { for i in 0..2 { vos_put(p+i,(v>>(i*8))&255) } }
+fn ed32(p: int,v: int) { for i in 0..4 { vos_put(p+i,(v>>(i*8))&255) } }
+fn edstr(p: int,s: string) { for i in 0..len(s) { vos_put(p+i,char_at(s,i)) } }
+fn ed8(n: int) -> int => (n+7)&-8
+fn edstrings(names: vec) -> int {
+    n=1+10+10
+    for i in 0..len(names) { n+=len(names[i] as string)+1 }
+    return n
+}
+pub fn void_elf_dynamic_space(names: vec,extra: int) -> int {
+    n=len(names)
+    return ed8(256+ed8(edstrings(names))+(n+1)*24+ed8((n+4)*4)+(n+extra)*24)
+}
+fn edph(p: int,ty: int,flags: int,off: int,va: int,files: int,mem: int,al: int) {
+    ed32(p,ty) ed32(p+4,flags) vos_store(p+8,off)
+    vos_store(p+16,va) vos_store(p+24,va) vos_store(p+32,files)
+    vos_store(p+40,mem) vos_store(p+48,al)
+}
+fn edtag(p: int,tag: int,val: int) { vos_store(p,tag) vos_store(p+8,val) }
+fn edadrp(rd: int,pc: int,target: int) -> int {
+    diff=(target>>12)-(pc>>12)
+    return 0x90000000|((diff&3)<<29)|(((diff>>2)&524287)<<5)|rd
+}
+pub fn void_elf_dynamic_finish(ctx: int) -> int {
+    img=vos_word(ctx) base=vos_word(ctx+8) rw=vos_word(ctx+16)
+    filesize=vos_word(ctx+24) memend=vos_word(ctx+32)
+    stubs=vos_word(ctx+40) slots=vos_word(ctx+48) dynamic=vos_word(ctx+56)
+    names: vec=vos_word(ctx+64) as vec
+    weak: vec=vos_word(ctx+72) as vec
+    absolutes: vec=vos_word(ctx+80) as vec
+    entryfn=vos_word(ctx+88)
+    n=len(names)
+    strsize=edstrings(names)
+    strings=dynamic+256
+    syms=ed8(strings+strsize)
+    hash=syms+(n+1)*24
+    rela=ed8(hash+(n+4)*4)
+    relcount=n+len(absolutes)/3
+    // Fixed virtual addresses (ET_EXEC). Sections are unnecessary at runtime.
+    vos_store(img,0x00010102464c457f)
+    ed16(img+16,2) ed16(img+18,183) ed32(img+20,1)
+    vos_store(img+24,base+4096) vos_store(img+32,64)
+    ed16(img+52,64) ed16(img+54,56) ed16(img+56,6)
+    interp=64+6*56
+    loader: string="/lib/ld-linux-aarch64.so.1"
+    edstr(img+interp,loader)
+    edph(img+64,6,4,64,base+64,336,336,8)
+    edph(img+120,3,4,interp,base+interp,len(loader)+1,len(loader)+1,1)
+    edph(img+176,1,5,0,base,rw-base,rw-base,4096)
+    edph(img+232,1,6,rw-base,rw,filesize-(rw-base),memend-rw,4096)
+    edph(img+288,2,6,dynamic-base,dynamic,208,208,8)
+    edph(img+344,0x6474e551,6,0,0,0,0,16)
+    st=img+strings-base
+    edstr(st+1,"libc.so.6") edstr(st+11,"libm.so.6")
+    soff=21
+    for i in 0..n {
+        name: string=names[i] as string
+        p=img+syms-base+(i+1)*24
+        ed32(p,soff)
+        info=16
+        if weak[i] { info=32 }
+        vos_put(p+4,info)
+        edstr(st+soff,name)
+        soff+=len(name)+1
+        r=img+rela-base+i*24
+        slot=slots+i*8
+        vos_store(r,slot)
+        vos_store(r+8,((i+1)<<32)|1025)
+        pc=stubs+i*16
+        code=img+pc-base
+        ed32(code,edadrp(16,pc,slot))
+        ed32(code+4,0xf9400211|(((slot&4095)/8)<<10))
+        ed32(code+8,0xd61f0220)
+        ed32(code+12,0xd503201f)
+    }
+    for i in 0..len(absolutes)/3 {
+        p=img+rela-base+(n+i)*24
+        vos_store(p,absolutes[i*3])
+        vos_store(p+8,(absolutes[i*3+1]<<32)|257)
+        vos_store(p+16,absolutes[i*3+2])
+    }
+    // SysV hash table with one bucket. All dynamic symbols are undefined.
+    hp=img+hash-base
+    ed32(hp,1) ed32(hp+4,n+1) ed32(hp+8,1)
+    for i in 1..n { ed32(hp+12+i*4,i+1) }
+    d=img+dynamic-base
+    edtag(d,1,1) edtag(d+16,1,11)
+    edtag(d+32,4,hash) edtag(d+48,5,strings) edtag(d+64,6,syms)
+    edtag(d+80,10,strsize) edtag(d+96,11,24)
+    edtag(d+112,7,rela) edtag(d+128,8,relcount*24) edtag(d+144,9,24)
+    edtag(d+160,21,0) edtag(d+176,30,8) edtag(d+192,0,0)
+    // _start: glibc startup initializes TLS, pthreads, destructors and atexit.
+    // x0 initially holds rtld_fini; x5 receives it per AAPCS64.
+    code=img+4096 pc=base+4096
+    ed32(code,0xaa0003e5) ed32(code+4,0xf94003e1) ed32(code+8,0x910023e2)
+    ed32(code+12,0xaa1f03e3) ed32(code+16,0xaa1f03e4) ed32(code+20,0x910003e6)
+    ed32(code+24,edadrp(0,pc+24,entryfn))
+    ed32(code+28,0x91000000|((entryfn&4095)<<10))
+    // The first import is __libc_start_main.
+    ed32(code+32,0x94000000|(((stubs-pc-32)/4)&0x03ffffff))
+    ed32(code+36,0xd4200000)
+    return 0
+}
+// Emit a PIC ELF64/AArch64 ET_DYN shared library (.so) with DT_SONAME,
+// arbitrary user DT_NEEDED entries, dynamic exported + undefined imported symbols,
+// GOT/stub bindings with DT_RELA (R_AARCH64_GLOB_DAT), and GNU symbol versioning.
+pub fn void_elf_shared_write(ctx: int,out: string) -> int {
+    payload=vos_word(ctx) size=vos_word(ctx+8)
+    exports: vec=vos_word(ctx+16) as vec
+    needed: vec=vos_word(ctx+24) as vec
+    soname: string=vos_word(ctx+32) as string
+    rels: vec=vos_word(ctx+56) as vec
+    ne=len(exports)/2
+    nn=len(needed)
+    // Collect unique undefined external symbols from relocations
+    exp_set: {string:int}=map()
+    for i in 0..ne { exp_set[exports[i*2] as string]=1 }
+    imp_names=vec()
+    imp_map: {string:int}=map()
+    nrel_in=len(rels)/4
+    for i in 0..nrel_in {
+        rn: string=rels[i*4] as string
+        if !has(exp_set,rn) && !has(imp_map,rn) && rn!="Lvoid_text" && rn!="Lvoid_bss" {
+            imp_map[rn]=len(imp_names)
+            push(imp_names,rn)
+        }
+    }
+    ni=len(imp_names)
+    nsym=ne+ni
+    // Dynamic string table: NUL + soname + needed libs + "GLIBC_2.17" + exports + imports
+    strsz=1+len(soname)+1+11
+    for i in 0..nn { strsz+=len(needed[i] as string)+1 }
+    for i in 0..ne { strsz+=len(exports[i*2] as string)+1 }
+    for i in 0..ni { strsz+=len(imp_names[i] as string)+1 }
+    text_off=4096
+    stubs_off=ed8(text_off+size)
+    dynsym_off=ed8(stubs_off+ni*16)
+    dynstr_off=ed8(dynsym_off+(nsym+1)*24)
+    hash_off=ed8(dynstr_off+strsz)
+    rela_off=ed8(hash_off+(nsym+4)*4)
+    versym_off=ed8(rela_off+ni*24)
+    verneed_off=ed8(versym_off+(nsym+1)*2)
+    ro_end=ed8(verneed_off+32)
+    rw_off=(ro_end+4095)&-4096
+    got_off=rw_off
+    dyn_off=ed8(got_off+ni*8+16)
+    dyn_entries=16+nn
+    dyn_sz=dyn_entries*16
+    total=dyn_off+ed8(dyn_sz+64)
+    img=vos_map(total+16)
+    // ELF64 ET_DYN (e_type=3, e_machine=183 AArch64)
+    vos_store(img,0x00010102464c457f)
+    ed16(img+16,3) ed16(img+18,183) ed32(img+20,1)
+    vos_store(img+32,64)
+    ed16(img+52,64) ed16(img+54,56) ed16(img+56,4)
+    // 4 Program Headers: RX LOAD, RW LOAD, DYNAMIC, GNU_STACK
+    edph(img+64,1,5,0,0,ro_end,ro_end,4096)
+    edph(img+120,1,6,rw_off,rw_off,total-rw_off,total-rw_off,4096)
+    edph(img+176,2,6,dyn_off,dyn_off,dyn_sz,dyn_sz,8)
+    edph(img+232,0x6474e551,6,0,0,0,0,16)
+    // Copy PIC .text payload
+    for i in 0..size { vos_put(img+text_off+i,vos_get(payload+i)) }
+    // Patch CALL26/BRANCH26 relocations targeting imported stubs
+    for i in 0..nrel_in {
+        rn: string=rels[i*4] as string
+        if has(imp_map,rn) {
+            idx=imp_map[rn]
+            loc=text_off+rels[i*4+1]
+            target=stubs_off+idx*16
+            diff=(target-loc)/4
+            insn=vos_word(img+loc)&4294967295
+            ed32(img+loc,(insn&0xfc000000)|(diff&0x03ffffff))
+        }
+    }
+    // Build .dynstr
+    st=img+dynstr_off
+    soff=1
+    soname_off=soff edstr(st+soff,soname) soff+=len(soname)+1
+    ver_off=soff edstr(st+soff,"GLIBC_2.17") soff+=11
+    need_offs=vec()
+    for i in 0..nn {
+        lib: string=needed[i] as string
+        push(need_offs,soff) edstr(st+soff,lib) soff+=len(lib)+1
+    }
+    // Build .dynsym & .gnu.version: first exported defs, then undefined imports
+    ed16(img+versym_off,0)
+    for i in 0..ne {
+        name: string=exports[i*2] as string
+        val=exports[i*2+1]
+        p=img+dynsym_off+(i+1)*24
+        ed32(p,soff)
+        vos_put(p+4,18) // STB_GLOBAL | STT_FUNC
+        ed16(p+6,1)     // defined in text segment
+        vos_store(p+8,text_off+val)
+        vos_store(p+16,4)
+        edstr(st+soff,name) soff+=len(name)+1
+        ed16(img+versym_off+(i+1)*2,1)
+    }
+    for i in 0..ni {
+        name: string=imp_names[i] as string
+        symidx=ne+1+i
+        p=img+dynsym_off+symidx*24
+        ed32(p,soff)
+        vos_put(p+4,18) // STB_GLOBAL | STT_FUNC (shndx=0 undefined)
+        edstr(st+soff,name) soff+=len(name)+1
+        ed16(img+versym_off+symidx*2,2) // GLIBC_2.17
+        // Emit R_AARCH64_GLOB_DAT (1025) relocation for GOT slot
+        slot=got_off+i*8
+        rp=img+rela_off+i*24
+        vos_store(rp,slot)
+        vos_store(rp+8,(symidx<<32)|1025)
+        vos_store(rp+16,0)
+        // Emit AAPCS64 GOT stub: adrp x16, slot; ldr x17, [x16, lo12]; br x17; nop
+        pc=stubs_off+i*16
+        ed32(img+pc,edadrp(16,pc,slot))
+        ed32(img+pc+4,0xf9400211|(((slot&4095)/8)<<10))
+        ed32(img+pc+8,0xd61f0220)
+        ed32(img+pc+12,0xd503201f)
+    }
+    // SysV DT_HASH (1 bucket)
+    hp=img+hash_off
+    ed32(hp,1) ed32(hp+4,nsym+1)
+    if nsym>0 { ed32(hp+8,1) }
+    for i in 1..nsym { ed32(hp+12+i*4,i+1) }
+    // .gnu.version_r (GLIBC_2.17)
+    vn=img+verneed_off
+    ed16(vn,1) ed16(vn+2,1)
+    if nn>0 { ed32(vn+4,need_offs[0]) } else { ed32(vn+4,soname_off) }
+    ed32(vn+8,16) ed32(vn+12,0)
+    ed32(vn+16,0x09691a77) ed16(vn+20,0) ed16(vn+22,2) ed32(vn+24,ver_off) ed32(vn+28,0)
+    // Dynamic section
+    d=img+dyn_off di=0
+    edtag(d+di*16,14,soname_off) di+=1 // DT_SONAME
+    for i in 0..nn { edtag(d+di*16,1,need_offs[i]) di+=1 } // DT_NEEDED
+    edtag(d+di*16,4,hash_off) di+=1
+    edtag(d+di*16,5,dynstr_off) di+=1
+    edtag(d+di*16,6,dynsym_off) di+=1
+    edtag(d+di*16,10,strsz) di+=1
+    edtag(d+di*16,11,24) di+=1
+    if ni>0 {
+        edtag(d+di*16,7,rela_off) di+=1       // DT_RELA
+        edtag(d+di*16,8,ni*24) di+=1          // DT_RELASZ
+        edtag(d+di*16,9,24) di+=1             // DT_RELAENT
+    }
+    edtag(d+di*16,0x6ffffff0,versym_off) di+=1  // DT_VERSYM
+    edtag(d+di*16,0x6ffffffe,verneed_off) di+=1 // DT_VERNEED
+    edtag(d+di*16,0x6fffffff,1) di+=1           // DT_VERNEEDNUM
+    edtag(d+di*16,0,0)
+    vos_store(ctx+40,img)
+    vos_store(ctx+48,total)
+    return 0
+}
+// @end03

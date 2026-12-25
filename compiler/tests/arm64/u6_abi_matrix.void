@@ -1,0 +1,26 @@
+import "../../target/abi.void"
+
+// Verify all 5 platform ABIs across scalar args, struct returns, struct args, and varargs.
+a_w32: ArgLoc = abi_classify_arg(TARGET_WIN32(), 2, 2, 0, 0)
+a_w64_3: ArgLoc = abi_classify_arg(TARGET_WIN64(), 3, 3, 0, 0)
+a_w64_4: ArgLoc = abi_classify_arg(TARGET_WIN64(), 4, 4, 0, 0)
+a_sysv_5: ArgLoc = abi_classify_arg(TARGET_LINUX_X64(), 5, 5, 0, 0)
+a_a64_7: ArgLoc = abi_classify_arg(TARGET_MAC_ARM64(), 7, 7, 0, 0)
+
+print(a_w32.kind)
+print(a_w32.stack_offset)
+print(a_w64_3.kind)
+print(a_w64_3.reg_index)
+print(a_w64_4.kind)
+print(a_w64_4.stack_offset)
+print(a_sysv_5.reg_index)
+print(a_a64_7.reg_index)
+
+print(abi_classify_struct_return(TARGET_WIN64(), 16))
+print(abi_classify_struct_return(TARGET_LINUX_X64(), 16))
+print(abi_classify_struct_return(TARGET_MAC_ARM64(), 24))
+print(abi_classify_struct_arg(TARGET_WIN64(), 12))
+print(abi_classify_struct_arg(TARGET_MAC_ARM64(), 24))
+print(abi_varargs_mode(TARGET_LINUX_X64()))
+print(abi_varargs_mode(TARGET_MAC_ARM64()))
+print(abi_varargs_mode(TARGET_WIN64()))

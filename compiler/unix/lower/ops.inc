@@ -1310,3 +1310,9 @@ Lglobals:
  cmovz rax,rdx
 #endif
 .endm
+
+#ifdef __aarch64__
+#include "../../ir/isel_a64.inc"
+#else
+#include "../../ir/isel_x64.inc"
+#endif

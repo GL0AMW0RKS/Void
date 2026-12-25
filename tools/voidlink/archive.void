@@ -1,0 +1,359 @@
+// @void03
+// Select relocatable archive members using the actual object symbol tables.
+// Mach-O BSD archives and ELF SysV/GNU archives use the same member scan.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_open(path: string,mode: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn lseek(fd: int,off: int,whence: int) -> int
+extern fn exit(code: int) -> int
+ar_objects: vec=vec()
+ar_members: vec=vec()
+ar_selected: vec=vec()
+ar_defs: {string:int}=map()
+ar_refs: {string:int}=map()
+ar_size: int=0
+ar_tab: int=0
+ar_count: int=0
+ar_strings: int=0
+ar_stride: int=0
+fn ar_u32(p: int) -> int => vos_word(p)&4294967295
+fn ar_u16(p: int) -> int => vos_word(p)&65535
+fn ar_decimal(p: int,n: int) -> int {
+    result=0
+    for i in 0..n {
+        ch=vos_get(p+i)
+        if ch<48 || ch>57 { break }
+        result=result*10+ch-48
+    }
+    return result
+}
+fn ar_load(path: string) -> int {
+    fd=vos_open(path,0)
+    ar_size=lseek(fd,0,2)
+    lseek(fd,0,0)
+    p=vos_map(ar_size+16)
+    n=0
+    while n<ar_size { n+=vos_read(fd,p+n,ar_size-n) }
+    vos_close(fd)
+    return p
+}
+fn ar_is_object(obj: int,fmt: int) -> int {
+    if fmt { return ar_u32(obj)==0x464c457f && vos_get(obj+4)==2 && ar_u16(obj+16)==1 && ar_u16(obj+18)==183 }
+    return ar_u32(obj)==0xfeedfacf && ar_u32(obj+4)==0x0100000c && ar_u32(obj+12)==1
+}
+fn ar_section(obj: int,index: int) -> int => obj+vos_word(obj+40)+index*ar_u16(obj+58)
+fn ar_symbols(obj: int,fmt: int) {
+    ar_count=0
+    if fmt {
+        for i in 1..ar_u16(obj+60) {
+            h=ar_section(obj,i)
+            if ar_u32(h+4)==2 {
+                ar_tab=obj+vos_word(h+24)
+                ar_count=vos_word(h+32)/24
+                ar_strings=obj+vos_word(ar_section(obj,ar_u32(h+40))+24)
+                ar_stride=24
+                return 0
+            }
+        }
+    } else {
+        cur=obj+32
+        for i in 0..ar_u32(obj+16) {
+            if ar_u32(cur)==2 {
+                ar_tab=obj+ar_u32(cur+8)
+                ar_count=ar_u32(cur+12)
+                ar_strings=obj+ar_u32(cur+16)
+                ar_stride=16
+                return 0
+            }
+            cur+=ar_u32(cur+4)
+        }
+    }
+}
+fn ar_name(sym: int,fmt: int) -> string {
+    p=ar_strings+ar_u32(sym)
+    if !fmt && vos_get(p)==95 { p+=1 }
+    return p as string
+}
+// External definition / strong undefined / irrelevant symbol.
+// Supports STB_GLOBAL, STB_WEAK (weak defs do not override strong, weak undefs
+// do not trigger archive extraction), and SHN_COMMON (0xfff2).
+fn ar_kind(sym: int,fmt: int) -> int {
+    if fmt {
+        bind=vos_get(sym+4)>>4
+        if bind==0 { return 0 }
+        shndx=ar_u16(sym+6)
+        if shndx==0xfff2 { return 3 } // SHN_COMMON tentative definition
+        if shndx!=0 {
+            if bind==2 { return 3 }   // STB_WEAK definition
+            return 1                  // STB_GLOBAL strong definition
+        }
+        if bind==1 { return 2 }       // strong undefined reference
+        return 0                      // weak undefined does not pull archive member
+    }
+    ty=vos_get(sym+4)
+    if (ty&224)!=0 || (ty&1)==0 { return 0 }
+    if (ty&14)!=0 || vos_word(sym+8)!=0 {
+        if (ar_u16(sym+6)&128)!=0 { return 3 } // N_WEAK_DEF
+        return 1
+    }
+    if (ar_u16(sym+6)&64)==0 { return 2 }
+    return 0
+}
+fn ar_record(obj: int,fmt: int) {
+    ar_symbols(obj,fmt)
+    for i in 0..ar_count {
+        sym=ar_tab+i*ar_stride
+        k=ar_kind(sym,fmt)
+        if k==0 { continue }
+        name: string=ar_name(sym,fmt)
+        if k==1 { ar_defs[name]=2 }
+        else if k==3 { if !has(ar_defs,name) { ar_defs[name]=1 } }
+        else { ar_refs[name]=1 }
+    }
+}
+fn ar_wanted(obj: int,fmt: int) -> int {
+    ar_symbols(obj,fmt)
+    for i in 0..ar_count {
+        sym=ar_tab+i*ar_stride
+        k=ar_kind(sym,fmt)
+        if k==1 || k==3 {
+            name: string=ar_name(sym,fmt)
+            if has(ar_refs,name) && (!has(ar_defs,name) || (k==1 && ar_defs[name]==1)) { return 1 }
+        }
+    }
+    return 0
+}
+fn ar_dir_prefix(path: string) -> string {
+    pos=-1
+    for i in 0..len(path) { if char_at(path,i)==47 { pos=i } }
+    if pos<0 { return "" }
+    return path[0..pos+1]
+}
+fn ar_input(path: string,fmt: int) {
+    obj=ar_load(path)
+    size=ar_size
+    magic=vos_word(obj)
+    is_thin: int=(magic==0x0a3e6e6968743c21) // "!<thin>\n"
+    if magic!=0x0a3e686372613c21 && !is_thin {
+        if !ar_is_object(obj,fmt) { exit(77) }
+        push(ar_objects,obj)
+        ar_record(obj,fmt)
+        return 0
+    }
+    dir: string=ar_dir_prefix(path)
+    longtab=0 longlen=0
+    off=8
+    while off+60<=size {
+        h=obj+off
+        n=ar_decimal(h+48,10)
+        payload=h+60
+        // GNU long-name table "//"
+        if vos_get(h)==47 && vos_get(h+1)==47 {
+            longtab=payload longlen=n
+            off+=60+((n+1)&-2)
+            continue
+        }
+        if is_thin {
+            // Skip symbol table "/"
+            if vos_get(h)==47 && vos_get(h+1)==32 {
+                off+=60+((n+1)&-2)
+                continue
+            }
+            mname: string=""
+            if vos_get(h)==47 && longtab!=0 {
+                loff=ar_decimal(h+1,15)
+                mlen=0
+                while loff+mlen<longlen && vos_get(longtab+loff+mlen)!=10 && vos_get(longtab+loff+mlen)!=47 { mlen+=1 }
+                tmp=vos_map(mlen+16)
+                for k in 0..mlen { vos_put(tmp+k,vos_get(longtab+loff+k)) }
+                mname=tmp as string
+            } else {
+                mlen=0
+                while mlen<16 && vos_get(h+mlen)!=47 && vos_get(h+mlen)!=32 { mlen+=1 }
+                tmp=vos_map(mlen+16)
+                for k in 0..mlen { vos_put(tmp+k,vos_get(h+k)) }
+                mname=tmp as string
+            }
+            if len(mname)>0 {
+                full: string=dir+mname
+                if char_at(mname,0)==47 { full=mname }
+                mobj=ar_load(full)
+                if ar_is_object(mobj,fmt) {
+                    push(ar_members,mobj) push(ar_selected,0)
+                }
+            }
+            // Thin archive members have no inline payload (only header = 60 bytes)
+            off+=60
+            continue
+        }
+        skip=0
+        if vos_get(h)==35 && vos_get(h+1)==49 && vos_get(h+2)==47 { skip=ar_decimal(h+3,13) }
+        if n>skip && ar_is_object(payload+skip,fmt) {
+            p=vos_map(n-skip+16)
+            for j in 0..n-skip { vos_put(p+j,vos_get(payload+skip+j)) }
+            push(ar_members,p) push(ar_selected,0)
+        }
+        off+=60+((n+1)&-2)
+    }
+    return 0
+}
+pub fn void_archive_objects(paths: vec,start: int,fmt: int) -> int {
+    for i in start..len(paths) { ar_input(paths[i] as string,fmt) }
+    // Resolve an archive group to its fixed point. Members never referenced by
+    // any selected object are omitted from the final image.
+    changed=1
+    while changed {
+        changed=0
+        for i in 0..len(ar_members) {
+            if ar_selected[i] { continue }
+            obj=ar_members[i]
+            if ar_wanted(obj,fmt) {
+                ar_selected[i]=1
+                push(ar_objects,obj)
+                ar_record(obj,fmt)
+                changed=1
+            }
+        }
+    }
+    return len(ar_objects)
+}
+pub fn void_archive_object(index: int) -> int => ar_objects[index]
+// Write indexed non-thin archives directly. ELF uses a GNU long-name table
+// and big-endian symbol offsets; Mach-O uses BSD extended names and ranlib.
+fn ar_w32(p: int,v: int,fmt: int) {
+    if fmt {
+        for i in 0..4 { vos_put(p+i,(v>>((3-i)*8))&255) }
+    } else {
+        for i in 0..4 { vos_put(p+i,(v>>(i*8))&255) }
+    }
+}
+fn ar_bytes(p: int,s: string) {
+    for i in 0..len(s) { vos_put(p+i,char_at(s,i)) }
+}
+fn ar_copy(p: int,q: int,n: int) {
+    for i in 0..n { vos_put(p+i,vos_get(q+i)) }
+}
+fn ar_base(path: string) -> string {
+    pos=0
+    for i in 0..len(path) { if char_at(path,i)==47 { pos=i+1 } }
+    return ((path as int)+pos) as string
+}
+fn ar_header(p: int,name: string,n: int) {
+    for i in 0..60 { vos_put(p+i,32) }
+    ar_bytes(p,name)
+    vos_put(p+16,48) vos_put(p+28,48) vos_put(p+34,48)
+    ar_bytes(p+40,"100644")
+    ar_bytes(p+48,int_to_str(n))
+    vos_put(p+58,96) vos_put(p+59,10)
+}
+fn ar_even(n: int) -> int => (n+1)&-2
+pub fn void_archive_write(paths: vec,start: int,fmt: int,out: string) -> int {
+    members=vec() sizes=vec() names=vec() namelen=vec() offsets=vec()
+    symbols=vec() owners=vec()
+    stringsize=0 longsize=0
+    for i in start..len(paths) {
+        path: string=paths[i] as string
+        obj=ar_load(path)
+        if !ar_is_object(obj,fmt) { exit(77) }
+        index=len(members)
+        name: string=ar_base(path)
+        push(members,obj) push(sizes,ar_size) push(names,name)
+        if fmt {
+            push(namelen,longsize)
+            longsize+=len(name)+2
+        } else { push(namelen,(len(name)+1+7)&-8) }
+        ar_symbols(obj,fmt)
+        for j in 0..ar_count {
+            sym=ar_tab+j*ar_stride
+            if ar_kind(sym,fmt)==1 {
+                symbol: string=(ar_strings+ar_u32(sym)) as string
+                push(symbols,symbol) push(owners,index)
+                stringsize+=len(symbol)+1
+            }
+        }
+    }
+    count=len(symbols)
+    indexsize=4+4*count+stringsize
+    indexpad=0
+    if !fmt { indexpad=20 indexsize=(8+8*count+stringsize+7)&-8 }
+    cursor=8+60+ar_even(indexpad+indexsize)
+    if fmt { cursor+=60+ar_even(longsize) }
+    for i in 0..len(members) {
+        push(offsets,cursor)
+        memberlen=sizes[i]
+        if !fmt {
+            name: string=names[i] as string
+            n=((cursor+60+len(name)+1+7)&-8)-cursor-60
+            namelen[i]=n
+            memberlen+=n
+        }
+        cursor+=60+ar_even(memberlen)
+    }
+    buf=vos_map(cursor+16)
+    ar_bytes(buf,"!<arch>\n")
+    indexdata=buf+68
+    if fmt {
+        ar_header(buf+8,"/",indexsize)
+        ar_w32(indexdata,count,1)
+        strs=indexdata+4+4*count
+        sp=0
+        for i in 0..count {
+            ar_w32(indexdata+4+i*4,offsets[owners[i]],1)
+            name: string=symbols[i] as string
+            ar_bytes(strs+sp,name)
+            sp+=len(name)+1
+        }
+    } else {
+        ar_header(buf+8,"#1/20",indexpad+indexsize)
+        ar_bytes(indexdata,"__.SYMDEF")
+        indexdata+=20
+        ar_w32(indexdata,8*count,0)
+        strs=indexdata+8+8*count
+        ar_w32(strs-4,stringsize,0)
+        sp=0
+        for i in 0..count {
+            ar_w32(indexdata+4+i*8,sp,0)
+            ar_w32(indexdata+8+i*8,offsets[owners[i]],0)
+            name: string=symbols[i] as string
+            ar_bytes(strs+sp,name)
+            sp+=len(name)+1
+        }
+    }
+    if (indexpad+indexsize)&1 { vos_put(buf+68+indexpad+indexsize,10) }
+    if fmt {
+        table=buf+68+ar_even(indexsize)
+        ar_header(table,"//",longsize)
+        for i in 0..len(names) {
+            name: string=names[i] as string
+            ar_bytes(table+60+namelen[i],name+"/\n")
+        }
+        if longsize&1 { vos_put(table+60+longsize,10) }
+    }
+    for i in 0..len(members) {
+        dst=buf+offsets[i]
+        n=sizes[i]
+        if fmt {
+            ar_header(dst,"/"+int_to_str(namelen[i]),n)
+            ar_copy(dst+60,members[i],n)
+            if n&1 { vos_put(dst+60+n,10) }
+        } else {
+            n+=namelen[i]
+            ar_header(dst,"#1/"+int_to_str(namelen[i]),n)
+            ar_bytes(dst+60,names[i] as string)
+            ar_copy(dst+60+namelen[i],members[i],sizes[i])
+            if n&1 { vos_put(dst+60+n,10) }
+        }
+    }
+    fd=vos_open(out,1)
+    sent=0
+    while sent<cursor { sent+=vos_write(fd,buf+sent,cursor-sent) }
+    vos_close(fd)
+    return 0
+}
+// @end03

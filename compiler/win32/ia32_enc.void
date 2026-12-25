@@ -1,0 +1,325 @@
+// @void03
+/// W1: Pure-Void IA-32 (x86 32-bit) + SSE2 Machine Code Encoder.
+/// Supports ModR/M, SIB, 8/32-bit immediates & displacements, GPRs (EAX..EDI),
+/// all 16 Jcc/SETcc condition codes, CALL/JMP/RET/RET imm16, and SSE2 (XMM0..XMM7).
+
+// 32-bit General-Purpose Registers
+pub const R_EAX: int = 0
+pub const R_ECX: int = 1
+pub const R_EDX: int = 2
+pub const R_EBX: int = 3
+pub const R_ESP: int = 4
+pub const R_EBP: int = 5
+pub const R_ESI: int = 6
+pub const R_EDI: int = 7
+
+// SSE2 XMM Registers
+pub const XMM0: int = 0
+pub const XMM1: int = 1
+pub const XMM2: int = 2
+pub const XMM3: int = 3
+pub const XMM4: int = 4
+pub const XMM5: int = 5
+pub const XMM6: int = 6
+pub const XMM7: int = 7
+
+// IA-32 Condition Codes (for 0F 8x Jcc rel32 and 0F 9x SETcc)
+pub const CC_O: int = 0
+pub const CC_NO: int = 1
+pub const CC_B: int = 2
+pub const CC_AE: int = 3
+pub const CC_E: int = 4
+pub const CC_NE: int = 5
+pub const CC_BE: int = 6
+pub const CC_A: int = 7
+pub const CC_S: int = 8
+pub const CC_NS: int = 9
+pub const CC_P: int = 10
+pub const CC_NP: int = 11
+pub const CC_L: int = 12
+pub const CC_GE: int = 13
+pub const CC_LE: int = 14
+pub const CC_G: int = 15
+
+pub fn emit_u8(buf: vec, b: int) {
+    push(buf, b & 255)
+}
+
+pub fn emit_u16(buf: vec, v: int) {
+    push(buf, v & 255)
+    push(buf, (v >> 8) & 255)
+}
+
+pub fn emit_u32(buf: vec, v: int) {
+    push(buf, v & 255)
+    push(buf, (v >> 8) & 255)
+    push(buf, (v >> 16) & 255)
+    push(buf, (v >> 24) & 255)
+}
+
+pub fn patch_u32(buf: vec, pos: int, v: int) {
+    buf[pos] = v & 255
+    buf[pos + 1] = (v >> 8) & 255
+    buf[pos + 2] = (v >> 16) & 255
+    buf[pos + 3] = (v >> 24) & 255
+}
+
+pub fn patch_rel32(buf: vec, disp_pos: int, target_pos: int) {
+    rel = target_pos - (disp_pos + 4)
+    patch_u32(buf, disp_pos, rel)
+}
+
+pub fn modrm(mod_bits: int, reg: int, rm: int) -> int {
+    return ((mod_bits & 3) << 6) | ((reg & 7) << 3) | (rm & 7)
+}
+
+pub fn sib(scale_bits: int, index: int, base: int) -> int {
+    return ((scale_bits & 3) << 6) | ((index & 7) << 3) | (base & 7)
+}
+
+/// Emit ModR/M (+ optional SIB) for [base + disp32] or [base + disp8] or [base].
+pub fn emit_mem_disp(buf: vec, reg: int, base: int, disp: int) {
+    if disp == 0 && base != R_EBP {
+        emit_u8(buf, modrm(0, reg, base))
+        if base == R_ESP {
+            emit_u8(buf, sib(0, R_ESP, R_ESP))
+        }
+    } else if disp >= -128 && disp <= 127 {
+        emit_u8(buf, modrm(1, reg, base))
+        if base == R_ESP {
+            emit_u8(buf, sib(0, R_ESP, R_ESP))
+        }
+        emit_u8(buf, disp & 255)
+    } else {
+        emit_u8(buf, modrm(2, reg, base))
+        if base == R_ESP {
+            emit_u8(buf, sib(0, R_ESP, R_ESP))
+        }
+        emit_u32(buf, disp)
+    }
+}
+
+/// Emit ModR/M + SIB for [base + idx * (1<<scale_bits) + disp].
+pub fn emit_mem_sib(buf: vec, reg: int, base: int, idx: int, scale_bits: int, disp: int) {
+    if disp == 0 && base != R_EBP {
+        emit_u8(buf, modrm(0, reg, 4))
+        emit_u8(buf, sib(scale_bits, idx, base))
+    } else if disp >= -128 && disp <= 127 {
+        emit_u8(buf, modrm(1, reg, 4))
+        emit_u8(buf, sib(scale_bits, idx, base))
+        emit_u8(buf, disp & 255)
+    } else {
+        emit_u8(buf, modrm(2, reg, 4))
+        emit_u8(buf, sib(scale_bits, idx, base))
+        emit_u32(buf, disp)
+    }
+}
+
+// --- Stack & Moves ---
+pub fn x86_push_r(buf: vec, r: int) { emit_u8(buf, 80 + (r & 7)) }
+pub fn x86_pop_r(buf: vec, r: int) { emit_u8(buf, 88 + (r & 7)) }
+
+pub fn x86_push_imm32(buf: vec, imm: int) {
+    if imm >= -128 && imm <= 127 {
+        emit_u8(buf, 106)
+        emit_u8(buf, imm & 255)
+    } else {
+        emit_u8(buf, 104)
+        emit_u32(buf, imm)
+    }
+}
+
+pub fn x86_mov_rr(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 137)
+    emit_u8(buf, modrm(3, src, dst))
+}
+
+pub fn x86_mov_ri(buf: vec, dst: int, imm: int) {
+    emit_u8(buf, 184 + (dst & 7))
+    emit_u32(buf, imm)
+}
+
+pub fn x86_mov_rm(buf: vec, dst: int, base: int, disp: int) {
+    emit_u8(buf, 139)
+    emit_mem_disp(buf, dst, base, disp)
+}
+
+pub fn x86_mov_mr(buf: vec, base: int, disp: int, src: int) {
+    emit_u8(buf, 137)
+    emit_mem_disp(buf, src, base, disp)
+}
+
+pub fn x86_mov_rm8_zx(buf: vec, dst: int, base: int, disp: int) {
+    emit_u8(buf, 15)
+    emit_u8(buf, 182)
+    emit_mem_disp(buf, dst, base, disp)
+}
+
+pub fn x86_mov_mr8(buf: vec, base: int, disp: int, src: int) {
+    emit_u8(buf, 136)
+    emit_mem_disp(buf, src, base, disp)
+}
+
+pub fn x86_lea_rm(buf: vec, dst: int, base: int, disp: int) {
+    emit_u8(buf, 141)
+    emit_mem_disp(buf, dst, base, disp)
+}
+
+// --- 32-bit ALU ---
+pub fn x86_add_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 1) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_adc_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 17) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_sub_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 41) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_sbb_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 25) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_and_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 33) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_or_rr(buf: vec, dst: int, src: int)  { emit_u8(buf, 9)  emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_xor_rr(buf: vec, dst: int, src: int) { emit_u8(buf, 49) emit_u8(buf, modrm(3, src, dst)) }
+pub fn x86_cmp_rr(buf: vec, a: int, b: int)     { emit_u8(buf, 57) emit_u8(buf, modrm(3, b, a)) }
+pub fn x86_test_rr(buf: vec, a: int, b: int)    { emit_u8(buf, 133) emit_u8(buf, modrm(3, b, a)) }
+
+pub fn x86_alu_ri(buf: vec, ext: int, dst: int, imm: int) {
+    if imm >= -128 && imm <= 127 {
+        emit_u8(buf, 131)
+        emit_u8(buf, modrm(3, ext, dst))
+        emit_u8(buf, imm & 255)
+    } else {
+        emit_u8(buf, 129)
+        emit_u8(buf, modrm(3, ext, dst))
+        emit_u32(buf, imm)
+    }
+}
+
+pub fn x86_add_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 0, dst, imm) }
+pub fn x86_or_ri(buf: vec, dst: int, imm: int)  { x86_alu_ri(buf, 1, dst, imm) }
+pub fn x86_adc_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 2, dst, imm) }
+pub fn x86_and_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 4, dst, imm) }
+pub fn x86_sub_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 5, dst, imm) }
+pub fn x86_xor_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 6, dst, imm) }
+pub fn x86_cmp_ri(buf: vec, dst: int, imm: int) { x86_alu_ri(buf, 7, dst, imm) }
+
+pub fn x86_neg_r(buf: vec, r: int) { emit_u8(buf, 247) emit_u8(buf, modrm(3, 3, r)) }
+pub fn x86_mul_r(buf: vec, r: int) { emit_u8(buf, 247) emit_u8(buf, modrm(3, 4, r)) }
+pub fn x86_cdq(buf: vec) { emit_u8(buf, 153) }
+
+pub fn x86_imul_rr(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 15)
+    emit_u8(buf, 175)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+// --- Shifts (including 64-bit pair shld/shrd) ---
+pub fn x86_shl_cl(buf: vec, r: int) { emit_u8(buf, 211) emit_u8(buf, modrm(3, 4, r)) }
+pub fn x86_sar_cl(buf: vec, r: int) { emit_u8(buf, 211) emit_u8(buf, modrm(3, 7, r)) }
+pub fn x86_sar_imm(buf: vec, r: int, imm: int) { emit_u8(buf, 193) emit_u8(buf, modrm(3, 7, r)) emit_u8(buf, imm & 31) }
+
+pub fn x86_shld_cl(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 15)
+    emit_u8(buf, 165)
+    emit_u8(buf, modrm(3, src, dst))
+}
+
+pub fn x86_shrd_cl(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 15)
+    emit_u8(buf, 173)
+    emit_u8(buf, modrm(3, src, dst))
+}
+
+// --- Control Flow ---
+pub fn x86_jmp_rel32(buf: vec) -> int {
+    emit_u8(buf, 233)
+    pos = len(buf)
+    emit_u32(buf, 0)
+    return pos
+}
+
+pub fn x86_jcc_rel32(buf: vec, cc: int) -> int {
+    emit_u8(buf, 15)
+    emit_u8(buf, 128 + (cc & 15))
+    pos = len(buf)
+    emit_u32(buf, 0)
+    return pos
+}
+
+pub fn x86_setcc_al(buf: vec, cc: int) {
+    emit_u8(buf, 15)
+    emit_u8(buf, 144 + (cc & 15))
+    emit_u8(buf, modrm(3, 0, R_EAX))
+}
+
+pub fn x86_call_rel32(buf: vec) -> int {
+    emit_u8(buf, 232)
+    pos = len(buf)
+    emit_u32(buf, 0)
+    return pos
+}
+
+/// Indirect call through 32-bit IAT slot: `call dword ptr [va]`.
+pub fn x86_call_iat(buf: vec, va: int) {
+    emit_u8(buf, 255)
+    emit_u8(buf, 21)
+    emit_u32(buf, va)
+}
+
+pub fn x86_ret(buf: vec) { emit_u8(buf, 195) }
+
+pub fn x86_ret_imm16(buf: vec, nbytes: int) {
+    emit_u8(buf, 194)
+    emit_u16(buf, nbytes)
+}
+
+// --- SSE2 (scalar double op + 128-bit integer SIMD for W7 State) ---
+pub fn sse_sd_op(buf: vec, op: int, dst: int, src: int) {
+    emit_u8(buf, 242)
+    emit_u8(buf, 15)
+    emit_u8(buf, op)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+pub fn sse_movdqu_xm(buf: vec, xmm: int, base: int, disp: int) {
+    emit_u8(buf, 243)
+    emit_u8(buf, 15)
+    emit_u8(buf, 111)
+    emit_mem_disp(buf, xmm, base, disp)
+}
+
+pub fn sse_movdqu_mx(buf: vec, base: int, disp: int, xmm: int) {
+    emit_u8(buf, 243)
+    emit_u8(buf, 15)
+    emit_u8(buf, 127)
+    emit_mem_disp(buf, xmm, base, disp)
+}
+
+pub fn sse_movdqa_xx(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 102)
+    emit_u8(buf, 15)
+    emit_u8(buf, 111)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+pub fn sse_pcmpgtd(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 102)
+    emit_u8(buf, 15)
+    emit_u8(buf, 102)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+pub fn sse_pand(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 102)
+    emit_u8(buf, 15)
+    emit_u8(buf, 219)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+pub fn sse_pandn(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 102)
+    emit_u8(buf, 15)
+    emit_u8(buf, 223)
+    emit_u8(buf, modrm(3, dst, src))
+}
+
+pub fn sse_por(buf: vec, dst: int, src: int) {
+    emit_u8(buf, 102)
+    emit_u8(buf, 15)
+    emit_u8(buf, 235)
+    emit_u8(buf, modrm(3, dst, src))
+}
+// @end03

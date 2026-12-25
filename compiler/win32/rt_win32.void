@@ -1,0 +1,460 @@
+// @void03
+/// W6 (+ W4 64-bit runtime helpers): Pure-Void IA-32 Win32 Runtime Emitter.
+/// Emits native 32-bit IA-32 routines directly into .text:
+///   - rt_write_bytes(ptr32, len32)        -> GetStdHandle(-11) + WriteFile
+///   - rt_print_cstr(ptr32)                -> strlen + WriteFile + "\n"
+///   - rt_print_i64(lo32, hi32)            -> signed 64-bit EDX:EAX to decimal + "\n"
+///   - rt_i64_udivmod(a_lo, a_hi, b_lo, b_hi) -> unsigned 64-bit divmod (quot in EDX:EAX, rem in EBX:ECX)
+///   - rt_i64_div(a_lo, a_hi, b_lo, b_hi)  -> signed 64-bit quotient in EDX:EAX
+///   - rt_i64_rem(a_lo, a_hi, b_lo, b_hi)  -> signed 64-bit remainder in EDX:EAX
+///   - rt_alloc(size32)                    -> VirtualAlloc(0, size, 0x3000, 0x04)
+///   - rt_free(ptr32)                      -> VirtualFree(ptr, 0, 0x8000)
+///   - rt_file_write(path32, buf32, len32) -> CreateFileA + WriteFile + CloseHandle
+///   - rt_file_read(path32, buf32, max32)  -> CreateFileA + ReadFile + CloseHandle
+///   - rt_net_init()                       -> WSAStartup(0x0202, buf)
+
+import "ia32_enc.void"
+import "pe32.void"
+import "abi_win32.void"
+
+pub struct Win32RT {
+    write_bytes: int,
+    print_cstr: int,
+    print_i64: int,
+    i64_udivmod: int,
+    i64_div: int,
+    i64_rem: int,
+    alloc: int,
+    free: int,
+    file_write: int,
+    file_read: int,
+    net_init: int
+}
+
+/// Emit `rt_write_bytes(ptr32 [ebp+8], len32 [ebp+12])` (cdecl)
+fn emit_rt_write_bytes(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 8, 1) // [ebp-4] = written
+    // GetStdHandle(-11)
+    x86_push_imm32(code, -11)
+    abi_call_win32(code, IAT_GET_STD_HANDLE)
+    // WriteFile(hStdout, ptr, len, &written, 0)
+    x86_push_imm32(code, 0)
+    x86_lea_rm(code, R_ECX, R_EBP, -4)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 12)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 8)
+    x86_push_r(code, R_ECX)
+    x86_push_r(code, R_EAX)
+    abi_call_win32(code, IAT_WRITE_FILE)
+    abi_epilogue(code, 1, 0)
+    return entry
+}
+
+/// Emit `rt_print_cstr(ptr32 [ebp+8])` (cdecl): prints NUL-terminated string + '\n'
+fn emit_rt_print_cstr(code: vec, fn_write_bytes: int) -> int {
+    entry = len(code)
+    abi_prologue(code, 4, 2) // save ESI, [ebp-4] = '\n'
+    x86_mov_rm(code, R_ESI, R_EBP, 8)
+    x86_xor_rr(code, R_ECX, R_ECX)
+    loop_top = len(code)
+    x86_mov_rm8_zx(code, R_EAX, R_ESI, 0)
+    x86_test_rr(code, R_EAX, R_EAX)
+    j_done = x86_jcc_rel32(code, CC_E)
+    x86_add_ri(code, R_ESI, 1)
+    x86_add_ri(code, R_ECX, 1)
+    j_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_back, loop_top)
+    patch_rel32(code, j_done, len(code))
+
+    // write_bytes(ptr, len)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_push_r(code, R_EAX)
+    abi_call_cdecl_rel(code, fn_write_bytes, 8)
+
+    // write_bytes(&'\n', 1)
+    x86_mov_ri(code, R_EAX, 10)
+    x86_mov_mr(code, R_EBP, -4, R_EAX)
+    x86_push_imm32(code, 1)
+    x86_lea_rm(code, R_EAX, R_EBP, -4)
+    x86_push_r(code, R_EAX)
+    abi_call_cdecl_rel(code, fn_write_bytes, 8)
+
+    abi_epilogue(code, 2, 0)
+    return entry
+}
+
+/// Emit `rt_i64_udivmod(a_lo [ebp+8], a_hi [ebp+12], b_lo [ebp+16], b_hi [ebp+20])`
+/// Unsigned 64-bit restoring binary division:
+/// Returns quotient in EDX:EAX, remainder in [ebp-8]:[ebp-4] (copied to ECX=rem_lo, EBX=rem_hi? No, caller-saved:
+/// returns quot in EDX:EAX, and if [ebp+24] != 0 stores rem_lo/rem_hi at [ebp+24]).
+/// Simpler: 5th arg `want_rem` at [ebp+24]: 0 -> return quotient in EDX:EAX, 1 -> return remainder in EDX:EAX!
+fn emit_rt_i64_udivmod(code: vec) -> int {
+    entry = len(code)
+    // Locals: [ebp-8]=q_lo, [ebp-4]=q_hi, [ebp-16]=r_lo, [ebp-12]=r_hi, [ebp-20]=bit_idx
+    abi_prologue(code, 24, 7) // save EBX, ESI, EDI
+    x86_xor_rr(code, R_EAX, R_EAX)
+    x86_mov_mr(code, R_EBP, -8, R_EAX)
+    x86_mov_mr(code, R_EBP, -4, R_EAX)
+    x86_mov_mr(code, R_EBP, -16, R_EAX)
+    x86_mov_mr(code, R_EBP, -12, R_EAX)
+
+    // Check divisor == 0 -> return 0
+    x86_mov_rm(code, R_EAX, R_EBP, 16)
+    x86_or_rr(code, R_EAX, R_EAX)
+    x86_mov_rm(code, R_EDX, R_EBP, 20)
+    x86_or_rr(code, R_EAX, R_EDX)
+    j_div0 = x86_jcc_rel32(code, CC_E)
+
+    // EDI = 64 (loop counter)
+    x86_mov_ri(code, R_EDI, 64)
+    loop_hdr = len(code)
+    // Shift dividend (a_hi:a_lo) left by 1, carry -> shift into r_hi:r_lo
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_mov_rm(code, R_EDX, R_EBP, 12)
+    x86_add_rr(code, R_EAX, R_EAX)
+    x86_adc_rr(code, R_EDX, R_EDX)
+    x86_mov_mr(code, R_EBP, 8, R_EAX)
+    x86_mov_mr(code, R_EBP, 12, R_EDX)
+    // Carry flag holds MSB of dividend! Shift into r_hi:r_lo
+    x86_mov_rm(code, R_ECX, R_EBP, -16)
+    x86_mov_rm(code, R_EBX, R_EBP, -12)
+    x86_adc_rr(code, R_ECX, R_ECX)
+    x86_adc_rr(code, R_EBX, R_EBX)
+    x86_mov_mr(code, R_EBP, -16, R_ECX)
+    x86_mov_mr(code, R_EBP, -12, R_EBX)
+
+    // Shift quotient (q_hi:q_lo) left by 1
+    x86_mov_rm(code, R_EAX, R_EBP, -8)
+    x86_mov_rm(code, R_EDX, R_EBP, -4)
+    x86_add_rr(code, R_EAX, R_EAX)
+    x86_adc_rr(code, R_EDX, R_EDX)
+    x86_mov_mr(code, R_EBP, -8, R_EAX)
+    x86_mov_mr(code, R_EBP, -4, R_EDX)
+
+    // Compare r (EBX:ECX) >= b ([ebp+20]:[ebp+16]) unsigned
+    x86_mov_rm(code, R_ESI, R_EBP, 20)
+    x86_cmp_rr(code, R_EBX, R_ESI)
+    j_lt = x86_jcc_rel32(code, CC_B)
+    j_gt = x86_jcc_rel32(code, CC_A)
+    x86_mov_rm(code, R_ESI, R_EBP, 16)
+    x86_cmp_rr(code, R_ECX, R_ESI)
+    j_lt2 = x86_jcc_rel32(code, CC_B)
+
+    // r >= b: r -= b, q_lo |= 1
+    patch_rel32(code, j_gt, len(code))
+    x86_mov_rm(code, R_ESI, R_EBP, 16)
+    x86_sub_rr(code, R_ECX, R_ESI)
+    x86_mov_rm(code, R_ESI, R_EBP, 20)
+    x86_sbb_rr(code, R_EBX, R_ESI)
+    x86_mov_mr(code, R_EBP, -16, R_ECX)
+    x86_mov_mr(code, R_EBP, -12, R_EBX)
+    x86_mov_rm(code, R_EAX, R_EBP, -8)
+    x86_or_ri(code, R_EAX, 1)
+    x86_mov_mr(code, R_EBP, -8, R_EAX)
+
+    patch_rel32(code, j_lt, len(code))
+    patch_rel32(code, j_lt2, len(code))
+    x86_sub_ri(code, R_EDI, 1)
+    j_next = x86_jcc_rel32(code, CC_NE)
+    patch_rel32(code, j_next, loop_hdr)
+
+    // Check want_rem ([ebp+24])
+    x86_mov_rm(code, R_ECX, R_EBP, 24)
+    x86_test_rr(code, R_ECX, R_ECX)
+    j_want_rem = x86_jcc_rel32(code, CC_NE)
+    x86_mov_rm(code, R_EAX, R_EBP, -8)
+    x86_mov_rm(code, R_EDX, R_EBP, -4)
+    j_ret = x86_jmp_rel32(code)
+
+    patch_rel32(code, j_want_rem, len(code))
+    x86_mov_rm(code, R_EAX, R_EBP, -16)
+    x86_mov_rm(code, R_EDX, R_EBP, -12)
+    j_ret2 = x86_jmp_rel32(code)
+
+    patch_rel32(code, j_div0, len(code))
+    x86_xor_rr(code, R_EAX, R_EAX)
+    x86_xor_rr(code, R_EDX, R_EDX)
+
+    patch_rel32(code, j_ret, len(code))
+    patch_rel32(code, j_ret2, len(code))
+    abi_epilogue(code, 7, 0)
+    return entry
+}
+
+/// Emit signed 64-bit division `rt_i64_div(a_lo, a_hi, b_lo, b_hi)` -> EDX:EAX
+fn emit_rt_i64_sdiv_or_rem(code: vec, fn_udivmod: int, is_rem: int) -> int {
+    entry = len(code)
+    abi_prologue(code, 8, 1) // [ebp-4] = neg_flag
+    x86_xor_rr(code, R_EBX, R_EBX)
+    // Check a < 0 (a_hi < 0)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_mov_rm(code, R_EDX, R_EBP, 12)
+    x86_test_rr(code, R_EDX, R_EDX)
+    j_apos = x86_jcc_rel32(code, CC_NS)
+    x86_xor_ri(code, R_EBX, 1)
+    // negate EDX:EAX
+    x86_neg_r(code, R_EAX)
+    x86_adc_ri(code, R_EDX, 0)
+    x86_neg_r(code, R_EDX)
+    x86_mov_mr(code, R_EBP, 8, R_EAX)
+    x86_mov_mr(code, R_EBP, 12, R_EDX)
+    patch_rel32(code, j_apos, len(code))
+
+    // Check b < 0 (b_hi < 0)
+    x86_mov_rm(code, R_EAX, R_EBP, 16)
+    x86_mov_rm(code, R_EDX, R_EBP, 20)
+    x86_test_rr(code, R_EDX, R_EDX)
+    j_bpos = x86_jcc_rel32(code, CC_NS)
+    if is_rem == 0 {
+        x86_xor_ri(code, R_EBX, 1)
+    }
+    x86_neg_r(code, R_EAX)
+    x86_adc_ri(code, R_EDX, 0)
+    x86_neg_r(code, R_EDX)
+    x86_mov_mr(code, R_EBP, 16, R_EAX)
+    x86_mov_mr(code, R_EBP, 20, R_EDX)
+    patch_rel32(code, j_bpos, len(code))
+
+    // Call udivmod(|a|, |b|, is_rem)
+    x86_push_imm32(code, is_rem)
+    x86_mov_rm(code, R_ECX, R_EBP, 20)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 16)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 12)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 8)
+    x86_push_r(code, R_ECX)
+    abi_call_cdecl_rel(code, fn_udivmod, 20)
+
+    // Apply sign if EBX != 0
+    x86_test_rr(code, R_EBX, R_EBX)
+    j_done = x86_jcc_rel32(code, CC_E)
+    x86_neg_r(code, R_EAX)
+    x86_adc_ri(code, R_EDX, 0)
+    x86_neg_r(code, R_EDX)
+    patch_rel32(code, j_done, len(code))
+    abi_epilogue(code, 1, 0)
+    return entry
+}
+
+/// Emit `rt_print_i64(lo32 [ebp+8], hi32 [ebp+12])` (cdecl):
+/// Prints signed 64-bit integer + '\n' using udivmod by 10.
+fn emit_rt_print_i64(code: vec, fn_write_bytes: int, fn_udivmod: int) -> int {
+    entry = len(code)
+    // Stack buffer [ebp-40 .. ebp-9] (32 bytes), [ebp-4] = is_neg, [ebp-8] = cur_ptr
+    abi_prologue(code, 48, 7)
+    x86_xor_rr(code, R_ECX, R_ECX)
+    x86_mov_mr(code, R_EBP, -4, R_ECX)
+
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_mov_rm(code, R_EDX, R_EBP, 12)
+    x86_test_rr(code, R_EDX, R_EDX)
+    j_pos = x86_jcc_rel32(code, CC_NS)
+    x86_mov_ri(code, R_ECX, 1)
+    x86_mov_mr(code, R_EBP, -4, R_ECX)
+    x86_neg_r(code, R_EAX)
+    x86_adc_ri(code, R_EDX, 0)
+    x86_neg_r(code, R_EDX)
+    patch_rel32(code, j_pos, len(code))
+
+    // ESI = cur_lo, EDI = cur_hi; EBX = write cursor starting at ebp-10 ('\n' at ebp-9)
+    x86_mov_rr(code, R_ESI, R_EAX)
+    x86_mov_rr(code, R_EDI, R_EDX)
+    x86_lea_rm(code, R_EBX, R_EBP, -9)
+    x86_mov_ri(code, R_EAX, 10)
+    x86_mov_mr8(code, R_EBX, 0, R_EAX) // '\n'
+
+    // Loop: digit = udivmod(EDI:ESI, 10, 1); EDI:ESI = udivmod(EDI:ESI, 10, 0)
+    dig_loop = len(code)
+    x86_sub_ri(code, R_EBX, 1)
+    // rem = udivmod(ESI, EDI, 10, 0, 1)
+    x86_push_imm32(code, 1)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 10)
+    x86_push_r(code, R_EDI)
+    x86_push_r(code, R_ESI)
+    abi_call_cdecl_rel(code, fn_udivmod, 20)
+    x86_add_ri(code, R_EAX, 48) // '0'
+    x86_mov_mr8(code, R_EBX, 0, R_EAX)
+
+    // quot = udivmod(ESI, EDI, 10, 0, 0)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 10)
+    x86_push_r(code, R_EDI)
+    x86_push_r(code, R_ESI)
+    abi_call_cdecl_rel(code, fn_udivmod, 20)
+    x86_mov_rr(code, R_ESI, R_EAX)
+    x86_mov_rr(code, R_EDI, R_EDX)
+    x86_or_rr(code, R_EAX, R_EDX)
+    j_more = x86_jcc_rel32(code, CC_NE)
+    patch_rel32(code, j_more, dig_loop)
+
+    // Prepend '-' if negative
+    x86_mov_rm(code, R_ECX, R_EBP, -4)
+    x86_test_rr(code, R_ECX, R_ECX)
+    j_noneg = x86_jcc_rel32(code, CC_E)
+    x86_sub_ri(code, R_EBX, 1)
+    x86_mov_ri(code, R_EAX, 45) // '-'
+    x86_mov_mr8(code, R_EBX, 0, R_EAX)
+    patch_rel32(code, j_noneg, len(code))
+
+    // len = (ebp - 8) - EBX
+    x86_lea_rm(code, R_ECX, R_EBP, -8)
+    x86_sub_rr(code, R_ECX, R_EBX)
+    x86_push_r(code, R_ECX)
+    x86_push_r(code, R_EBX)
+    abi_call_cdecl_rel(code, fn_write_bytes, 8)
+    abi_epilogue(code, 7, 0)
+    return entry
+}
+
+/// Emit `rt_alloc(size32 [ebp+8])` -> VirtualAlloc(0, size, 0x3000, 0x04)
+fn emit_rt_alloc(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 0, 0)
+    x86_push_imm32(code, 4)     // PAGE_READWRITE
+    x86_push_imm32(code, 12288) // MEM_COMMIT | MEM_RESERVE (0x3000)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_push_r(code, R_EAX)
+    x86_push_imm32(code, 0)
+    abi_call_win32(code, IAT_VIRTUAL_ALLOC)
+    abi_epilogue(code, 0, 0)
+    return entry
+}
+
+/// Emit `rt_free(ptr32 [ebp+8])` -> VirtualFree(ptr, 0, 0x8000)
+fn emit_rt_free(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 0, 0)
+    x86_push_imm32(code, 32768) // MEM_RELEASE (0x8000)
+    x86_push_imm32(code, 0)
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_push_r(code, R_EAX)
+    abi_call_win32(code, IAT_VIRTUAL_FREE)
+    abi_epilogue(code, 0, 0)
+    return entry
+}
+
+/// Emit `rt_file_write(path32 [ebp+8], buf32 [ebp+12], len32 [ebp+16])` -> 1 on ok, 0 on fail
+fn emit_rt_file_write(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 8, 1) // [ebp-4] = written, EBX = handle
+    // CreateFileA(path, GENERIC_WRITE=0x40000000, 0, 0, CREATE_ALWAYS=2, 0x80, 0)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 128)
+    x86_push_imm32(code, 2)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 1073741824) // 0x40000000
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_push_r(code, R_EAX)
+    abi_call_win32(code, IAT_CREATE_FILE_A)
+    x86_cmp_ri(code, R_EAX, -1)
+    j_fail = x86_jcc_rel32(code, CC_E)
+    x86_mov_rr(code, R_EBX, R_EAX)
+    // WriteFile(h, buf, len, &written, 0)
+    x86_push_imm32(code, 0)
+    x86_lea_rm(code, R_ECX, R_EBP, -4)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 16)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 12)
+    x86_push_r(code, R_ECX)
+    x86_push_r(code, R_EBX)
+    abi_call_win32(code, IAT_WRITE_FILE)
+    // CloseHandle(h)
+    x86_push_r(code, R_EBX)
+    abi_call_win32(code, IAT_CLOSE_HANDLE)
+    x86_mov_ri(code, R_EAX, 1)
+    j_ok = x86_jmp_rel32(code)
+    patch_rel32(code, j_fail, len(code))
+    x86_xor_rr(code, R_EAX, R_EAX)
+    patch_rel32(code, j_ok, len(code))
+    abi_epilogue(code, 1, 0)
+    return entry
+}
+
+/// Emit `rt_file_read(path32 [ebp+8], buf32 [ebp+12], max32 [ebp+16])` -> bytes read
+fn emit_rt_file_read(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 8, 1) // [ebp-4] = nread, EBX = handle
+    x86_xor_rr(code, R_EAX, R_EAX)
+    x86_mov_mr(code, R_EBP, -4, R_EAX)
+    // CreateFileA(path, GENERIC_READ=0x80000000, 1, 0, OPEN_EXISTING=3, 0x80, 0)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 128)
+    x86_push_imm32(code, 3)
+    x86_push_imm32(code, 0)
+    x86_push_imm32(code, 1)
+    x86_push_imm32(code, -2147483648) // 0x80000000
+    x86_mov_rm(code, R_EAX, R_EBP, 8)
+    x86_push_r(code, R_EAX)
+    abi_call_win32(code, IAT_CREATE_FILE_A)
+    x86_cmp_ri(code, R_EAX, -1)
+    j_fail = x86_jcc_rel32(code, CC_E)
+    x86_mov_rr(code, R_EBX, R_EAX)
+    // ReadFile(h, buf, max, &nread, 0)
+    x86_push_imm32(code, 0)
+    x86_lea_rm(code, R_ECX, R_EBP, -4)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 16)
+    x86_push_r(code, R_ECX)
+    x86_mov_rm(code, R_ECX, R_EBP, 12)
+    x86_push_r(code, R_ECX)
+    x86_push_r(code, R_EBX)
+    abi_call_win32(code, IAT_READ_FILE)
+    x86_push_r(code, R_EBX)
+    abi_call_win32(code, IAT_CLOSE_HANDLE)
+    x86_mov_rm(code, R_EAX, R_EBP, -4)
+    j_ok = x86_jmp_rel32(code)
+    patch_rel32(code, j_fail, len(code))
+    x86_xor_rr(code, R_EAX, R_EAX)
+    patch_rel32(code, j_ok, len(code))
+    abi_epilogue(code, 1, 0)
+    return entry
+}
+
+/// Emit `rt_net_init()` -> WSAStartup(0x0202, stack_buf)
+fn emit_rt_net_init(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 416, 0)
+    x86_lea_rm(code, R_EAX, R_EBP, -408)
+    x86_push_r(code, R_EAX)
+    x86_push_imm32(code, 514) // MAKEWORD(2, 2) = 0x0202
+    abi_call_win32(code, IAT_WSA_STARTUP)
+    abi_epilogue(code, 0, 0)
+    return entry
+}
+
+pub fn emit_win32_runtime(code: vec) -> Win32RT {
+    wb = emit_rt_write_bytes(code)
+    pc = emit_rt_print_cstr(code, wb)
+    udm = emit_rt_i64_udivmod(code)
+    sdiv = emit_rt_i64_sdiv_or_rem(code, udm, 0)
+    srem = emit_rt_i64_sdiv_or_rem(code, udm, 1)
+    pi64 = emit_rt_print_i64(code, wb, udm)
+    al = emit_rt_alloc(code)
+    fr = emit_rt_free(code)
+    fw = emit_rt_file_write(code)
+    frd = emit_rt_file_read(code)
+    ni = emit_rt_net_init(code)
+    return Win32RT {
+        write_bytes: wb,
+        print_cstr: pc,
+        print_i64: pi64,
+        i64_udivmod: udm,
+        i64_div: sdiv,
+        i64_rem: srem,
+        alloc: al,
+        free: fr,
+        file_write: fw,
+        file_read: frd,
+        net_init: ni
+    }
+}
+// @end03

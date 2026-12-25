@@ -9,6 +9,12 @@ extern fn vos_store(p,v)
 extern fn vos_launch(p)
 extern fn vos_apply(cb,arg)
 extern fn vos_fail()
+extern fn vos_cpu_count()
+extern fn vos_pool_launch(p)
+extern fn vos_pool_register()
+extern fn vos_wait(p,value)
+extern fn vos_wake(p)
+extern fn vos_parallel_batch(cb,start,size)
 extern fn pthread_key_create(key,destructor)
 extern fn pthread_key_delete(key)
 extern fn pthread_setspecific(key,v)
@@ -69,8 +75,119 @@ pub fn thread_finish(ctx: int, cb: fn(int) -> int, arg: int) -> int {
     return result
 }
 
+// The root control block owns the lazily initialized worker pool. Each
+// worker has one SPSC mailbox: idle, reserved, ready, done, shutdown.
+fn pool_state() -> int => vos_root()+208
+
+pub fn void_pool_worker(ctx: int) -> int {
+    pthread_setspecific(thread_key(),ctx)
+    status = ctx+192
+    while 1 {
+        state = atomic_load(status)
+        if state == 4 { return 0 }
+        if state != 2 {
+            vos_wait(status,state)
+            continue
+        }
+        result = vos_apply(vos_word(ctx+168),vos_word(ctx+176))
+        page = vos_word(ctx+200)
+        while page != 0 {
+            link = vos_word(page)
+            vos_unmap(page,vos_word(page+8))
+            page = link
+        }
+        for i in 0..16 { vos_store(ctx+i*8,0) }
+        vos_store(ctx+200,0)
+        vos_store(ctx+184,result)
+        atomic_store(status,3)
+        vos_wake(status)
+    }
+    return 0
+}
+
+fn pool_init() -> int {
+    slot = pool_state()
+    p = atomic_load(slot)
+    if p > 0 { return p }
+    if p == -1 {
+        while atomic_load(slot) == -1 { vos_wait(slot,-1) }
+        return atomic_load(slot)
+    }
+    if !atomic_cas(slot,0,-1) { return pool_init() }
+    count = vos_cpu_count()-1
+    if count < 1 || thread_key() < 0 {
+        atomic_store(slot,0)
+        vos_wake(slot)
+        return 0
+    }
+    p = vos_map(16+count*256)
+    if p <= 0 {
+        atomic_store(slot,0)
+        vos_wake(slot)
+        return 0
+    }
+    vos_store(p+8,16+count*256)
+    root = vos_root()
+    actual = 0
+    for i in 0..count {
+        ctx = p+16+i*256
+        vos_store(ctx+128,vos_word(root+128))
+        vos_store(ctx+136,vos_word(root+136))
+        vos_store(ctx+144,1)
+        if vos_pool_launch(ctx) != 0 { break }
+        actual += 1
+    }
+    vos_store(p,actual)
+    atomic_store(slot,p)
+    vos_wake(slot)
+    vos_pool_register()
+    return p
+}
+
+pub fn void_pool_start(cb: int, arg: int) -> int {
+    p = pool_init()
+    if p == 0 { return 0 }
+    for i in 0..vos_word(p) {
+        ctx = p+16+i*256
+        status = ctx+192
+        if atomic_cas(status,0,1) {
+            vos_store(ctx+168,cb)
+            vos_store(ctx+176,arg)
+            atomic_store(status,2)
+            vos_wake(status)
+            return ctx
+        }
+    }
+    return 0
+}
+
+pub fn void_pool_finish(ctx: int, cb: int, arg: int) -> int {
+    if ctx == 0 { return vos_apply(cb,arg) }
+    status = ctx+192
+    state = atomic_load(status)
+    while state != 3 {
+        vos_wait(status,state)
+        state = atomic_load(status)
+    }
+    result = vos_word(ctx+184)
+    atomic_store(status,0)
+    return result
+}
+
+pub fn void_pool_shutdown() -> int {
+    p = atomic_load(pool_state())
+    if p <= 0 { return 0 }
+    for i in 0..vos_word(p) {
+        ctx = p+16+i*256
+        atomic_store(ctx+192,4)
+        vos_wake(ctx+192)
+    }
+    for j in 0..vos_word(p) { pthread_join(vos_word(p+16+j*256+160),0) }
+    return vos_unmap(p,vos_word(p+8))
+}
+
 /// Visit each shard exactly once. The caller executes shard zero.
-/// Failed OS launches run serially. Sum in ascending shard order.
+/// Freely available pool mailboxes are reused; overflow runs on the caller.
 pub fn parallel_sum(shards: int, cb: fn(int) -> int) -> int {
     if shards <= 0 { return 0 }
     if shards == 1 { return cb(0) }
@@ -79,11 +196,7 @@ pub fn parallel_sum(shards: int, cb: fn(int) -> int) -> int {
     while start < shards {
         size = shards-start
         if size > 32 { size = 32 }
-        pending = vec(size)
-        for i in 1..size { push(pending,thread_start(cb,start+i)) }
-        total += cb(start)
-        for j in 1..size { total += thread_finish(pending[j-1],cb,start+j) }
-        free(pending)
+        total += vos_parallel_batch(cb,start,size)
         start += size
     }
     return total

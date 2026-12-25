@@ -1,0 +1,488 @@
+// @void03
+/// Pure-Void x86-64 Native Codegen & Binary Emitter (E09 macOS x64, E13 Win64 w-mode PE32+, E14 Linux x64 ELF64).
+/// Consumes unified `w` (Win64) / `x` (SysV x64) IR assembly emitted by `void-lower` / `arm_host`
+/// and directly emits runnable PE32+, ELF64 x86-64, or Mach-O x86-64 executables with ZERO cc/clang/nasm/ld.
+
+extern fn voidrt_write_bytes(path: string, v: int) -> int
+
+fn u8(b: vec, v: int) { push(b, v & 255) }
+fn u16(b: vec, v: int) { push(b, v & 255) push(b, (v >> 8) & 255) }
+fn u32(b: vec, v: int) { for i in 0..4 { push(b, (v >> (i * 8)) & 255) } }
+fn u64(b: vec, v: int) { for i in 0..8 { push(b, (v >> (i * 8)) & 255) } }
+fn p32(b: vec, pos: int, v: int) { for i in 0..4 { b[pos + i] = (v >> (i * 8)) & 255 } }
+fn p64(b: vec, pos: int, v: int) { for i in 0..8 { b[pos + i] = (v >> (i * 8)) & 255 } }
+fn cstr(b: vec, s: string) { for i in 0..len(s) { push(b, char_at(s, i) & 255) } push(b, 0) }
+fn zeros(b: vec, n: int) { for i in 0..n { push(b, 0) } }
+fn align_up(v: int, a: int) -> int { r = v % a if r == 0 { return v } return v + (a - r) }
+
+// Map x86-64 register name to 0..15 (rax=0, rcx=1, rdx=2, rbx=3, rsp=4, rbp=5, rsi=6, rdi=7, r8..r15=8..15)
+fn reg_id(s: string) -> int {
+    if s == "rax" || s == "%rax" { return 0 }
+    if s == "rcx" || s == "%rcx" { return 1 }
+    if s == "rdx" || s == "%rdx" { return 2 }
+    if s == "rbx" || s == "%rbx" { return 3 }
+    if s == "rsp" || s == "%rsp" { return 4 }
+    if s == "rbp" || s == "%rbp" { return 5 }
+    if s == "rsi" || s == "%rsi" { return 6 }
+    if s == "rdi" || s == "%rdi" { return 7 }
+    if s == "r8"  || s == "%r8"  { return 8 }
+    if s == "r9"  || s == "%r9"  { return 9 }
+    if s == "r10" || s == "%r10" { return 10 }
+    if s == "r11" || s == "%r11" { return 11 }
+    if s == "r12" || s == "%r12" { return 12 }
+    if s == "r13" || s == "%r13" { return 13 }
+    if s == "r14" || s == "%r14" { return 14 }
+    if s == "r15" || s == "%r15" { return 15 }
+    return 0
+}
+
+fn rex(b: vec, w: int, r: int, rm: int) {
+    u8(b, 64 | (w << 3) | (((r >> 3) & 1) << 2) | ((rm >> 3) & 1))
+}
+
+fn x64_mov_ri(b: vec, dst: int, imm: int) {
+    rex(b, 1, 0, dst)
+    u8(b, 184 + (dst & 7))
+    u64(b, imm)
+}
+
+fn x64_mov_rr(b: vec, dst: int, src: int) {
+    if dst == src { return 0 }
+    rex(b, 1, src, dst)
+    u8(b, 137)
+    u8(b, 192 | ((src & 7) << 3) | (dst & 7))
+    return 0
+}
+
+fn x64_alu_rr(b: vec, op: int, dst: int, src: int) {
+    rex(b, 1, src, dst)
+    u8(b, op)
+    u8(b, 192 | ((src & 7) << 3) | (dst & 7))
+}
+
+fn x64_imul_rr(b: vec, dst: int, src: int) {
+    rex(b, 1, dst, src)
+    u8(b, 15) u8(b, 175)
+    u8(b, 192 | ((dst & 7) << 3) | (src & 7))
+}
+
+fn x64_push(b: vec, r: int) {
+    if r >= 8 { u8(b, 65) }
+    u8(b, 80 + (r & 7))
+}
+
+fn x64_pop(b: vec, r: int) {
+    if r >= 8 { u8(b, 65) }
+    u8(b, 88 + (r & 7))
+}
+
+fn x64_load_rbp(b: vec, dst: int, disp: int) {
+    rex(b, 1, dst, 5)
+    u8(b, 139)
+    u8(b, 128 | ((dst & 7) << 3) | 5)
+    u32(b, disp)
+}
+
+fn x64_store_rbp(b: vec, disp: int, src: int) {
+    rex(b, 1, src, 5)
+    u8(b, 137)
+    u8(b, 128 | ((src & 7) << 3) | 5)
+    u32(b, disp)
+}
+
+fn x64_sub_rsp(b: vec, n: int) {
+    u8(b, 72) u8(b, 129) u8(b, 236) u32(b, n)
+}
+
+fn x64_add_rsp(b: vec, n: int) {
+    u8(b, 72) u8(b, 129) u8(b, 196) u32(b, n)
+}
+
+fn x64_jmp(b: vec) -> int { u8(b, 233) pos = len(b) u32(b, 0) return pos }
+fn x64_call(b: vec) -> int { u8(b, 232) pos = len(b) u32(b, 0) return pos }
+fn x64_jcc(b: vec, cc: int) -> int { u8(b, 15) u8(b, 128 + cc) pos = len(b) u32(b, 0) return pos }
+fn x64_ret(b: vec) { u8(b, 195) }
+
+fn parse_i64(s: string) -> int {
+    i = 0 neg = 0
+    while i < len(s) && char_at(s, i) == 32 { i += 1 }
+    if i < len(s) && char_at(s, i) == 45 { neg = 1 i += 1 }
+    v = 0
+    while i < len(s) && char_at(s, i) >= 48 && char_at(s, i) <= 57 {
+        v = v * 10 + (char_at(s, i) - 48)
+        i += 1
+    }
+    if neg != 0 { return 0 - v }
+    return v
+}
+
+fn trim(s: string) -> string {
+    a = 0 b = len(s)
+    while a < b && (char_at(s, a) == 32 || char_at(s, a) == 9 || char_at(s, a) == 13) { a += 1 }
+    while b > a && (char_at(s, b - 1) == 32 || char_at(s, b - 1) == 9 || char_at(s, b - 1) == 13) { b -= 1 }
+    return s[a..b]
+}
+
+fn split_csv(s: string) -> vec {
+    out = vec()
+    st = 0
+    for i in 0..len(s) {
+        if char_at(s, i) == 44 {
+            push(out, trim(s[st..i]))
+            st = i + 1
+        }
+    }
+    push(out, trim(s[st..len(s)]))
+    return out
+}
+
+/// Emit minimal x86-64 print_i64(rax/rdi/rcx -> stdout) + exit(0) runtime stub for ELF64/Mach-O/PE32+.
+/// fmt: 0=ELF64 Linux, 1=Mach-O macOS, 2=PE32+ Win64
+fn emit_x64_rt(code: vec, fmt: int) -> vec {
+    // Returns [off_print_i64, off_exit]
+    offs = vec()
+    p_off = len(code)
+    push(offs, p_off)
+    // print_i64(arg in rdi for SysV / rcx for Win64): converts signed 64-bit to decimal + '\n' on stack
+    x64_push(code, 5) // push rbp
+    x64_mov_rr(code, 5, 4) // mov rbp, rsp
+    x64_sub_rsp(code, 64)
+    if fmt == 2 { x64_mov_rr(code, 0, 1) } // Win64: rax = rcx
+    else { x64_mov_rr(code, 0, 7) }        // SysV:  rax = rdi
+    // r8 = is_neg (0)
+    x64_alu_rr(code, 49, 8, 8) // xor r8, r8
+    // test rax, rax; jns pos
+    x64_alu_rr(code, 133, 0, 0)
+    j_pos = x64_jcc(code, 9) // jns
+    x64_mov_ri(code, 8, 1)
+    u8(code, 72) u8(code, 247) u8(code, 216) // neg rax
+    p32(code, j_pos, len(code) - (j_pos + 4))
+    // r9 = cursor = rbp - 1; *r9 = '\n'
+    u8(code, 76) u8(code, 141) u8(code, 77) u8(code, 255) // lea r9, [rbp-1]
+    u8(code, 65) u8(code, 198) u8(code, 1) u8(code, 10)  // mov byte [r9], 10
+    x64_mov_ri(code, 10, 10) // r10 = 10
+    d_loop = len(code)
+    u8(code, 73) u8(code, 255) u8(code, 201) // dec r9
+    x64_alu_rr(code, 49, 2, 2)               // xor rdx, rdx
+    u8(code, 73) u8(code, 247) u8(code, 242) // div r10
+    u8(code, 128) u8(code, 194) u8(code, 48) // add dl, '0'
+    u8(code, 65) u8(code, 136) u8(code, 17)  // mov [r9], dl
+    x64_alu_rr(code, 133, 0, 0)              // test rax, rax
+    j_more = x64_jcc(code, 5)                // jne
+    p32(code, j_more, d_loop - (j_more + 4))
+    // If r8 != 0 prepend '-'
+    x64_alu_rr(code, 133, 8, 8)
+    j_nn = x64_jcc(code, 4) // je
+    u8(code, 73) u8(code, 255) u8(code, 201) // dec r9
+    u8(code, 65) u8(code, 198) u8(code, 1) u8(code, 45) // mov byte [r9], '-'
+    p32(code, j_nn, len(code) - (j_nn + 4))
+    // rdx = rbp - r9 (length), rsi = r9 (ptr)
+    x64_mov_rr(code, 2, 5)
+    x64_alu_rr(code, 41, 2, 9) // sub rdx, r9
+    x64_mov_rr(code, 6, 9)     // rsi = r9
+    if fmt == 0 {
+        // Linux x86-64 syscall: write(1, rsi, rdx) -> rax=1, rdi=1
+        x64_mov_ri(code, 0, 1)
+        x64_mov_ri(code, 7, 1)
+        u8(code, 15) u8(code, 5) // syscall
+    } else if fmt == 1 {
+        // macOS x86-64 syscall: write(1, rsi, rdx) -> rax=0x2000004, rdi=1
+        x64_mov_ri(code, 0, 33554436) // 0x2000004
+        x64_mov_ri(code, 7, 1)
+        u8(code, 15) u8(code, 5) // syscall
+    } else {
+        // Win64 PE32+: GetStdHandle(-11) via IAT[1] at 0x140002008, WriteFile via IAT[2] at 0x140002010
+        x64_push(code, 6) x64_push(code, 2)
+        x64_sub_rsp(code, 48)
+        x64_mov_ri(code, 1, -11)
+        x64_mov_ri(code, 0, 5368717320) // 0x140002008
+        u8(code, 255) u8(code, 16)      // call [rax]
+        x64_mov_rr(code, 1, 0)          // rcx = hStdout
+        x64_add_rsp(code, 48)
+        x64_pop(code, 8) x64_pop(code, 2) // r8 = len, rdx = ptr
+        x64_sub_rsp(code, 48)
+        u8(code, 76) u8(code, 141) u8(code, 77) u8(code, 240) // lea r9, [rbp-16]
+        x64_alu_rr(code, 49, 0, 0)
+        u8(code, 72) u8(code, 137) u8(code, 68) u8(code, 36) u8(code, 32) // mov [rsp+32], rax
+        x64_mov_ri(code, 0, 5368717328) // 0x140002010
+        u8(code, 255) u8(code, 16)      // call [rax]
+        x64_add_rsp(code, 48)
+    }
+    x64_mov_rr(code, 4, 5)
+    x64_pop(code, 5)
+    x64_ret(code)
+
+    // exit(0)
+    e_off = len(code)
+    push(offs, e_off)
+    if fmt == 0 {
+        x64_mov_ri(code, 0, 60)
+        x64_alu_rr(code, 49, 7, 7)
+        u8(code, 15) u8(code, 5)
+    } else if fmt == 1 {
+        x64_mov_ri(code, 0, 33554433) // 0x2000001
+        x64_alu_rr(code, 49, 7, 7)
+        u8(code, 15) u8(code, 5)
+    } else {
+        x64_sub_rsp(code, 40)
+        x64_alu_rr(code, 49, 1, 1)
+        x64_mov_ri(code, 0, 5368717312) // 0x140002000 (ExitProcess)
+        u8(code, 255) u8(code, 16)
+    }
+    return offs
+}
+
+/// Lower unified `w`/`x` IR assembly text into native x86-64 machine code.
+fn assemble_ir_x64(ir_text: string, fmt: int) -> vec {
+    code = vec(4096)
+    j_start = x64_jmp(code)
+    rt = emit_x64_rt(code, fmt)
+    rt_print_i64 = rt[0]
+    rt_exit = rt[1]
+
+    fn_map: {string:int} = map()
+    lbl_map: {string:int} = map()
+    fix_pos = vec()
+    fix_name = vec()
+    cur_frame = 64
+
+    // Split IR into lines
+    n = len(ir_text)
+    pos = 0
+    while pos < n {
+        nl = pos
+        while nl < n && char_at(ir_text, nl) != 10 { nl += 1 }
+        ln = trim(ir_text[pos..nl])
+        pos = nl + 1
+        if len(ln) == 0 || char_at(ln, 0) == 35 || char_at(ln, 0) == 46 { continue }
+        // Label `LvN:`
+        if char_at(ln, len(ln) - 1) == 58 {
+            lbl_map[ln[0..len(ln) - 1]] = len(code)
+            continue
+        }
+        sp = str_find(ln, " ")
+        op = ln
+        rest = ""
+        if sp >= 0 { op = ln[0..sp] rest = trim(ln[sp + 1..len(ln)]) }
+        args = split_csv(rest)
+
+        if op == "LinBegin" || op == "Vbegin" {
+            fname = args[0] as string
+            cur_frame = align_up(parse_i64(args[1] as string) + 32, 16)
+            fn_map[fname] = len(code)
+            x64_push(code, 5)
+            x64_mov_rr(code, 5, 4)
+            x64_sub_rsp(code, cur_frame)
+        } else if op == "LinEnd" || op == "Vret" {
+            x64_mov_rr(code, 4, 5)
+            x64_pop(code, 5)
+            x64_ret(code)
+        } else if op == "LinImm" {
+            x64_mov_ri(code, reg_id(args[0] as string), parse_i64(args[1] as string))
+        } else if op == "LinMove" {
+            x64_mov_rr(code, reg_id(args[0] as string), reg_id(args[1] as string))
+        } else if op == "LinLoad" {
+            x64_load_rbp(code, reg_id(args[0] as string), 0 - parse_i64(args[1] as string))
+        } else if op == "LinStore" {
+            x64_store_rbp(code, 0 - parse_i64(args[0] as string), reg_id(args[1] as string))
+        } else if op == "LinBin" {
+            bop = parse_i64(args[0] as string)
+            dst = reg_id(args[1] as string)
+            lhs = reg_id(args[2] as string)
+            rhs = reg_id(args[3] as string)
+            x64_mov_rr(code, dst, lhs)
+            if bop == 1 { x64_alu_rr(code, 1, dst, rhs) }      // add
+            else if bop == 2 { x64_alu_rr(code, 41, dst, rhs) } // sub
+            else if bop == 3 { x64_imul_rr(code, dst, rhs) }    // imul
+            else if bop == 12 { x64_alu_rr(code, 33, dst, rhs) } // and
+            else if bop == 13 { x64_alu_rr(code, 9, dst, rhs) }  // or
+            else if bop == 14 { x64_alu_rr(code, 49, dst, rhs) } // xor
+            else if bop >= 5 && bop <= 10 {
+                x64_alu_rr(code, 57, lhs, rhs) // cmp lhs, rhs
+                x64_mov_ri(code, dst, 0)
+                cc = 4
+                if bop == 6 { cc = 5 }
+                else if bop == 7 { cc = 12 }
+                else if bop == 8 { cc = 14 }
+                else if bop == 9 { cc = 15 }
+                else if bop == 10 { cc = 13 }
+                u8(code, 15) u8(code, 144 + cc) u8(code, 192 | (dst & 7))
+            }
+        } else if op == "Vjump" {
+            jp = x64_jmp(code)
+            push(fix_pos, jp) push(fix_name, "Lv" + (args[0] as string))
+        } else if op == "LinBranch" {
+            r = reg_id(args[0] as string)
+            x64_alu_rr(code, 133, r, r)
+            jp = x64_jcc(code, 4) // je to false label
+            push(fix_pos, jp) push(fix_name, "Lv" + (args[1] as string))
+        } else if op == "LinArg" {
+            // Move value reg into ABI arg register (idx 0 -> rdi/rcx, 1 -> rsi/rdx, 2 -> rdx/r8, 3 -> rcx/r9)
+            idx = parse_i64(args[0] as string)
+            src = reg_id(args[1] as string)
+            target_r = 7
+            if fmt == 2 {
+                if idx == 0 { target_r = 1 } else if idx == 1 { target_r = 2 } else if idx == 2 { target_r = 8 } else { target_r = 9 }
+            } else {
+                if idx == 0 { target_r = 7 } else if idx == 1 { target_r = 6 } else if idx == 2 { target_r = 2 } else { target_r = 1 }
+            }
+            x64_mov_rr(code, target_r, src)
+        } else if op == "LinCall" || op == "Vcall" {
+            cname = args[0] as string
+            if cname == "voidrt_print_int" || cname == "voidrt_print" {
+                cp = x64_call(code)
+                p32(code, cp, rt_print_i64 - (cp + 4))
+            } else {
+                cp = x64_call(code)
+                push(fix_pos, cp) push(fix_name, cname)
+            }
+        }
+    }
+
+    // Entry stub: call main(), then rt_exit
+    p32(code, j_start, len(code) - (j_start + 4))
+    if has(fn_map, "main") {
+        cm = x64_call(code)
+        p32(code, cm, fn_map["main"] - (cm + 4))
+    }
+    je = x64_jmp(code)
+    p32(code, je, rt_exit - (je + 4))
+
+    // Patch all label and function rel32 fixups
+    for i in 0..len(fix_pos) {
+        fp = fix_pos[i]
+        nm = fix_name[i] as string
+        tgt = 0
+        if has(lbl_map, nm) { tgt = lbl_map[nm] }
+        else if has(fn_map, nm) { tgt = fn_map[nm] }
+        if tgt > 0 { p32(code, fp, tgt - (fp + 4)) }
+    }
+    return code
+}
+
+/// Emit standalone Linux x86-64 ELF64 executable (e_machine = 0x003E = 62)
+fn write_elf64_x64(code: vec, out_path: string) {
+    text_off = 4096
+    total = text_off + len(code)
+    img = vec(total + 16)
+    // ELF64 header
+    u64(img, 0x00010102464c457f)
+    u64(img, 0)
+    u16(img, 2)  // ET_EXEC
+    u16(img, 62) // EM_X86_64
+    u32(img, 1)
+    u64(img, 0x401000) // e_entry
+    u64(img, 64)       // e_phoff
+    u64(img, 0)
+    u32(img, 0) u16(img, 64) u16(img, 56) u16(img, 1) u16(img, 0) u16(img, 0) u16(img, 0)
+    // PT_LOAD (RX)
+    u32(img, 1) u32(img, 5) u64(img, 0) u64(img, 0x400000) u64(img, 0x400000)
+    u64(img, total) u64(img, total) u64(img, 4096)
+    while len(img) < text_off { push(img, 0) }
+    for i in 0..len(code) { push(img, code[i] & 255) }
+    voidrt_write_bytes(out_path, img as int)
+}
+
+/// Emit standalone macOS Intel x86-64 Mach-O executable (CPU_TYPE_X86_64 = 0x01000007)
+fn write_macho64_x64(code: vec, out_path: string) {
+    text_off = 4096
+    seg_sz = align_up(text_off + len(code), 4096)
+    img = vec(seg_sz + 16)
+    // mach_header_64 (32 bytes): MH_MAGIC_64, CPU_TYPE_X86_64, CPU_SUBTYPE_ALL, MH_EXECUTE=2, 3 cmds
+    cmd_sz = 72 + 152 + 184
+    u32(img, 0xfeedfacf) u32(img, 0x01000007) u32(img, 3) u32(img, 2)
+    u32(img, 3) u32(img, cmd_sz) u32(img, 1) u32(img, 0)
+    // LC_SEGMENT_64 __PAGEZERO (72 bytes)
+    u32(img, 25) u32(img, 72)
+    cstr(img, "__PAGEZERO") zeros(img, 5)
+    u64(img, 0) u64(img, 0x100000000) u64(img, 0) u64(img, 0) u32(img, 0) u32(img, 0) u32(img, 0) u32(img, 0)
+    // LC_SEGMENT_64 __TEXT (152 bytes)
+    u32(img, 25) u32(img, 152)
+    cstr(img, "__TEXT") zeros(img, 9)
+    u64(img, 0x100000000) u64(img, seg_sz) u64(img, 0) u64(img, seg_sz) u32(img, 7) u32(img, 5) u32(img, 1) u32(img, 0)
+    // section __text (80 bytes)
+    cstr(img, "__text") zeros(img, 9)
+    cstr(img, "__TEXT") zeros(img, 9)
+    u64(img, 0x100001000) u64(img, len(code)) u32(img, text_off) u32(img, 4) u32(img, 0) u32(img, 0) u32(img, 0x80000400) u32(img, 0) u32(img, 0) u32(img, 0)
+    // LC_UNIXTHREAD (184 bytes: cmd=5, cmdsize=184, flavor=4 x86_THREAD_STATE64, count=42, rip at reg 16)
+    u32(img, 5) u32(img, 184) u32(img, 4) u32(img, 42)
+    zeros(img, 128) // 16 regs * 8
+    u64(img, 0x100001000) // RIP
+    zeros(img, 32)  // rflags, cs, fs, gs
+    while len(img) < text_off { push(img, 0) }
+    for i in 0..len(code) { push(img, code[i] & 255) }
+    while len(img) < seg_sz { push(img, 0) }
+    voidrt_write_bytes(out_path, img as int)
+}
+
+/// Emit standalone Windows x64 PE32+ executable (Machine 0x8664, Magic 0x020B, kernel32 IAT at 0x140002000)
+fn write_pe64_x64(code: vec, out_path: string) {
+    // Build .rdata with 64-bit IAT (0x2000), Import Dir (0x2040), ILT (0x2080), Hint/Names
+    rd = vec(512)
+    zeros(rd, 64) // IAT[0..3]
+    imp_off = len(rd) zeros(rd, 64)
+    ilt_off = len(rd) zeros(rd, 64)
+    k32_rva = 0x2000 + len(rd) cstr(rd, "kernel32.dll")
+    names = vec(3)
+    push(names, "ExitProcess") push(names, "GetStdHandle") push(names, "WriteFile")
+    for i in 0..3 {
+        if (len(rd) & 1) != 0 { push(rd, 0) }
+        hn = 0x2000 + len(rd)
+        u16(rd, 0) cstr(rd, names[i] as string)
+        p64(rd, i * 8, hn)
+        p64(rd, ilt_off + i * 8, hn)
+    }
+    p32(rd, imp_off + 0, 0x2000 + ilt_off)
+    p32(rd, imp_off + 12, k32_rva)
+    p32(rd, imp_off + 16, 0x2000)
+
+    hdr_sz = 512
+    text_raw = align_up(len(code), 512) if text_raw == 0 { text_raw = 512 }
+    rd_raw = align_up(len(rd), 512)
+    img = vec(hdr_sz + text_raw + rd_raw)
+    // DOS header
+    u8(img, 77) u8(img, 90) zeros(img, 58) u32(img, 128) zeros(img, 64)
+    // PE\0\0 + COFF (Machine 0x8664, 2 sections, OptionalHeader=240)
+    u8(img, 80) u8(img, 69) u8(img, 0) u8(img, 0)
+    u16(img, 0x8664) u16(img, 2) u32(img, 0) u32(img, 0) u32(img, 0) u16(img, 240) u16(img, 0x0022)
+    // PE32+ Optional Header (Magic 0x020B)
+    u16(img, 0x020B) u8(img, 1) u8(img, 0)
+    u32(img, text_raw) u32(img, rd_raw) u32(img, 0)
+    u32(img, 0x1000) u32(img, 0x1000)
+    u64(img, 0x140000000) u32(img, 0x1000) u32(img, 512)
+    u16(img, 6) u16(img, 0) u16(img, 1) u16(img, 0) u16(img, 6) u16(img, 0) u32(img, 0)
+    u32(img, 0x3000) u32(img, hdr_sz) u32(img, 0) u16(img, 3) u16(img, 0)
+    u64(img, 0x100000) u64(img, 0x10000) u64(img, 0x100000) u64(img, 0x10000) u32(img, 0) u32(img, 16)
+    for d in 0..16 {
+        if d == 1 { u32(img, 0x2040) u32(img, 40) }
+        else if d == 12 { u32(img, 0x2000) u32(img, 32) }
+        else { u32(img, 0) u32(img, 0) }
+    }
+    // .text & .rdata section headers
+    cstr(img, ".text") zeros(img, 2)
+    u32(img, len(code)) u32(img, 0x1000) u32(img, text_raw) u32(img, hdr_sz)
+    u32(img, 0) u32(img, 0) u16(img, 0) u16(img, 0) u32(img, 0x60000020)
+    cstr(img, ".rdata") zeros(img, 1)
+    u32(img, len(rd)) u32(img, 0x2000) u32(img, rd_raw) u32(img, hdr_sz + text_raw)
+    u32(img, 0) u32(img, 0) u16(img, 0) u16(img, 0) u32(img, 0x40000040)
+    while len(img) < hdr_sz { push(img, 0) }
+    for i in 0..len(code) { push(img, code[i] & 255) }
+    while len(img) < hdr_sz + text_raw { push(img, 0) }
+    for i in 0..len(rd) { push(img, rd[i] & 255) }
+    while len(img) < hdr_sz + text_raw + rd_raw { push(img, 0) }
+    voidrt_write_bytes(out_path, img as int)
+}
+
+fn run_x64() -> int {
+    if argc() < 4 { print("usage: void-x64 <--elf64|--macho64|--pe64> <in.S> <out>") return 2 }
+    mode = argv(1)
+    ir = read_file(argv(2))
+    out = argv(3)
+    if mode == "--elf64" { write_elf64_x64(assemble_ir_x64(ir, 0), out) return 0 }
+    if mode == "--macho64" { write_macho64_x64(assemble_ir_x64(ir, 1), out) return 0 }
+    if mode == "--pe64" { write_pe64_x64(assemble_ir_x64(ir, 2), out) return 0 }
+    return 2
+}
+
+_r = run_x64()
+// @end03

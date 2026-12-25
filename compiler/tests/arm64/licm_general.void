@@ -1,0 +1,12 @@
+// @void03
+fn test(n: int, a: int, b: int) -> int {
+    s = 0
+    for i in 0..n {
+        s = s + (a*b+3) * i
+        if i % 2 == 0 { s += a+b } else { s -= b }
+        for j in 0..3 { s += (a*b+11) + i*j }
+    }
+    return s
+}
+print(test(12,3,7))
+print(test(0,3,7))

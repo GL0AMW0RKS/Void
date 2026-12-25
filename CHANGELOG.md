@@ -2,6 +2,24 @@
 
 All notable changes to Void are documented in this file.
 
+## Unreleased
+
+### Performance
+- Phase 0: reproducible 20-run hyperfine benchmarks and Rust/Go reference cases. Apple M6 baseline: cold hello compile 141.947 ms, hot 143.882 ms, startup 1.461 ms, primes (100) 1.114 ms, sieve (10M) 228.985 ms, serial sum 27.328 ms, parallel sum 7.825 ms. Baseline recorded in `bench/baseline.json`.
+
+- Phase 1: prelinked runtime variants, installed-mode scan removal and npm shell symlink. Cold native compilation: 74.127 ms; hot: 71.135 ms.
+- Phase 2: fused checked-VIR/Lower host and direct assembler pipe to one compiler-driver invocation. Cold: 44.284 ms; hot: 45.025 ms.
+- Phase 3: single-definition integer value IR, local folding/GVN/DCE, explicit phi edge copies, call-aware linear scan, spill/reload, preserved register homes, `--O0`, ARM64 and x86-64 patterns. Serial sum 6.566 ms; parallel sum 2.600 ms; sieve with direct vector runtime operations 77.782 ms.
+- Phase 4: explicit CFG immediate dominators, natural back edges, ordinary/nested scalar LICM, power-of-two stride strength reduction, counted reduction loops, four independent packed accumulators, NEON/SSE2 integer sum/product/bitwise/min/max, captured invariant values and range-proven vector loads. Serial sum 3.454 ms; parallel sum 1.894 ms in the isolated measurement.
+- Phase 5: lazy Unix worker pool with reusable single-slot queues, futex/ulock waiting, process-exit cleanup and fixed 32-slot pending frame. 1,000 warmed four-shard calls: 29.479 → 2.632 ms median.
+- Phase 6: native ARM64 parser and lower self-compiled with the allocating backend; direct Mach-O signed image linker and static ARM64 ELF relocation/linker. Installed full direct-native matrix (20 runs): cold 10.001 ms, hot 9.709 ms, primes (100) 0.788 ms, parallel 1.955 ms, sieve (10M) 77.239 ms. The native linker now supports threaded Mach-O, lazy libSystem imports, multiple Mach-O/ELF objects and an explicit program-entry branch. The native frontend adds legacy inference and strict types, generics, trait and impl methods, patterns, closures, imports, fixed integers, pointers, arrays, maps, tuples, structs, unions, enums, async/await and more. The full-language bootstrap and toolchain paths remain for unported constructs.
+- Unix vector index writes within capacity now advance the length, matching the original language behavior on both native architectures.
+- Native host and ELF link validation: checksum-verified hello, primes (100), serial reduction and sieve (10M) executables ran on Debian Linux under QEMU 10.0.13. The existing Unix/State and behavior regressions remained green.
+
+- Restored the original pure affine prefix and two-lag recursive optimization on both Unix architectures. 103 deterministic old fixtures passed the actual native ARM64 frontend/linker; original PE 170 passed, 0 failed, 1 TLS case skipped; Unix and independent State projects passed.
+
+- The dedicated State parser now executes natively on Apple Silicon with its existing I/O and serialized VSI ABI; the macOS host is universal. 88 parser/IR/assembly differential comparisons against the x86 bootstrap passed.
+
 ## [1.1.0] - 2026-12-21
 
 ### Added

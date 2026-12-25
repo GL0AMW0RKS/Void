@@ -1,0 +1,418 @@
+// @void03
+// Relocatable AArch64 object output for the native macro encoder.
+// Private text/zero-fill anchors and named function symbols are shared
+// between ELF and Mach-O; their relocation layouts differ.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_open(path: string,mode: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_close(fd: int) -> int
+fn ow16(p: int,v: int) { for i in 0..2 { vos_put(p+i,(v>>(i*8))&255) } }
+fn ow32(p: int,v: int) { for i in 0..4 { vos_put(p+i,(v>>(i*8))&255) } }
+fn owcopy(d: int,s: int,n: int) { for i in 0..n { vos_put(d+i,vos_get(s+i)) } }
+fn owstr(p: int,s: string) { for i in 0..len(s) { vos_put(p+i,char_at(s,i)) } }
+fn ow8(n: int) -> int => (n+7)&-8
+fn ow4(n: int) -> int => (n+3)&-4
+fn ow_elf_section(p: int,name: int,ty: int,flags: int,off: int,n: int,link: int,info: int,al: int,ent: int) {
+    ow32(p,name) ow32(p+4,ty) vos_store(p+8,flags)
+    vos_store(p+24,off) vos_store(p+32,n) ow32(p+40,link) ow32(p+44,info)
+    vos_store(p+48,al) vos_store(p+56,ent)
+}
+fn ow_mo_section(p: int,name: string,seg: string,addr: int,n: int,off: int,al: int,rel: int,nrel: int,flags: int) {
+    owstr(p,name) owstr(p+16,seg)
+    vos_store(p+32,addr) vos_store(p+40,n)
+    ow32(p+48,off) ow32(p+52,al) ow32(p+56,rel) ow32(p+60,nrel) ow32(p+64,flags)
+}
+fn ow_write(p: int,n: int,out: string) {
+    fd=vos_open(out,1) sent=0
+    while sent<n { sent+=vos_write(fd,p+sent,n-sent) }
+    vos_close(fd)
+}
+pub fn void_object_write(ctx: int,out: string) -> int {
+    payload=vos_word(ctx) size=vos_word(ctx+8) bss=vos_word(ctx+16)
+    defs: vec=vos_word(ctx+24) as vec
+    rels: vec=vos_word(ctx+32) as vec
+    fmt=vos_word(ctx+40)
+    names=vec() offsets=vec() types=vec()
+    lookup: {string:int}=map()
+    push(names,"Lvoid_text") push(offsets,0) push(types,1)
+    push(names,"Lvoid_bss") push(offsets,0) push(types,2)
+    lookup["Lvoid_text"]=0 lookup["Lvoid_bss"]=1
+    for i in 0..len(defs)/2 {
+        name: string=defs[i*2] as string
+        lookup[name]=len(names)
+        push(names,name) push(offsets,defs[i*2+1]) push(types,3)
+    }
+    for i in 0..len(rels)/4 {
+        name: string=rels[i*4] as string
+        if !has(lookup,name) {
+            lookup[name]=len(names)
+            push(names,name) push(offsets,0) push(types,0)
+        }
+    }
+    strsize=1
+    for i in 0..len(names) {
+        name: string=names[i] as string
+        strsize+=len(name)+1
+        if !fmt && types[i]!=1 && types[i]!=2 { strsize+=1 }
+    }
+    nrel=len(rels)/4
+    if fmt {
+        textoff=64
+        reloff=ow8(textoff+size)
+        symoff=reloff+nrel*24
+        stroff=symoff+(len(names)+1)*24
+        shnames=stroff+strsize
+        shtab=ow8(shnames+51)
+        total=shtab+7*64
+        img=vos_map(total+16)
+        vos_store(img,0x00010102464c457f)
+        ow16(img+16,1) ow16(img+18,183) ow32(img+20,1)
+        vos_store(img+40,shtab) ow16(img+52,64) ow16(img+58,64) ow16(img+60,7) ow16(img+62,6)
+        owcopy(img+textoff,payload,size)
+        off=1
+        for i in 0..len(names) {
+            name: string=names[i] as string
+            p=img+symoff+(i+1)*24
+            ow32(p,off)
+            ty=types[i]
+            if ty==1 || ty==2 { vos_put(p+4,3) ow16(p+6,ty) }
+            else if ty==3 { vos_put(p+4,18) ow16(p+6,1) vos_store(p+8,offsets[i]) }
+            else { vos_put(p+4,16) }
+            owstr(img+stroff+off,name)
+            off+=len(name)+1
+        }
+        for i in 0..nrel {
+            name: string=rels[i*4] as string
+            p=img+reloff+i*24
+            vos_store(p,rels[i*4+1])
+            vos_store(p+8,((lookup[name]+1)<<32)|rels[i*4+2])
+            vos_store(p+16,rels[i*4+3])
+        }
+        // Section names: NUL .text NUL .bss NUL .rela.text NUL .symtab
+        // NUL .strtab NUL .shstrtab NUL.
+        owstr(img+shnames+1,".text") owstr(img+shnames+7,".bss")
+        owstr(img+shnames+12,".rela.text") owstr(img+shnames+23,".symtab")
+        owstr(img+shnames+31,".strtab") owstr(img+shnames+39,".shstrtab")
+        ow_elf_section(img+shtab+64,1,1,6,textoff,size,0,0,4,0)
+        ow_elf_section(img+shtab+128,7,8,3,ow8(textoff+size),bss,0,0,8,0)
+        ow_elf_section(img+shtab+192,12,4,0,reloff,nrel*24,4,1,8,24)
+        ow_elf_section(img+shtab+256,23,2,0,symoff,(len(names)+1)*24,5,3,8,24)
+        ow_elf_section(img+shtab+320,31,3,0,stroff,strsize,0,0,1,0)
+        ow_elf_section(img+shtab+384,39,3,0,shnames,49,0,0,1,0)
+        ow_write(img,total,out)
+        return 0
+    }
+    actual=nrel
+    for i in 0..nrel { if rels[i*4+3]!=0 { actual+=1 } }
+    textoff=312
+    reloff=ow8(textoff+size)
+    symoff=reloff+actual*8
+    stroff=symoff+len(names)*16
+    total=stroff+strsize
+    img=vos_map(total+16)
+    ow32(img,0xfeedfacf) ow32(img+4,0x0100000c) ow32(img+12,1)
+    ow32(img+16,3) ow32(img+20,280)
+    seg=img+32
+    ow32(seg,25) ow32(seg+4,232)
+    vos_store(seg+32,ow8(size)+bss) vos_store(seg+40,textoff) vos_store(seg+48,size)
+    ow32(seg+56,7) ow32(seg+60,7) ow32(seg+64,2)
+    ow_mo_section(seg+72,"__text","__TEXT",0,size,textoff,2,reloff,actual,0x80000400)
+    ow_mo_section(seg+152,"__bss","__DATA",ow8(size),bss,0,3,0,0,1)
+    symcmd=seg+232
+    ow32(symcmd,2) ow32(symcmd+4,24) ow32(symcmd+8,symoff) ow32(symcmd+12,len(names))
+    ow32(symcmd+16,stroff) ow32(symcmd+20,strsize)
+    build=symcmd+24
+    ow32(build,50) ow32(build+4,24) ow32(build+8,1) ow32(build+12,0x000b0000)
+    ow32(build+16,0x000b0000)
+    owcopy(img+textoff,payload,size)
+    off=1
+    for i in 0..len(names) {
+        name: string=names[i] as string
+        ty=types[i] p=img+symoff+i*16
+        ow32(p,off)
+        if ty==1 || ty==2 {
+            vos_put(p+4,14) vos_put(p+5,ty)
+            if ty==2 { vos_store(p+8,ow8(size)) }
+        } else if ty==3 {
+            vos_put(p+4,15) vos_put(p+5,1) vos_store(p+8,offsets[i])
+            name="_"+name
+        } else { vos_put(p+4,1) name="_"+name }
+        owstr(img+stroff+off,name)
+        off+=len(name)+1
+    }
+    // Mach-O ADDEND relocations precede their associated PAGE21/PAGEOFF12.
+    nr=0
+    for i in 0..nrel {
+        name: string=rels[i*4] as string
+        location=rels[i*4+1] ty=rels[i*4+2] addend=rels[i*4+3]
+        if addend!=0 {
+            p=img+reloff+nr*8
+            ow32(p,location) ow32(p+4,0xa4000000|(addend&0xffffff))
+            nr+=1
+        }
+        kind=2 pc=1
+        if ty==275 { kind=3 }
+        if ty==277 { kind=4 pc=0 }
+        p=img+reloff+nr*8
+        ow32(p,location)
+        ow32(p+4,(kind<<28)|0x0c000000|(pc<<24)|lookup[name])
+        nr+=1
+    }
+    ow_write(img,total,out)
+    return 0
+}
+// Native Mach-O 64-bit ARM64 MH_DYLIB (.dylib) writer with __TEXT + __LINKEDIT
+// (16 KiB Apple Silicon page alignment), LC_ID_DYLIB, LC_LOAD_DYLIB, LC_SYMTAB, LC_DYSYMTAB.
+pub fn void_macho_dylib_write(ctx: int,install_name: string,out: string) -> int {
+    payload=vos_word(ctx) size=vos_word(ctx+8)
+    defs: vec=vos_word(ctx+24) as vec
+    ne=len(defs)/2
+    id_sz=ow8(24+len(install_name)+1)
+    sys_name: string="/usr/lib/libSystem.B.dylib"
+    sys_sz=ow8(24+len(sys_name)+1)
+    // Commands: LC_SEGMENT_64(__TEXT, 152) + LC_SEGMENT_64(__LINKEDIT, 72) +
+    //           LC_ID_DYLIB + LC_LOAD_DYLIB + LC_BUILD_VERSION(24) + LC_SYMTAB(24) + LC_DYSYMTAB(80)
+    cmd_sz=152+72+id_sz+sys_sz+24+24+80
+    textoff=4096
+    text_seg_sz=(textoff+size+16383)&-16384
+    symoff=text_seg_sz
+    strsize=1
+    for i in 0..ne { strsize+=len(defs[i*2] as string)+2 }
+    stroff=symoff+ne*16
+    linkedit_sz=ow8(stroff+strsize-text_seg_sz)
+    linkedit_vm=(linkedit_sz+16383)&-16384
+    total=text_seg_sz+linkedit_sz
+    img=vos_map(total+16)
+    ow32(img,0xfeedfacf) ow32(img+4,0x0100000c) ow32(img+12,6) // MH_DYLIB=6
+    ow32(img+16,7) ow32(img+20,cmd_sz) ow32(img+24,0x00100085)  // DYLDLINK|TWOLEVEL|NO_REEXPORTED_DYLIBS
+    cur=img+32
+    // LC_SEGMENT_64 __TEXT (16 KiB page-aligned)
+    ow32(cur,25) ow32(cur+4,152) owstr(cur+8,"__TEXT")
+    vos_store(cur+24,0) vos_store(cur+32,text_seg_sz)
+    vos_store(cur+40,0) vos_store(cur+48,text_seg_sz)
+    ow32(cur+56,5) ow32(cur+60,5) ow32(cur+64,1)
+    ow_mo_section(cur+72,"__text","__TEXT",textoff,size,textoff,2,0,0,0x80000400)
+    cur+=152
+    // LC_SEGMENT_64 __LINKEDIT
+    ow32(cur,25) ow32(cur+4,72) owstr(cur+8,"__LINKEDIT")
+    vos_store(cur+24,text_seg_sz) vos_store(cur+32,linkedit_vm)
+    vos_store(cur+40,text_seg_sz) vos_store(cur+48,linkedit_sz)
+    ow32(cur+56,1) ow32(cur+60,1) ow32(cur+64,0)
+    cur+=72
+    // LC_ID_DYLIB (0x0d)
+    ow32(cur,13) ow32(cur+4,id_sz) ow32(cur+8,24) ow32(cur+12,2) ow32(cur+16,0x00010000) ow32(cur+20,0x00010000)
+    owstr(cur+24,install_name) cur+=id_sz
+    // LC_LOAD_DYLIB (0x0c)
+    ow32(cur,12) ow32(cur+4,sys_sz) ow32(cur+8,24) ow32(cur+12,2) ow32(cur+16,0x05140000) ow32(cur+20,0x00010000)
+    owstr(cur+24,sys_name) cur+=sys_sz
+    // LC_BUILD_VERSION (50)
+    ow32(cur,50) ow32(cur+4,24) ow32(cur+8,1) ow32(cur+12,0x000b0000) ow32(cur+16,0x000b0000)
+    cur+=24
+    // LC_SYMTAB (2)
+    ow32(cur,2) ow32(cur+4,24) ow32(cur+8,symoff) ow32(cur+12,ne) ow32(cur+16,stroff) ow32(cur+20,strsize)
+    cur+=24
+    // LC_DYSYMTAB (11): ilocalsym=0, nlocalsym=0, iextdefsym=0, nextdefsym=ne, iundefsym=ne, nundefsym=0
+    ow32(cur,11) ow32(cur+4,80) ow32(cur+8,0) ow32(cur+12,0) ow32(cur+16,0) ow32(cur+20,ne) ow32(cur+24,ne) ow32(cur+28,0)
+    owcopy(img+textoff,payload,size)
+    off=1
+    for i in 0..ne {
+        name: string="_"+(defs[i*2] as string)
+        p=img+symoff+i*16
+        ow32(p,off) vos_put(p+4,15) vos_put(p+5,1)
+        vos_store(p+8,textoff+defs[i*2+1])
+        owstr(img+stroff+off,name) off+=len(name)+1
+    }
+    ow_write(img,total,out)
+    return 0
+}
+// Cross-file relocatable object merge (`ld -r`): concatenates multiple ELF64
+// or Mach-O AArch64 relocatable objects into one relocatable .o, resolving
+// internal CALL26/BRANCH26 references and preserving external relocations.
+pub fn void_reloc_merge(objs: vec,fmt: int,out: string) -> int {
+    nobj=len(objs)
+    bases=vec() tsizes=vec() total_text=0
+    defs=vec() rels=vec()
+    def_map: {string:int}=map()
+    // Pass 1: measure .text sizes and collect defined symbols
+    for i in 0..nobj {
+        o=objs[i]
+        push(bases,total_text)
+        tsz=0 toff=0 symtab=0 nsym=0 strs=0 stride=24
+        if fmt {
+            shoff=vos_word(o+40) shent=vos_word(o+58)&65535 shnum=vos_word(o+60)&65535
+            for s in 1..shnum {
+                h=o+shoff+s*shent
+                ty=vos_word(h+4)&4294967295 flags=vos_word(h+8)
+                if ty==1 && (flags&4)!=0 && tsz==0 { toff=vos_word(h+24) tsz=vos_word(h+32) }
+                if ty==2 {
+                    symtab=o+vos_word(h+24) nsym=vos_word(h+32)/24
+                    shstr=o+shoff+(vos_word(h+40)&4294967295)*shent
+                    strs=o+vos_word(shstr+24)
+                }
+            }
+            for k in 0..nsym {
+                sp=symtab+k*24
+                bind=vos_get(sp+4)>>4 shndx=vos_word(sp+6)&65535
+                if bind!=0 && shndx==1 {
+                    nm: string=(strs+(vos_word(sp)&4294967295)) as string
+                    if !has(def_map,nm) || bind==1 {
+                        def_map[nm]=total_text+vos_word(sp+8)
+                    }
+                }
+            }
+        } else {
+            cur=o+32 stride=16
+            ncmds=vos_word(o+16)&4294967295
+            for c in 0..ncmds {
+                cty=vos_word(cur)&4294967295 csz=vos_word(cur+4)&4294967295
+                if cty==25 {
+                    nsects=vos_word(cur+64)&4294967295
+                    if nsects>0 { tsz=vos_word(cur+72+40) toff=vos_word(cur+72+48)&4294967295 }
+                } else if cty==2 {
+                    symtab=o+(vos_word(cur+8)&4294967295) nsym=vos_word(cur+12)&4294967295
+                    strs=o+(vos_word(cur+16)&4294967295)
+                }
+                cur+=csz
+            }
+            for k in 0..nsym {
+                sp=symtab+k*16
+                nty=vos_get(sp+4) nsect=vos_get(sp+5)
+                if (nty&1)!=0 && nsect==1 {
+                    p=strs+(vos_word(sp)&4294967295)
+                    if vos_get(p)==95 { p+=1 }
+                    nm: string=p as string
+                    if !has(def_map,nm) { def_map[nm]=total_text+vos_word(sp+8) }
+                }
+            }
+        }
+        push(tsizes,tsz)
+        total_text=ow4(total_text+tsz)
+    }
+    // Emit merged payload and collect/resolve relocations
+    merged=vos_map(total_text+64)
+    for i in 0..nobj {
+        o=objs[i] base=bases[i] tsz=tsizes[i]
+        toff=0 symtab=0 strs=0 rela=0 nrel=0
+        if fmt {
+            shoff=vos_word(o+40) shent=vos_word(o+58)&65535 shnum=vos_word(o+60)&65535
+            for s in 1..shnum {
+                h=o+shoff+s*shent
+                ty=vos_word(h+4)&4294967295 flags=vos_word(h+8)
+                if ty==1 && (flags&4)!=0 && toff==0 { toff=vos_word(h+24) }
+                if ty==2 {
+                    symtab=o+vos_word(h+24)
+                    shstr=o+shoff+(vos_word(h+40)&4294967295)*shent
+                    strs=o+vos_word(shstr+24)
+                }
+                if ty==4 && (vos_word(h+44)&4294967295)==1 { rela=o+vos_word(h+24) nrel=vos_word(h+32)/24 }
+            }
+            owcopy(merged+base,o+toff,tsz)
+            for r in 0..nrel {
+                rp=rela+r*24
+                loc=base+vos_word(rp)
+                info=vos_word(rp+8) addend=vos_word(rp+16)
+                rty=info&4294967295 sidx=info>>32
+                sp=symtab+sidx*24
+                nm: string=(strs+(vos_word(sp)&4294967295)) as string
+                if (rty==283 || rty==282) && has(def_map,nm) {
+                    diff=(def_map[nm]+addend-loc)/4
+                    insn=vos_word(merged+loc)&4294967295
+                    ow32(merged+loc,(insn&0xfc000000)|(diff&0x03ffffff))
+                } else {
+                    push(rels,nm) push(rels,loc) push(rels,rty) push(rels,addend)
+                }
+            }
+            for k in 0..vos_word(o+shoff+3*shent+32)/24 {
+                // Handled below via def_map
+            }
+        } else {
+            cur=o+32 ncmds=vos_word(o+16)&4294967295
+            for c in 0..ncmds {
+                cty=vos_word(cur)&4294967295 csz=vos_word(cur+4)&4294967295
+                if cty==25 && (vos_word(cur+64)&4294967295)>0 {
+                    toff=vos_word(cur+72+48)&4294967295
+                    rela=o+(vos_word(cur+72+56)&4294967295)
+                    nrel=vos_word(cur+72+60)&4294967295
+                } else if cty==2 {
+                    symtab=o+(vos_word(cur+8)&4294967295)
+                    strs=o+(vos_word(cur+16)&4294967295)
+                }
+                cur+=csz
+            }
+            owcopy(merged+base,o+toff,tsz)
+            for r in 0..nrel {
+                rp=rela+r*8
+                loc=base+(vos_word(rp)&4294967295)
+                w=vos_word(rp+4)&4294967295
+                kind=(w>>28)&15
+                if kind==10 { continue } // ADDEND handled with following reloc
+                sidx=w&0x00ffffff
+                sp=symtab+sidx*16
+                p=strs+(vos_word(sp)&4294967295)
+                if vos_get(p)==95 { p+=1 }
+                nm: string=p as string
+                if kind==2 && has(def_map,nm) {
+                    diff=(def_map[nm]-loc)/4
+                    insn=vos_word(merged+loc)&4294967295
+                    ow32(merged+loc,(insn&0xfc000000)|(diff&0x03ffffff))
+                } else {
+                    rty=283
+                    if kind==3 { rty=275 }
+                    if kind==4 { rty=277 }
+                    push(rels,nm) push(rels,loc) push(rels,rty) push(rels,0)
+                }
+            }
+        }
+    }
+    // Collect unique defined symbols from objects in deterministic order
+    seen: {string:int}=map()
+    for i in 0..nobj {
+        o=objs[i]
+        if fmt {
+            shoff=vos_word(o+40) shent=vos_word(o+58)&65535 shnum=vos_word(o+60)&65535
+            for s in 1..shnum {
+                h=o+shoff+s*shent
+                if (vos_word(h+4)&4294967295)==2 {
+                    symtab=o+vos_word(h+24) nsym=vos_word(h+32)/24
+                    shstr=o+shoff+(vos_word(h+40)&4294967295)*shent
+                    strs=o+vos_word(shstr+24)
+                    for k in 0..nsym {
+                        sp=symtab+k*24
+                        if (vos_get(sp+4)>>4)!=0 && (vos_word(sp+6)&65535)==1 {
+                            nm: string=(strs+(vos_word(sp)&4294967295)) as string
+                            if !has(seen,nm) { seen[nm]=1 push(defs,nm) push(defs,def_map[nm]) }
+                        }
+                    }
+                }
+            }
+        } else {
+            cur=o+32 ncmds=vos_word(o+16)&4294967295
+            for c in 0..ncmds {
+                cty=vos_word(cur)&4294967295 csz=vos_word(cur+4)&4294967295
+                if cty==2 {
+                    symtab=o+(vos_word(cur+8)&4294967295) nsym=vos_word(cur+12)&4294967295
+                    strs=o+(vos_word(cur+16)&4294967295)
+                    for k in 0..nsym {
+                        sp=symtab+k*16
+                        if (vos_get(sp+4)&1)!=0 && vos_get(sp+5)==1 {
+                            p=strs+(vos_word(sp)&4294967295)
+                            if vos_get(p)==95 { p+=1 }
+                            nm: string=p as string
+                            if !has(seen,nm) { seen[nm]=1 push(defs,nm) push(defs,def_map[nm]) }
+                        }
+                    }
+                }
+                cur+=csz
+            }
+        }
+    }
+    ctx=vos_map(64)
+    vos_store(ctx,merged) vos_store(ctx+8,total_text) vos_store(ctx+16,0)
+    vos_store(ctx+24,defs as int) vos_store(ctx+32,rels as int) vos_store(ctx+40,fmt)
+    return void_object_write(ctx,out)
+}
+// @end03

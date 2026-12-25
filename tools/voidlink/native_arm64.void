@@ -1,0 +1,1480 @@
+// @void03
+// Native AArch64 macro instruction selector and Mach-O runtime image linker.
+// The code, globals and symbols are relocated in memory; ld is only needed
+// to prelink the reusable runtime image. CodeDirectory pages are rehashed here.
+import std.fs
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_open(path: string,mode: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn lseek(fd: int,offset: int,whence: int) -> int
+extern fn chmod(path: string,mode: int) -> int
+extern fn CC_SHA256(data: int,n: int,digest: int) -> int
+extern fn exit(code: int) -> int
+extern fn dlsym(handle: int,name: string) -> int
+extern fn void_archive_init() -> int
+extern fn void_archive_objects(paths: int,start: int,fmt: int) -> int
+extern fn void_archive_object(index: int) -> int
+extern fn void_archive_write(paths: int,start: int,fmt: int,out: string) -> int
+extern fn void_object_write(ctx: int,path: string) -> int
+extern fn void_raw_object(raw: string,manifest: string,relocs: string,out: string,fmt: int) -> int
+extern fn void_raw_elf_executable(raw: string,out: string) -> int
+extern fn void_elf_dynamic_space(names: int,extra: int) -> int
+extern fn void_elf_dynamic_finish(ctx: int) -> int
+extern fn void_elf_shared_write(ctx: int,out: string) -> int
+extern fn void_macho_dylib_write(ctx: int,install_name: string,out: string) -> int
+extern fn void_reloc_merge(objs: int,fmt: int,out: string) -> int
+
+image: int = 0
+image_size: int = 0
+image_base: int = 0
+payload: int = 0
+payload_va: int = 0
+payload_limit: int=8192
+global_limit: int=4096
+global_requested: int=0
+user_globals: int = 0
+rodata_va: int = 0
+signature: int = 0
+pos: int = 0
+pass: int = 0
+in_data: int = 0
+current: string = ""
+symbols: {string:int} = map()
+labels: int=0
+symbol_arena: int=0
+symbol_used: int=0
+stub_names: vec=vec()
+stub_addresses: vec=vec()
+import_names: vec=vec()
+import_base: int=0
+import_slots: int=0
+import_resolve: int=0
+elfmode: int=0
+object_data: int=0
+text_cursor: int=0
+data_cursor: int=0
+bss_cursor: int=0
+object_list: vec=vec()
+fix_locations: vec=vec()
+fix_targets: vec=vec()
+got_targets: vec=vec()
+got_slots: vec=vec()
+elf_bindings: {string:int}=map()
+elf_got_next: int=0
+elf_got_limit: int=0
+args_line: vec = vec(5)
+obj_active: int=0
+obj_defs: vec=vec()
+obj_rels: vec=vec()
+dyn_mode: int=0
+dyn_names: vec=vec()
+dyn_weak: vec=vec()
+dyn_abs: vec=vec()
+dyn_defs: {string:int}=map()
+dyn_indices: {string:int}=map()
+dyn_stubs: int=0
+dyn_slots: int=0
+dyn_data: int=0
+dyn_extra: int=0
+
+fn u32(p: int) -> int => vos_word(p) & 4294967295
+fn w32(p: int,v: int) {
+    vos_store(p,(vos_word(p) & -4294967296) | (v & 4294967295))
+}
+fn be32(p: int) -> int {
+    return (vos_get(p)<<24) | (vos_get(p+1)<<16) | (vos_get(p+2)<<8) | vos_get(p+3)
+}
+fn unsupported() { print("unsupported",current,pass,pos,image_size,payload_va,image_base) exit(77) }
+fn cstr(p: int) -> string {
+    // NUL-terminated pointers are the native Void string representation.
+    return p as string
+}
+fn get_image(path: string) {
+    fd = vos_open(path,0)
+    image_size = lseek(fd,0,2)
+    lseek(fd,0,0)
+    image = vos_map(image_size+16)
+    count = 0
+    while count<image_size { count += vos_read(fd,image+count,image_size-count) }
+    vos_close(fd)
+}
+fn intern(s: string) -> string {
+    p=symbol_arena+symbol_used
+    for i in 0..len(s) { vos_put(p+i,char_at(s,i)) }
+    vos_put(p+len(s),0)
+    symbol_used+=len(s)+1
+    return p as string
+}
+fn thread_stub(name: string) {
+    if has(symbols,name) { push(stub_names,name) push(stub_addresses,symbols[name]) }
+}
+fn macho_symbols() {
+    if u32(image)!=4277009103 { unsupported() }
+    cursor=image+32
+    symoff=0
+    nsyms=0
+    stroff=0
+    for i in 0..u32(image+16) {
+        cmd=u32(cursor)
+        if cmd==25 && cstr(cursor+8)=="__TEXT" { image_base=vos_word(cursor+24) }
+        if cmd==2 {
+            symoff=u32(cursor+8)
+            nsyms=u32(cursor+12)
+            stroff=u32(cursor+16)
+        }
+        if cmd==29 { signature=image+u32(cursor+8) }
+        cursor+=u32(cursor+4)
+    }
+    for i in 0..nsyms {
+        sym=image+symoff+i*16
+        if (vos_get(sym+4)&14)==14 {
+            name=cstr(image+stroff+u32(sym))
+            if len(name)>1 && char_at(name,0)==95 { symbols[cstr(image+stroff+u32(sym)+1)]=vos_word(sym+8) }
+        }
+    }
+    payload_va=symbols["main"]
+    payload=image+payload_va-image_base
+    user_globals=symbols["void_user_globals"]
+    payload_limit=symbols["void_payload_end"]-payload_va
+    global_limit=symbols["void_user_globals_end"]-user_globals
+    import_slots=symbols["void_import_slots"]
+    import_resolve=symbols["void_import_resolve"]
+    object_data=symbols["void_user_data"]
+    thread_stub("void_worker")
+    thread_stub("void_pool_worker")
+    thread_stub("void_pool_start")
+    thread_stub("void_pool_finish")
+    thread_stub("void_pool_shutdown")
+}
+fn dest(s: string) -> int {
+    if pass==2 && !has(symbols,s) { print("missing symbol",s) unsupported() }
+    return symbols[s]
+}
+// ELF64 AArch64 static link of the cached runtime and syscall relocatables.
+// Both local section relocations and named cross-object symbols are resolved.
+fn u16(p: int) -> int => vos_word(p)&65535
+fn w16(p: int,v: int) {
+    vos_store(p,(vos_word(p)&-65536)|(v&65535))
+}
+fn loadobject(path: string) -> int {
+    fd=vos_open(path,0)
+    size=lseek(fd,0,2)
+    lseek(fd,0,0)
+    p=vos_map(size+16)
+    count=0
+    while count<size { count+=vos_read(fd,p+count,size-count) }
+    vos_close(fd)
+    return p
+}
+fn section(obj: int,index: int) -> int => obj+vos_word(obj+40)+index*u16(obj+58)
+fn sectype(obj: int,ty: int,flags: int) -> int {
+    for i in 1..u16(obj+60) {
+        h=section(obj,i)
+        if u32(h+4)==ty && (vos_word(h+8)&flags)==flags { return i }
+    }
+    return 0
+}
+fn symtab(obj: int) -> int => section(obj,sectype(obj,2,0))
+fn elf_name(obj: int,tab: int,sym: int) -> string {
+    strings=section(obj,u32(tab+40))
+    return cstr(obj+vos_word(strings+24)+u32(sym))
+}
+fn elf_symbol(obj: int,tab: int,sym: int,code: int,bss: int) -> int {
+    idx=u16(sym+6)
+    if idx==0 {
+        name=elf_name(obj,tab,sym)
+        if !has(symbols,name) { print("undefined ELF symbol",name) unsupported() }
+        return symbols[name]
+    }
+    h=section(obj,idx)
+    base=code
+    if u32(h+4)==8 { base=bss }
+    return base+vos_word(sym+8)
+}
+fn elf_exports(obj: int,code: int,bss: int) {
+    tab=symtab(obj)
+    start=obj+vos_word(tab+24)
+    count=vos_word(tab+32)/24
+    for i in 1..count {
+        sym=start+i*24
+        if u16(sym+6)!=0 && (vos_get(sym+4)>>4)!=0 {
+            name=elf_name(obj,tab,sym)
+            if len(name)>0 { symbols[name]=elf_symbol(obj,tab,sym,code,bss) }
+        }
+    }
+}
+fn elf_copy_text(obj: int,code: int) {
+    h=section(obj,sectype(obj,1,6))
+    src=obj+vos_word(h+24)
+    dst=image+code-image_base
+    for i in 0..vos_word(h+32) { vos_put(dst+i,vos_get(src+i)) }
+}
+fn elf_reloc(obj: int,code: int,bss: int) {
+    tab=symtab(obj)
+    for k in 1..u16(obj+60) {
+        h=section(obj,k)
+        if u32(h+4)==4 {
+            start=obj+vos_word(h+24)
+            for i in 0..vos_word(h+32)/24 {
+                rel=start+24*i
+                place=code+vos_word(rel)
+                info=vos_word(rel+8)
+                sym=obj+vos_word(tab+24)+(info>>32)*24
+                val=elf_symbol(obj,tab,sym,code,bss)+vos_word(rel+16)
+                patch=image+place-image_base
+                ins=u32(patch)
+                kind=info&4294967295
+                if kind==282 || kind==283 {
+                    w32(patch,(ins&0xfc000000)|(((val-place)/4)&0x03ffffff))
+                } else if kind==275 {
+                    delta=(val>>12)-(place>>12)
+                    w32(patch,(ins&0x9f00001f)|((delta&3)<<29)|(((delta>>2)&524287)<<5))
+                } else if kind==277 {
+                    w32(patch,(ins&0xffc003ff)|((val&4095)<<10))
+                } else if kind==257 { vos_store(patch,val) }
+                else if kind==261 { w32(patch,val-place) }
+                else if kind==286 { w32(patch,(ins&0xffc003ff)|(((val&4095)/8)<<10)) }
+                else { unsupported() }
+            }
+        }
+    }
+}
+fn align4(n: int) -> int => (n+3)&-4
+fn alignpage(n: int) -> int => (n+4095)&-4096
+fn elf_phdr(p: int,flags: int,off: int,va: int,files: int,mem: int) {
+    w32(p,1)
+    w32(p+4,flags)
+    vos_store(p+8,off)
+    vos_store(p+16,va)
+    vos_store(p+24,va)
+    vos_store(p+32,files)
+    vos_store(p+40,mem)
+    vos_store(p+48,4096)
+}
+fn elf_image(runtime: int,sys: int) {
+    image_base=0x400000
+    payload_va=image_base+4096+32
+    code1=payload_va+payload_limit
+    size1=vos_word(section(runtime,sectype(runtime,1,6))+32)
+    code2=align4(code1+size1)
+    size2=vos_word(section(sys,sectype(sys,1,6))+32)
+    image_size=alignpage(code2+size2-image_base)
+    user_globals=image_base+image_size
+    bss2=user_globals+global_limit
+    image=vos_map(image_size+16)
+    payload=image+payload_va-image_base
+    vos_store(image,0x00010102464c457f)
+    w16(image+16,2)
+    w16(image+18,183)
+    w32(image+20,1)
+    vos_store(image+24,image_base+4096)
+    vos_store(image+32,64)
+    w16(image+52,64)
+    w16(image+54,56)
+    w16(image+56,2)
+    elf_phdr(image+64,5,0,image_base,image_size,image_size)
+    elf_phdr(image+120,6,image_size,user_globals,0,global_limit+4096)
+    // Linux entry: preserve argc/argv, call the user body, exit with x0.
+    w32(image+4096,0xf94003e0)
+    w32(image+4100,0x910023e1)
+    w32(image+4104,0x94000006)
+    w32(image+4108,0xd2800ba8)
+    w32(image+4112,0xd4000001)
+    w32(image+4116,0xd4200000)
+    symbols["main"]=payload_va
+    elf_exports(runtime,code1,bss2)
+    elf_exports(sys,code2,bss2)
+    elf_copy_text(runtime,code1)
+    elf_copy_text(sys,code2)
+    elf_reloc(runtime,code1,bss2)
+    elf_reloc(sys,code2,bss2)
+}
+fn emit(w: int) {
+    if pass==2 { w32(payload+pos,w) }
+    pos+=4
+}
+fn here() -> int => payload_va+pos
+fn numlabel(n: int) {
+    if n>=8192 { unsupported() }
+    if pass==1 { vos_store(labels+8*n,here()) }
+}
+fn numdest(n: int) -> int {
+    if n>=8192 { unsupported() }
+    value=vos_word(labels+8*n)
+    if pass==2 && value==0 { unsupported() }
+    return value
+}
+fn label(s: string) {
+    if pass==1 {
+        key: string=intern(s)
+        symbols[key]=here()
+        if obj_active { push(obj_defs,key) push(obj_defs,here()-payload_va) }
+    }
+}
+fn parse_int(s: string) -> int {
+    n=0
+    sign=1
+    i=0
+    if char_at(s,0)==45 { sign=-1 i=1 }
+    while i<len(s) { n=n*10+char_at(s,i)-48 i+=1 }
+    return n*sign
+}
+fn num(i: int) -> int => parse_int(args_line[i] as string)
+fn reg(i: int) -> int {
+    arg: string = args_line[i] as string
+    return parse_int(arg[1..len(arg)])
+}
+fn rr(base: int,d: int,l: int,r: int) { emit(base | (r<<16) | (l<<5) | d) }
+fn move(d: int,s: int) { if d!=s { rr(0xaa000000,d,31,s) } }
+fn imm(d: int,n: int) {
+    emit(0xd2800000 | ((n&65535)<<5) | d)
+    for sh in 1..4 {
+        w=(n>>(16*sh))&65535
+        if w!=0 { emit(0xf2800000 | (sh<<21) | (w<<5) | d) }
+    }
+}
+fn addi(d: int,l: int,n: int) { emit(0x91000000 | (n<<10) | (l<<5) | d) }
+fn subi(d: int,l: int,n: int) { emit(0xd1000000 | (n<<10) | (l<<5) | d) }
+fn ldr(d: int,l: int,off: int) { emit(0xf9400000 | ((off/8)<<10) | (l<<5) | d) }
+fn str64(s: int,l: int,off: int) { emit(0xf9000000 | ((off/8)<<10) | (l<<5) | s) }
+fn obj_record(name: string,kind: int,offset: int) {
+    if pass==2 {
+        push(obj_rels,intern(name)) push(obj_rels,pos) push(obj_rels,kind) push(obj_rels,offset)
+    }
+}
+fn obj_addr(d: int,name: string,offset: int) {
+    obj_record(name,275,offset)
+    emit(0x90000000|d)
+    obj_record(name,277,offset)
+    addi(d,d,0)
+}
+fn addr(d: int,target: int) {
+    if obj_active {
+        if target>=user_globals { obj_addr(d,"Lvoid_bss",target-user_globals) }
+        else { obj_addr(d,"Lvoid_text",target-payload_va) }
+        return 0
+    }
+    delta=(target>>12)-(here()>>12)
+    emit(0x90000000 | ((delta&3)<<29) | (((delta>>2)&524287)<<5) | d)
+    addi(d,d,target&4095)
+}
+fn branch(target: int,call: int) {
+    delta=(target-here())/4
+    base=0x14000000
+    if call { base=0x94000000 }
+    emit(base | (delta&67108863))
+}
+fn cb(r: int,target: int,nz: int) {
+    delta=(target-here())/4
+    emit(0xb4000000 | (nz<<24) | ((delta&524287)<<5) | r)
+}
+fn cond(op: int) -> int {
+    if op==5 { return 0 }
+    if op==6 { return 1 }
+    if op==7 { return 11 }
+    if op==8 { return 13 }
+    if op==9 { return 12 }
+    return 10
+}
+fn cset(d: int,c: int) { emit(0x9a9f07e0 | ((c^1)<<12) | d) }
+fn bin(op: int,d: int,l: int,r: int) {
+    if op==1 { rr(0x8b000000,d,l,r) return 0 }
+    if op==2 { rr(0xcb000000,d,l,r) return 0 }
+    if op==3 { rr(0x9b007c00,d,l,r) return 0 }
+    if op>=5 && op<=10 { rr(0xeb000000,31,l,r) cset(d,cond(op)) return 0 }
+    if op==4 || op==11 {
+        cb(r,here()+8,1)
+        emit(0xd4200000)
+        if op==4 { rr(0x9ac00c00,d,l,r) }
+        else { rr(0x9ac00c00,16,l,r) emit(0x9b008000 | (r<<16) | (l<<10) | (16<<5) | d) }
+        return 0
+    }
+    if op==12 { rr(0x8a000000,d,l,r) return 0 }
+    if op==13 { rr(0xaa000000,d,l,r) return 0 }
+    if op==14 { rr(0xca000000,d,l,r) return 0 }
+    if op==15 { rr(0x9ac02000,d,l,r) return 0 }
+    if op==16 { rr(0x9ac02800,d,l,r) return 0 }
+    unsupported()
+}
+fn ubin(op: int,d: int,l: int,r: int) {
+    if op==4 || op==11 {
+        cb(r,here()+8,1)
+        emit(0xd4200000)
+        if op==4 { rr(0x9ac00800,d,l,r) }
+        else { rr(0x9ac00800,16,l,r) emit(0x9b008000 | (r<<16) | (l<<10) | (16<<5) | d) }
+        return 0
+    }
+    if op==16 { rr(0x9ac02400,d,l,r) return 0 }
+    if op>=7 && op<=10 {
+        rr(0xeb000000,31,l,r)
+        if op==7 { cset(d,3) }
+        else if op==8 { cset(d,9) }
+        else if op==9 { cset(d,8) }
+        else { cset(d,2) }
+        return 0
+    }
+    unsupported()
+}
+fn binimm(op: int,d: int,l: int,n: int) {
+    if op==1 { addi(d,l,n) return 0 }
+    if op==2 { subi(d,l,n) return 0 }
+    if op==15 { emit(0xd3400000 | (((64-n)&63)<<16) | ((63-n)<<10) | (l<<5) | d) return 0 }
+    if op==16 { emit(0x93400000 | (n<<16) | (63<<10) | (l<<5) | d) return 0 }
+    unsupported()
+}
+fn bcond(target: int,c: int) {
+    delta=(target-here())/4
+    emit(0x54000000|((delta&524287)<<5)|c)
+}
+fn vdup(d: int,r: int) { emit(0x4e080c00|(r<<5)|d) }
+fn vmove(d: int,r: int) { if d!=r { rr(0x4ea01c00,d,r,r) } }
+fn vimm(d: int,n: int) { imm(6,n) vdup(d,6) }
+fn vbin(op: int,d: int,r: int) {
+    if op==1 { rr(0x4ee08400,d,d,r) return 0 }
+    if op==2 { rr(0x6ee08400,d,d,r) return 0 }
+    if op==3 {
+        emit(0x0ea12800|(d<<5)|28)
+        emit(0x0ea12800|(r<<5)|29)
+        emit(0x0f208400|(d<<5)|30)
+        emit(0x0f208400|(r<<5)|31)
+        rr(0x2ea0c000,26,28,29)
+        rr(0x2ea0c000,27,30,29)
+        rr(0x2ea08000,27,28,31)
+        emit(0x4f005400|(96<<16)|(27<<5)|27)
+        rr(0x4ee08400,d,26,27)
+        return 0
+    }
+    if op==12 { rr(0x4e201c00,d,d,r) return 0 }
+    if op==13 { rr(0x4ea01c00,d,d,r) return 0 }
+    if op==14 { rr(0x6e201c00,d,d,r) return 0 }
+    if op==30 || op==31 {
+        rr(0x4ee03400,31,d,r)
+        if op==30 { rr(0x6e601c00,31,r,d) }
+        else { rr(0x6e601c00,31,d,r) }
+        vmove(d,31)
+        return 0
+    }
+    unsupported()
+}
+fn vshift(op: int,d: int,n: int) {
+    if n==0 { return 0 }
+    if op==15 { emit(0x4f005400|((64+n)<<16)|(d<<5)|d) }
+    else { emit(0x4f000400|((128-n)<<16)|(d<<5)|d) }
+}
+fn redscalar(op: int) {
+    if op==1 { rr(0x8b000000,4,4,5) }
+    else if op==3 { rr(0x9b007c00,4,4,5) }
+    else if op==12 { rr(0x8a000000,4,4,5) }
+    else if op==13 { rr(0xaa000000,4,4,5) }
+    else if op==14 { rr(0xca000000,4,4,5) }
+    else if op==30 { rr(0xeb000000,31,4,5) emit(0x9a85d084) }
+    else { rr(0xeb000000,31,4,5) emit(0x9a85a084) }
+}
+fn redinit(off: int,op: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(4,29,off+16)
+    neutral=0
+    if op==3 { neutral=1 }
+    else if op==12 { neutral=-1 }
+    else if op==30 { neutral=9223372036854775807 }
+    else if op==31 { neutral=-9223372036854775807-1 }
+    vimm(16,neutral)
+    vmove(17,16) vmove(18,16) vmove(19,16)
+}
+fn redhead(head: int,tail: int) {
+    numlabel(head)
+    rr(0xeb000000,31,1,2)
+    bcond(numdest(tail),10)
+    rr(0xcb000000,5,2,1)
+    emit(0xf10020bf)
+    bcond(numdest(tail),3)
+}
+fn redindex(off: int) { addi(3,1,off) vdup(0,3) addi(3,3,1) emit(0x4e181c60) subi(3,3,1) }
+fn redtail(tail: int,op: int) {
+    numlabel(tail)
+    vbin(op,16,17) vbin(op,18,19) vbin(op,16,18)
+    emit(0x6e104211)
+    vbin(op,16,17)
+    emit(0x4e083e05)
+    redscalar(op)
+}
+fn vecget() {
+    ldr(16,0,0) rr(0xeb000000,31,1,16)
+    bcond(here()+8,3) emit(0xd4200020)
+    ldr(16,0,16) emit(0xf8617a00)
+}
+fn vecset() {
+    ldr(16,0,8) rr(0xeb000000,31,1,16)
+    bcond(here()+8,3) emit(0xd4200020)
+    ldr(16,0,0) rr(0xeb000000,31,1,16)
+    bcond(here()+12,3) addi(16,1,1) str64(16,0,0)
+    ldr(16,0,16) emit(0xf8217a02)
+}
+fn vecpush() {
+    emit(0xa9404410) rr(0xeb000000,31,16,17)
+    bcond(here()+28,0)
+    ldr(17,0,16) emit(0xf8307a21)
+    addi(16,16,1) str64(16,0,0) move(0,16)
+    branch(here()+8,0)
+    if obj_active { obj_record("voidrt_push",283,0) emit(0x94000000) }
+    else { branch(dest("voidrt_push"),1) }
+}
+fn call_dest(name: string) -> int {
+    if has(symbols,name) { return symbols[name] }
+    if pass==1 { return 0 }
+    if elfmode || import_resolve==0 || dlsym(-2,name)==0 { unsupported() }
+    i=len(import_names)
+    if i>=256 { unsupported() }
+    v=import_base+i*32
+    key: string = intern(name)
+    symbols[key]=v
+    push(import_names,key)
+    return v
+}
+fn named_call(name: string) {
+    if obj_active { obj_record(name,283,0) emit(0x94000000) }
+    else { branch(call_dest(name),1) }
+}
+fn named_addr(d: int,name: string) {
+    if obj_active { obj_addr(d,name,0) }
+    else { addr(d,call_dest(name)) }
+}
+fn link_imports() {
+    if len(import_names)==0 { return 0 }
+    pos=import_base-payload_va
+    names=import_base+len(import_names)*32
+    string_offset=0
+    for i in 0..len(import_names) {
+        name: string = import_names[i] as string
+        addr(16,import_slots+i*8)
+        emit(0xc8dffe11)
+        cb(17,here()+16,1)
+        addr(17,names+string_offset)
+        branch(import_resolve,0)
+        emit(0xd61f0220)
+        string_offset+=len(name)+1
+    }
+    for i in 0..len(import_names) {
+        name: string = import_names[i] as string
+        for j in 0..len(name) { vos_put(payload+pos,char_at(name,j)) pos+=1 }
+        vos_put(payload+pos,0) pos+=1
+    }
+}
+fn patch_thread_stubs() {
+    for i in 0..len(stub_names) {
+        name: string=stub_names[i] as string
+        stub=stub_addresses[i]
+        target=symbols[name]
+        if stub!=target {
+            w32(image+stub-image_base,0x14000000|(((target-stub)/4)&0x03ffffff))
+        }
+    }
+}
+fn vin(loc: int,off: int,frame: int) {
+    if loc<8 { str64(loc,29,off) }
+    else if loc<16 { emit(0xfd000000|((off/8)<<10)|(29<<5)|(loc-8)) }
+    else { ldr(9,29,frame+16+(loc-16)*8) str64(9,29,off) }
+}
+fn vout(loc: int,off: int) {
+    if loc<8 { ldr(loc,31,off) }
+    else if loc<16 { emit(0xfd400000|((off/8)<<10)|(31<<5)|(loc-8)) }
+    else { ldr(9,31,off) str64(9,31,(loc-16)*8) }
+}
+fn fbin(op: int) {
+    emit(0x9e670020) emit(0x9e670001)
+    if op==1 { emit(0x1e612800) }
+    else if op==2 { emit(0x1e613800) }
+    else if op==3 { emit(0x1e610800) }
+    else if op==4 { emit(0x1e611800) }
+    else if op>=5 && op<=10 {
+        emit(0x1e612000)
+        c=cond(op)
+        if op==7 { c=4 }
+        if op==8 { c=9 }
+        cset(0,c)
+        return 0
+    } else { unsupported() }
+    emit(0x9e660000)
+}
+fn vwidth(t: int) {
+    if t==20 { emit(0x93401c00) }
+    else if t==21 { emit(0x93403c00) }
+    else if t==22 { emit(0x93407c00) }
+    else if t==23 { emit(0x53001c00) }
+    else if t==24 { emit(0x53003c00) }
+    else if t==25 { emit(0x2a0003e0) }
+}
+fn vuop(op: int) {
+    ldr(1,31,0) addi(31,31,16)
+    if op==4 { emit(0x9ac00820) }
+    else if op==11 { emit(0x9ac00822) emit(0x9b008440) }
+    else if op==16 { emit(0x9ac02420) }
+    else {
+        rr(0xeb000000,31,1,0)
+        if op==7 { cset(0,3) }
+        else if op==8 { cset(0,9) }
+        else if op==9 { cset(0,8) }
+        else if op==10 { cset(0,2) }
+        else { unsupported() }
+    }
+}
+fn qterm(op: int) {
+    emit(0x9ac00901) emit(0x9b00a022) emit(0xd1000423) emit(0x9b037c24)
+    emit(0x9bc37c25) emit(0x93c404a4) emit(0x9b007c84) emit(0x9b021024)
+    if op==11 { emit(0x9b00a489) emit(0xd1000503) emit(0x9b037d04) emit(0x9bc37d05) emit(0x93c404a4) }
+    emit(0x8b040129)
+}
+fn vscan(index: int,base: int,limit: int) {
+    ldr(1,29,index) ldr(2,29,base) ldr(3,29,limit)
+    emit(0x8b010c42) emit(0xcb010001) emit(0xd2800009) emit(0xf100203f) emit(0x54000343)
+    emit(0x4e080c60) emit(0x6f00e401) emit(0x6f00e402) emit(0x6f00e403) emit(0x6f00e404)
+    emit(0xad404450) emit(0xad414c52) emit(0x91010042)
+    emit(0x4ee03610) emit(0x4ee03631) emit(0x4ee03652) emit(0x4ee03673)
+    emit(0x6ef08421) emit(0x6ef18442) emit(0x6ef28463) emit(0x6ef38484)
+    emit(0xd1002021) emit(0xf100203f) emit(0x54fffe62)
+    emit(0x4ee28421) emit(0x4ee48463) emit(0x4ee38421) emit(0x5ef1b821) emit(0x9e660029)
+    emit(0xb40000c1) emit(0xf8408444) emit(0xeb03009f) emit(0x9a89d529) emit(0xf1000421) emit(0x54ffff81)
+}
+fn fast_split_lines(text: string) -> vec {
+    n: int = len(text)
+    out: vec = vec(256)
+    if n == 0 { return out }
+    src: int = text as int
+    buf: int = vos_map(n + 16)
+    start: int = 0
+    for i in 0..n {
+        ch: int = vos_get(src + i)
+        if ch == 10 {
+            vos_put(buf + i, 0)
+            push(out, buf + start)
+            start = i + 1
+        } else {
+            vos_put(buf + i, ch)
+        }
+    }
+    if start < n {
+        vos_put(buf + n, 0)
+        push(out, buf + start)
+    }
+    return out
+}
+fn operands(s: string,start: int) {
+    args_line=vec(5)
+    i=start
+    while i<len(s) {
+        j=i
+        while j<len(s) && char_at(s,j)!=44 { j+=1 }
+        push(args_line,s[i..j])
+        i=j+1
+    }
+}
+fn line(s: string) {
+    current=s
+    size=len(s)
+    if size==0 { return 0 }
+    if char_at(s,0)==35 || s==".text" { return 0 }
+    if char_at(s,size-1)==58 { numlabel(parse_int(s[2..size-1])) return 0 }
+    sp=str_find(s," ")
+    op: string = s
+    if sp>=0 { op=s[0..sp] operands(s,sp+1) }
+    if op=="Vglobals" {
+        global_requested=num(0)
+        if !obj_active && !elfmode && global_requested>global_limit { unsupported() }
+        return 0
+    }
+    if op=="Vrodata" {
+        if pass==1 { rodata_va=here() }
+        in_data=1
+        return 0
+    }
+    if op==".byte" {
+        if pass==2 { vos_put(payload+pos,num(0)) }
+        pos+=1
+        return 0
+    }
+    if op=="LinBegin" || op=="Vbegin" {
+        label(args_line[0] as string)
+        emit(0xa9bf7bfd)
+        frame=num(1)
+        if frame<4096 { subi(31,31,frame) }
+        else { imm(16,frame) emit(0xcb3063ff) }
+        addi(29,31,0)
+        return 0
+    }
+    if op=="LinEnd" || op=="Vend" {
+        if op=="Vend" && num(1)==4 { emit(0x9e670000) }
+        addi(31,29,0)
+        frame=num(0)
+        if frame<4096 { addi(31,31,frame) }
+        else { imm(16,frame) emit(0x8b3063ff) }
+        emit(0xa8c17bfd)
+        emit(0xd65f03c0)
+        return 0
+    }
+    if op=="LinImm" { imm(reg(0),num(1)) return 0 }
+    if op=="Vimm" { imm(0,num(0)) return 0 }
+    if op=="Vpush" { subi(31,31,16) str64(0,31,0) return 0 }
+    if op=="Vload" { ldr(0,29,num(0)) return 0 }
+    if op=="Vstore" { str64(0,29,num(0)) return 0 }
+    if op=="Vreserve" { subi(31,31,num(0)) return 0 }
+    if op=="Vout" { vout(num(0),num(1)) return 0 }
+    if op=="Vtest" { cb(0,numdest(num(0)),num(1)) return 0 }
+    if op=="Vop" {
+        ldr(1,31,0) addi(31,31,16)
+        if num(1)!=0 { fbin(num(0)) } else { bin(num(0),0,1,0) }
+        return 0
+    }
+    if op=="Vuop" { vuop(num(0)) return 0 }
+    if op=="Vwidth" { vwidth(num(0)) return 0 }
+    if op=="Vgetfp" { emit(0x9e660000) return 0 }
+    if op=="Vitof" { emit(0x9e620000) emit(0x9e660000) return 0 }
+    if op=="Vftoi" { emit(0x9e670000) emit(0x9e780000) return 0 }
+    if op=="Vsqrt" { emit(0x9e670000) emit(0x1e61c000) emit(0x9e660000) return 0 }
+    if op=="Vderef1" { emit(0x39400000) return 0 }
+    if op=="Vderef2" { emit(0x79400000) return 0 }
+    if op=="Vderef4" { emit(0xb9400000) return 0 }
+    if op=="Vpoke" { ldr(1,31,0) addi(31,31,16) str64(0,1,0) return 0 }
+    if op=="Vpair" { ldr(9,0,16) ldr(0,9,0) subi(31,31,16) str64(0,31,0) ldr(0,9,8) return 0 }
+    if op=="Vabs" { emit(0xf100001f) emit(0xda80a400) return 0 }
+    if op=="Verr" { emit(0xd37ff800) emit(0xb2400000) return 0 }
+    if op=="Vok" { emit(0xd37ff800) return 0 }
+    if op=="Visok" { emit(0xd2400000) emit(0x92400000) return 0 }
+    if op=="Verrcode" { emit(0xd341fc00) return 0 }
+    if op=="Vtry" { emit(0xf240001f) bcond(numdest(num(0)),1) emit(0xd341fc00) return 0 }
+    if op=="Vstatus" { emit(0xd341fc01) emit(0xf100003f) emit(0xda9f1021) emit(0xf240001f) emit(0x9a9f1020) return 0 }
+    if op=="Vqrstart" { move(8,0) return 0 }
+    if op=="Vqroffset" { move(9,0) return 0 }
+    if op=="Vqrterm" { qterm(num(0)) return 0 }
+    if op=="Vqrfinish" { rr(0x8b000000,0,0,9) return 0 }
+    if op=="Vscan" { vscan(num(0),num(1),num(2)) return 0 }
+    if op=="Vaffine" {
+        t=num(0)
+        if t==0 { addi(0,0,1) }
+        else if t==1 { subi(0,0,1) }
+        else if t==2 { emit(0xcb0003e0) }
+        else if t==3 { rr(0x8b000000,0,0,0) }
+        else if t==4 { rr(0x8b000000,0,0,1) }
+        else if t==5 { rr(0xcb000000,0,0,1) }
+        else { move(1,0) }
+        return 0
+    }
+    if op=="Vfnaddr" { named_addr(0,args_line[0] as string) return 0 }
+    if op=="Vicall" { ldr(10,31,num(0)) ldr(11,10,16) ldr(11,11,0) emit(0xd63f0160) addi(31,31,num(1)) return 0 }
+    if op=="Vstring" { addr(0,rodata_va+num(0)) return 0 }
+    if op=="Vgload" { addr(16,user_globals+num(0)) ldr(0,16,0) return 0 }
+    if op=="Vgstore" { addr(16,user_globals+num(0)) str64(0,16,0) return 0 }
+    if op=="Vgaddr" { addr(0,user_globals+num(0)) return 0 }
+    if op=="Vglimit" { move(11,0) addr(16,user_globals+num(0)) ldr(0,16,0) rr(0xeb000000,31,0,11) bcond(numdest(num(1)),10) return 0 }
+    if op=="Vgstep" { addr(16,user_globals+num(0)) ldr(0,16,0) addi(0,0,1) str64(0,16,0) return 0 }
+    if op=="Vlimit" { ldr(1,29,num(0)) rr(0xeb000000,31,1,0) bcond(numdest(num(1)),10) return 0 }
+    if op=="Vstep" { ldr(0,29,num(0)) addi(0,0,1) str64(0,29,num(0)) return 0 }
+    if op=="Vaddr" { addi(0,29,num(0)) return 0 }
+    if op=="Vbool" { emit(0xf100001f) cset(0,1) return 0 }
+    if op=="Vderef" || op=="Vdataptr" { off=0 if op=="Vdataptr" { off=16 } ldr(0,0,off) return 0 }
+    if op=="Vloadenv" { move(0,10) return 0 }
+    if op=="LinMove" { move(reg(0),reg(1)) return 0 }
+    if op=="LinWidth" { move(0,reg(1)) vwidth(num(2)) move(reg(0),0) return 0 }
+    if op=="LinSpill" { str64(reg(0),29,num(1)) return 0 }
+    if op=="LinReload" { ldr(reg(0),29,num(1)) return 0 }
+    if op=="LinArg" { ldr(num(0),29,num(1)) return 0 }
+    if op=="LinFArg" { emit(0xfd400000 | ((num(1)/8)<<10) | (29<<5) | num(0)) return 0 }
+    if op=="LinItof" { emit(0x9e620000 | (reg(1)<<5)) emit(0x9e660000 | reg(0)) return 0 }
+    if op=="LinFtoi" { emit(0x9e670000 | (reg(1)<<5)) emit(0x9e780000 | reg(0)) return 0 }
+    if op=="LinFsqrt" { emit(0x9e670000 | (reg(1)<<5)) emit(0x1e61c000) emit(0x9e660000 | reg(0)) return 0 }
+    if op=="LinFBin" {
+        fop=num(0) fd=reg(1) fl=reg(2) fr=reg(3)
+        emit(0x9e670000 | (fl<<5))
+        emit(0x9e670001 | (fr<<5))
+        if fop==1 { emit(0x1e612800) emit(0x9e660000 | fd) return 0 }
+        if fop==2 { emit(0x1e613800) emit(0x9e660000 | fd) return 0 }
+        if fop==3 { emit(0x1e610800) emit(0x9e660000 | fd) return 0 }
+        if fop==4 { emit(0x1e611800) emit(0x9e660000 | fd) return 0 }
+        emit(0x1e612000)
+        if fop==5 { cset(fd,0) }
+        else if fop==6 { cset(fd,1) }
+        else if fop==7 { cset(fd,4) }
+        else if fop==8 { cset(fd,9) }
+        else if fop==9 { cset(fd,12) }
+        else { cset(fd,10) }
+        return 0
+    }
+    if op=="Vin" { vin(num(0),num(1),num(2)) return 0 }
+    if op=="LinBin" { bin(num(0),reg(1),reg(2),reg(3)) return 0 }
+    if op=="LinUBin" { ubin(num(0),reg(1),reg(2),reg(3)) return 0 }
+    if op=="LinBinImm" { binimm(num(0),reg(1),reg(2),num(3)) return 0 }
+    if op=="LinBranch" { cb(reg(0),numdest(num(1)),num(2)) return 0 }
+    if op=="Vjump" { branch(numdest(num(0)),0) return 0 }
+    if op=="Vcall" {
+        named_call(args_line[0] as string)
+        if num(1)!=0 { addi(31,31,num(1)) }
+        return 0
+    }
+    if op=="LinBool" { emit(0xf100001f | (reg(1)<<5)) cset(reg(0),1) return 0 }
+    if op=="LinString" { addr(reg(0),rodata_va+num(1)) return 0 }
+    if op=="LinGaddr" { addr(reg(0),user_globals+num(1)) return 0 }
+    if op=="LinGload" { addr(16,user_globals+num(1)) ldr(reg(0),16,0) return 0 }
+    if op=="LinGstore" { addr(16,user_globals+num(1)) str64(reg(0),16,0) return 0 }
+    if op=="LinAddr" { addi(reg(0),29,num(1)) return 0 }
+    if op=="Vinitargs" { named_call("voidrt_init_args") return 0 }
+    if op=="LinVecGet" { vecget() return 0 }
+    if op=="LinVecSet" { vecset() return 0 }
+    if op=="LinVecPush" { vecpush() return 0 }
+    if op=="LinVecLength" { ldr(0,0,0) return 0 }
+    if op=="LinMemLoad" {
+        d=reg(0) p=reg(1) size=num(2)
+        if size==8 { ldr(d,p,0) }
+        else if size==1 { emit(0x39400000|(p<<5)|d) }
+        else if size==2 { emit(0x79400000|(p<<5)|d) }
+        else { emit(0xb9400000|(p<<5)|d) }
+        return 0
+    }
+    if op=="LinMemStore" { if num(2)==8 { str64(reg(1),reg(0),0) } else { emit(0x39000000|(reg(0)<<5)|reg(1)) } return 0 }
+    if op=="LinVecImm" { vimm(num(0),num(1)) return 0 }
+    if op=="LinVecIndex" { vmove(num(0),0) return 0 }
+    if op=="LinVecCapture" { vmove(num(0),7) return 0 }
+    if op=="LinVecShift" { vshift(num(0),num(1),num(2)) return 0 }
+    if op=="LinVecBin" { vbin(num(0),num(1),num(2)) return 0 }
+    if op=="LinVecLoad" { emit(0x8b030ce6) emit(0x3dc000c0|num(0)) return 0 }
+    if op=="LinVecLoadTail" { emit(0xf86378e6) vdup(num(0),6) return 0 }
+    if op=="LinRedInit" { redinit(num(0),num(1)) return 0 }
+    if op=="LinRedArray" { ldr(7,29,num(0)) ldr(7,7,16) return 0 }
+    if op=="LinRedCapture" { ldr(6,29,num(0)) vdup(7,6) return 0 }
+    if op=="LinRedHead" { redhead(num(0),num(1)) return 0 }
+    if op=="LinRedIndex" { redindex(num(0)) return 0 }
+    if op=="LinRedAcc" { vbin(num(1),16+num(0),1) return 0 }
+    if op=="LinRedNext" { addi(1,1,8) branch(numdest(num(0)),0) return 0 }
+    if op=="LinRedTailInit" { redtail(num(0),num(1)) return 0 }
+    if op=="LinRedTailHead" { numlabel(num(0)) rr(0xeb000000,31,1,2) bcond(numdest(num(1)),10) return 0 }
+    if op=="LinRedTailAcc" { emit(0x4e083c25) redscalar(num(0)) addi(1,1,1) branch(numdest(num(1)),0) return 0 }
+    if op=="LinRedEnd" { numlabel(num(0)) str64(4,29,num(1)) str64(1,29,num(1)+8) return 0 }
+    unsupported()
+}
+// Generic ELF64 relocatable linking. All SHF_ALLOC sections are laid out
+// by alignment and access class; local/global symbol resolution is per object.
+fn eo_meta(obj: int) -> int {
+    if u32(obj)!=0x464c457f || vos_get(obj+4)!=2 || u16(obj+16)!=1 || u16(obj+18)!=183 { unsupported() }
+    meta=vos_map(64)
+    vos_store(meta,obj)
+    vos_store(meta+8,vos_map(u16(obj+60)*8))
+    vos_store(meta+16,symtab(obj))
+    return meta
+}
+fn eo_addr(meta: int,n: int) -> int => vos_word(vos_word(meta+8)+n*8)
+fn eo_setaddr(meta: int,n: int,v: int) { vos_store(vos_word(meta+8)+n*8,v) }
+fn eo_class(h: int) -> int {
+    flags=vos_word(h+8)
+    if (flags&2)==0 { return 0 }
+    if (flags&1)==0 { return 1 }
+    if u32(h+4)==8 { return 3 }
+    return 2
+}
+fn eo_layout(meta: int,kind: int,cursor: int) -> int {
+    obj=vos_word(meta)
+    for i in 1..u16(obj+60) {
+        h=section(obj,i)
+        if eo_class(h)==kind {
+            al=vos_word(h+48)
+            if al>1 { cursor=(cursor+al-1)&-al }
+            eo_setaddr(meta,i,cursor)
+            cursor+=vos_word(h+32)
+        }
+    }
+    return cursor
+}
+fn eo_got_count(meta: int) -> int {
+    obj=vos_word(meta)
+    count=0
+    for i in 1..u16(obj+60) {
+        h=section(obj,i)
+        if u32(h+4)==4 {
+            src=obj+vos_word(h+24)
+            for j in 0..vos_word(h+32)/24 {
+                kind=vos_word(src+j*24+8)&4294967295
+                if kind==311 || kind==312 { count+=1 }
+            }
+        }
+    }
+    return count
+}
+fn eo_copy(meta: int) {
+    obj=vos_word(meta)
+    for i in 1..u16(obj+60) {
+        h=section(obj,i)
+        if eo_addr(meta,i)!=0 && u32(h+4)!=8 {
+            src=obj+vos_word(h+24)
+            dst=image+eo_addr(meta,i)-image_base
+            for j in 0..vos_word(h+32) { vos_put(dst+j,vos_get(src+j)) }
+        }
+    }
+}
+fn eo_sym(meta: int,n: int) -> int => vos_word(meta)+vos_word(vos_word(meta+16)+24)+n*24
+fn eo_symbol_name(meta: int,sym: int) -> string => elf_name(vos_word(meta),vos_word(meta+16),sym)
+fn eo_def(meta: int,sym: int) -> int {
+    idx=u16(sym+6)
+    if idx==65521 { return vos_word(sym+8) }
+    if idx==0 { return 0 }
+    if idx>=u16(vos_word(meta)+60) { unsupported() }
+    return eo_addr(meta,idx)+vos_word(sym+8)
+}
+fn eo_exports(meta: int) {
+    tab=vos_word(meta+16)
+    for i in 1..vos_word(tab+32)/24 {
+        sym=eo_sym(meta,i)
+        bind=vos_get(sym+4)>>4
+        if bind!=0 && u16(sym+6)!=0 {
+            name: string=eo_symbol_name(meta,sym)
+            va=eo_def(meta,sym)
+            if has(elf_bindings,name) {
+                if elf_bindings[name]==1 && bind==1 { unsupported() }
+                if elf_bindings[name]==1 { continue }
+            }
+            symbols[name]=va
+            elf_bindings[name]=bind
+        }
+    }
+}
+fn eo_resolve(meta: int,index: int) -> int {
+    sym=eo_sym(meta,index)
+    bind=vos_get(sym+4)>>4
+    if bind==0 { return eo_def(meta,sym) }
+    name: string=eo_symbol_name(meta,sym)
+    if has(symbols,name) { return symbols[name] }
+    if bind==2 { return 0 }
+    print("undefined ELF symbol",name)
+    unsupported()
+    return 0
+}
+fn eo_got(t: int) -> int {
+    for i in 0..len(got_targets) { if got_targets[i]==t { return got_slots[i] } }
+    slot=elf_got_next
+    elf_got_next+=8
+    if elf_got_next>elf_got_limit { unsupported() }
+    vos_store(image+slot-image_base,t)
+    push(got_targets,t) push(got_slots,slot)
+    return slot
+}
+fn dyn_add(name: string,weak: int) -> int {
+    if has(dyn_indices,name) {
+        ix=dyn_indices[name]
+        if !weak { dyn_weak[ix-1]=0 }
+        return ix
+    }
+    key: string=intern(name)
+    push(dyn_names,key) push(dyn_weak,weak)
+    ix=len(dyn_names)
+    dyn_indices[key]=ix
+    return ix
+}
+fn dyn_plan() {
+    for i in 0..len(object_list) {
+        meta=object_list[i]
+        tab=vos_word(meta+16)
+        for j in 1..vos_word(tab+32)/24 {
+            sym=eo_sym(meta,j)
+            if (vos_get(sym+4)>>4)!=0 && u16(sym+6)!=0 {
+                dyn_defs[eo_symbol_name(meta,sym)]=1
+            }
+        }
+    }
+    dyn_add("__libc_start_main",0)
+    for i in 0..len(object_list) {
+        meta=object_list[i] obj=vos_word(meta)
+        for j in 1..u16(obj+60) {
+            h=section(obj,j)
+            if u32(h+4)!=4 || eo_class(section(obj,u32(h+44)))==0 { continue }
+            src=obj+vos_word(h+24)
+            for k in 0..vos_word(h+32)/24 {
+                info=vos_word(src+k*24+8)
+                sym=eo_sym(meta,info>>32)
+                if u16(sym+6)==0 && (vos_get(sym+4)>>4)!=0 {
+                    name: string=eo_symbol_name(meta,sym)
+                    if !has(dyn_defs,name) {
+                        dyn_add(name,(vos_get(sym+4)>>4)==2)
+                        if (info&4294967295)==257 { dyn_extra+=1 }
+                    }
+                }
+            }
+        }
+    }
+}
+fn dyn_import(meta: int,index: int) -> int {
+    if !dyn_mode { return 0 }
+    sym=eo_sym(meta,index)
+    if u16(sym+6)!=0 { return 0 }
+    name: string=eo_symbol_name(meta,sym)
+    if has(symbols,name) { return 0 }
+    return dyn_indices[name]
+}
+fn eo_reloc(meta: int) {
+    obj=vos_word(meta)
+    for i in 1..u16(obj+60) {
+        h=section(obj,i)
+        if u32(h+4)!=4 { continue }
+        base=eo_addr(meta,u32(h+44))
+        if base==0 { continue }
+        src=obj+vos_word(h+24)
+        for j in 0..vos_word(h+32)/24 {
+            rel=src+j*24
+            place=base+vos_word(rel)
+            patch=image+place-image_base
+            info=vos_word(rel+8)
+            kind=info&4294967295
+            imp=dyn_import(meta,info>>32)
+            offset=vos_word(rel+16)
+            val=0
+            if imp {
+                if kind==257 {
+                    push(dyn_abs,place) push(dyn_abs,imp) push(dyn_abs,offset)
+                    continue
+                }
+                if kind==282 || kind==283 { val=dyn_stubs+(imp-1)*16+offset }
+                else if kind==311 || kind==312 { val=dyn_slots+(imp-1)*8+offset }
+                else { unsupported() }
+            } else { val=eo_resolve(meta,info>>32)+offset }
+            ins=u32(patch)
+            if kind==282 || kind==283 {
+                w32(patch,(ins&0xfc000000)|(((val-place)/4)&0x03ffffff))
+            } else if kind==273 || kind==280 {
+                w32(patch,(ins&0xff00001f)|((((val-place)/4)&524287)<<5))
+            } else if kind==279 {
+                w32(patch,(ins&0xfff8001f)|((((val-place)/4)&16383)<<5))
+            } else if kind==275 || kind==276 || kind==311 {
+                if kind==311 && !imp { val=eo_got(val) }
+                delta=(val>>12)-(place>>12)
+                w32(patch,(ins&0x9f00001f)|((delta&3)<<29)|(((delta>>2)&524287)<<5))
+            } else if kind==274 {
+                delta=val-place
+                w32(patch,(ins&0x9f00001f)|((delta&3)<<29)|(((delta>>2)&524287)<<5))
+            } else if kind==277 || kind==278 || kind==284 || kind==285 || kind==286 || kind==299 || kind==312 {
+                scale=1
+                if kind==284 { scale=2 }
+                if kind==285 { scale=4 }
+                if kind==286 || kind==312 { scale=8 }
+                if kind==299 { scale=16 }
+                if kind==312 && !imp { val=eo_got(val) }
+                w32(patch,(ins&0xffc003ff)|(((val&4095)/scale)<<10))
+            } else if kind==257 { vos_store(patch,val) }
+            else if kind==258 { w32(patch,val) }
+            else if kind==260 { vos_store(patch,val-place) }
+            else if kind==261 { w32(patch,val-place) }
+            else { print("unsupported ELF relocation",kind) unsupported() }
+        }
+    }
+}
+fn mo_ptr(va: int) -> int {
+    cur=image+32
+    for i in 0..u32(image+16) {
+        if u32(cur)==25 {
+            base=vos_word(cur+24)
+            size=vos_word(cur+48)
+            if va>=base && va<base+size { return image+vos_word(cur+40)+va-base }
+        }
+        cur+=u32(cur+4)
+    }
+    unsupported()
+    return 0
+}
+fn mo_meta(obj: int) -> int {
+    if u32(obj)!=0xfeedfacf || u32(obj+4)!=0x0100000c || u32(obj+12)!=1 { unsupported() }
+    meta=vos_map(64)
+    sections=vos_map(4096)
+    addresses=vos_map(4096)
+    vos_store(meta,obj) vos_store(meta+16,sections) vos_store(meta+24,addresses)
+    n=0
+    cur=obj+32
+    for i in 0..u32(obj+16) {
+        cmd=u32(cur)
+        if cmd==25 {
+            for j in 0..u32(cur+64) {
+                n+=1
+                vos_store(sections+n*8,cur+72+j*80)
+            }
+        }
+        if cmd==2 {
+            vos_store(meta+32,obj+u32(cur+8))
+            vos_store(meta+40,u32(cur+12))
+            vos_store(meta+48,obj+u32(cur+16))
+        }
+        cur+=u32(cur+4)
+    }
+    vos_store(meta+8,n)
+    return meta
+}
+fn mo_section(meta: int,n: int) -> int => vos_word(vos_word(meta+16)+n*8)
+fn mo_address(meta: int,n: int) -> int => vos_word(vos_word(meta+24)+n*8)
+fn mo_setaddress(meta: int,n: int,va: int) { vos_store(vos_word(meta+24)+n*8,va) }
+fn align_pow(n: int,a: int) -> int => (n+(1<<a)-1)&-(1<<a)
+fn mo_layout(meta: int) {
+    obj=vos_word(meta)
+    for i in 1..vos_word(meta+8)+1 {
+        h=mo_section(meta,i)
+        size=vos_word(h+40)
+        alignment=u32(h+52)
+        flags=u32(h+64)
+        seg: string=cstr(h+16)
+        va=0
+        if seg=="__TEXT" {
+            text_cursor=align_pow(text_cursor,alignment)
+            va=text_cursor
+            text_cursor+=size
+            if text_cursor>payload_va+payload_limit { unsupported() }
+        } else if seg=="__DATA" || seg=="__DATA_CONST" {
+            if (flags&255)==1 {
+                bss_cursor=align_pow(bss_cursor,alignment)
+                va=bss_cursor
+                bss_cursor+=size
+                if bss_cursor>user_globals+global_limit { unsupported() }
+            } else {
+                data_cursor=align_pow(data_cursor,alignment)
+                va=data_cursor
+                data_cursor+=size
+                if data_cursor>object_data+65536 { unsupported() }
+            }
+        } else if seg=="__DWARF" || seg=="__LD" { continue }
+        else { unsupported() }
+        mo_setaddress(meta,i,va)
+        if size!=0 && (flags&255)!=1 {
+            dst=mo_ptr(va)
+            src=obj+u32(h+48)
+            for j in 0..size { vos_put(dst+j,vos_get(src+j)) }
+        }
+    }
+}
+fn mo_sym(meta: int,n: int) -> int => vos_word(meta+32)+n*16
+fn mo_name(meta: int,sym: int) -> string {
+    p=vos_word(meta+48)+u32(sym)
+    if vos_get(p)==95 { p+=1 }
+    return cstr(p)
+}
+fn mo_defined(meta: int,sym: int) -> int {
+    ty=vos_get(sym+4)&14
+    if ty==2 { return vos_word(sym+8) }
+    if ty!=14 { return 0 }
+    n=vos_get(sym+5)
+    if mo_address(meta,n)==0 { return 0 }
+    return mo_address(meta,n)+vos_word(sym+8)-vos_word(mo_section(meta,n)+32)
+}
+fn mo_exports(meta: int) {
+    for i in 0..vos_word(meta+40) {
+        sym=mo_sym(meta,i)
+        if (vos_get(sym+4)&1)!=0 && (vos_get(sym+4)&14)!=0 {
+            va=mo_defined(meta,sym)
+            if va!=0 { symbols[mo_name(meta,sym)]=va }
+        }
+    }
+}
+fn mo_target(meta: int,info: int,kind: int) -> int {
+    n=info&16777215
+    if (info&0x08000000)==0 { return mo_address(meta,n) }
+    sym=mo_sym(meta,n)
+    va=mo_defined(meta,sym)
+    if va!=0 { return va }
+    name: string=mo_name(meta,sym)
+    if has(symbols,name) { return symbols[name] }
+    if kind==2 || kind==3 || kind==4 || kind==5 || kind==6 || kind==0 { return call_dest(name) }
+    unsupported()
+    return 0
+}
+fn signed24(x: int) -> int { if x>=8388608 { return x-16777216 } return x }
+fn mo_fix(p: int,t: int) { push(fix_locations,p) push(fix_targets,t) }
+fn mo_got(t: int) -> int {
+    for i in 0..len(got_targets) { if got_targets[i]==t { return got_slots[i] } }
+    data_cursor=align_pow(data_cursor,3)
+    slot=data_cursor
+    data_cursor+=8
+    if data_cursor>object_data+65536 { unsupported() }
+    push(got_targets,t) push(got_slots,slot) mo_fix(slot,t)
+    return slot
+}
+fn mo_reloc(meta: int) {
+    obj=vos_word(meta)
+    for i in 1..vos_word(meta+8)+1 {
+        h=mo_section(meta,i)
+        base=mo_address(meta,i)
+        if base==0 { continue }
+        addend=0
+        subtract=0
+        for j in 0..u32(h+60) {
+            rel=obj+u32(h+56)+j*8
+            info=u32(rel+4)
+            kind=info>>28
+            if kind==10 { addend=signed24(info&16777215) continue }
+            place=base+u32(rel)
+            patch=mo_ptr(place)
+            ins=u32(patch)
+            target=mo_target(meta,info,kind)
+            if target==0 { unsupported() }
+            if kind==1 { subtract=target continue }
+            if kind==2 {
+                delta=(target+addend-place)/4
+                w32(patch,(ins&0xfc000000)|(delta&0x03ffffff))
+            } else if kind==3 || kind==5 {
+                if kind==5 { target=mo_got(target) }
+                delta=((target+addend)>>12)-(place>>12)
+                w32(patch,(ins&0x9f00001f)|((delta&3)<<29)|(((delta>>2)&524287)<<5))
+            } else if kind==4 || kind==6 {
+                if kind==6 { target=mo_got(target) }
+                low=(target+addend)&4095
+                scale=1
+                if (ins&0x3b000000)==0x39000000 {
+                    scale=1<<(ins>>30)
+                    if (ins&0x04800000)==0x04800000 { scale=16 }
+                }
+                w32(patch,(ins&0xffc003ff)|((low/scale)<<10))
+            } else if kind==0 {
+                if subtract!=0 {
+                    if ((info>>25)&3)==3 { vos_store(patch,vos_word(patch)+target+addend-subtract) }
+                    else { w32(patch,ins+target+addend-subtract) }
+                    subtract=0
+                } else {
+                    if ((info>>25)&3)!=3 { unsupported() }
+                    mo_fix(place,target+addend+vos_word(patch))
+                }
+            } else { unsupported() }
+            addend=0
+        }
+    }
+}
+fn elf_object_link(av: vec) {
+    // argv: --elf-objects runtime.o syscalls.o output user objects...
+    image_base=0x400000
+    paths=vec()
+    push(paths,av[2]) push(paths,av[3])
+    for i in 5..len(av) { push(paths,av[i]) }
+    selected=void_archive_objects(paths as int,0,1)
+    for i in 0..selected { push(object_list,eo_meta(void_archive_object(i))) }
+    cursor=image_base+4096+32
+    if dyn_mode { dyn_plan() cursor+=32 }
+    for i in 0..len(object_list) { cursor=eo_layout(object_list[i],1,cursor) }
+    if dyn_mode {
+        dyn_stubs=align_pow(cursor,4)
+        cursor=dyn_stubs+len(dyn_names)*16
+    }
+    rw=alignpage(cursor)
+    cursor=rw
+    got_count=0
+    for i in 0..len(object_list) {
+        cursor=eo_layout(object_list[i],2,cursor)
+        got_count+=eo_got_count(object_list[i])
+    }
+    elf_got_next=(cursor+7)&-8
+    elf_got_limit=elf_got_next+got_count*8
+    cursor=elf_got_limit
+    if dyn_mode {
+        dyn_slots=(cursor+7)&-8
+        dyn_data=dyn_slots+len(dyn_names)*8
+        cursor=dyn_data+void_elf_dynamic_space(dyn_names as int,dyn_extra)
+    }
+    image_size=cursor-image_base
+    for i in 0..len(object_list) { cursor=eo_layout(object_list[i],3,cursor) }
+    image=vos_map(image_size+16)
+    vos_store(image,0x00010102464c457f)
+    w16(image+16,2) w16(image+18,183) w32(image+20,1)
+    vos_store(image+24,image_base+4096) vos_store(image+32,64)
+    w16(image+52,64) w16(image+54,56) w16(image+56,2)
+    elf_phdr(image+64,5,0,image_base,rw-image_base,rw-image_base)
+    elf_phdr(image+120,6,rw-image_base,rw,image_size-(rw-image_base),cursor-rw)
+    for i in 0..len(object_list) { eo_exports(object_list[i]) }
+    for i in 0..len(object_list) { eo_copy(object_list[i]) }
+    for i in 0..len(object_list) { eo_reloc(object_list[i]) }
+    if !has(symbols,"main") { unsupported() }
+    if dyn_mode {
+        ctx=vos_map(112)
+        vos_store(ctx,image) vos_store(ctx+8,image_base) vos_store(ctx+16,rw)
+        vos_store(ctx+24,image_size) vos_store(ctx+32,cursor) vos_store(ctx+40,dyn_stubs)
+        vos_store(ctx+48,dyn_slots) vos_store(ctx+56,dyn_data)
+        vos_store(ctx+64,dyn_names as int) vos_store(ctx+72,dyn_weak as int)
+        vos_store(ctx+80,dyn_abs as int) vos_store(ctx+88,symbols["main"])
+        void_elf_dynamic_finish(ctx)
+        return 0
+    }
+    w32(image+4096,0xf94003e0) w32(image+4100,0x910023e1)
+    w32(image+4104,0x94000000|(((symbols["main"]-image_base-4104)/4)&0x03ffffff))
+    w32(image+4108,0xd2800ba8) w32(image+4112,0xd4000001) w32(image+4116,0xd4200000)
+}
+fn sign_macho() {
+    cd=signature+be32(signature+16)
+    hash_off=be32(cd+16)
+    count=be32(cd+28)
+    limit=be32(cd+32)
+    page=1<<vos_get(cd+39)
+    for i in 0..count {
+        n=limit-i*page
+        if n>page { n=page }
+        if CC_SHA256(image+i*page,n,cd+hash_off+i*32)==0 { unsupported() }
+    }
+}
+fn save_image(path: string) {
+    fd=vos_open(path,1)
+    written=0
+    while written<image_size { written+=vos_write(fd,image+written,image_size-written) }
+    vos_close(fd)
+    chmod(path,493)
+}
+fn mo_object_link(av: vec) {
+    get_image(av[2] as string)
+    macho_symbols()
+    text_cursor=payload_va+16
+    data_cursor=object_data
+    bss_cursor=user_globals
+    if object_data==0 { unsupported() }
+    selected=void_archive_objects(av as int,4,0)
+    for i in 0..selected {
+        meta=mo_meta(void_archive_object(i))
+        push(object_list,meta)
+        mo_layout(meta)
+    }
+    for i in 0..len(object_list) { mo_exports(object_list[i]) }
+    program=symbols["main"]
+    if program==payload_va { unsupported() }
+    import_base=align_pow(text_cursor,4)
+    pos=import_base-payload_va
+    pass=2
+    for i in 0..len(object_list) { mo_reloc(object_list[i]) }
+    link_imports()
+    pos=align_pow(pos,2)
+    init=here()
+    for i in 0..len(fix_locations) {
+        addr(16,fix_targets[i]) addr(17,fix_locations[i]) str64(16,17,0)
+    }
+    branch(program,0)
+    w32(payload,0x14000000|(((init-payload_va)/4)&0x03ffffff))
+    if pos>payload_limit { unsupported() }
+    patch_thread_stubs()
+    sign_macho()
+    save_image(av[3] as string)
+}
+fn object_assemble(av: vec) {
+    obj_active=1
+    payload_va=0x100000
+    user_globals=0x200000000
+    input: string=read_file("/dev/stdin")
+    lines=fast_split_lines(input)
+    labels=vos_map(65536)
+    pass=1 pos=0
+    for i in 0..len(lines) { line(lines[i] as string) }
+    payload=vos_map(pos+16)
+    pass=2 pos=0
+    for i in 0..len(lines) { line(lines[i] as string) }
+    ctx=vos_map(64)
+    vos_store(ctx,payload) vos_store(ctx+8,pos) vos_store(ctx+16,global_requested)
+    vos_store(ctx+24,obj_defs as int) vos_store(ctx+32,obj_rels as int)
+    vos_store(ctx+40,(av[2] as string)=="elf")
+    void_object_write(ctx,av[3] as string)
+}
+// State frontend's generated schema is emitted by the checked parser.
+// Serialize it as a small independent object consumed by the prelinked entry.
+fn state_config_object(av: vec) {
+    lines=fast_split_lines(read_file(av[4] as string))
+    fields=0 collecting=0 words=vec()
+    for i in 0..len(lines) {
+        text: string=lines[i] as string
+        if fields==0 && len(text)>8 && text[0..8]=="mov w1,#" { fields=parse_int(text[8..len(text)]) }
+        if text=="Lvs_queries:" { collecting=1 continue }
+        if collecting {
+            if len(text)>6 && text[0..6]==".long " { push(words,parse_int(text[6..len(text)])) }
+            else if text==".text" { break }
+        }
+    }
+    data=vos_map(16+len(words)*4+16)
+    w32(data,fields) w32(data+4,len(words)/5)
+    w32(data+8,192+131072+4*131072*fields+1593344)
+    for i in 0..len(words) { w32(data+16+i*4,words[i]) }
+    defs=vec() rels=vec()
+    push(defs,"void_state_config") push(defs,0)
+    ctx=vos_map(64)
+    vos_store(ctx,data) vos_store(ctx+8,16+len(words)*4)
+    vos_store(ctx+24,defs as int) vos_store(ctx+32,rels as int)
+    vos_store(ctx+40,(av[2] as string)=="elf")
+    void_object_write(ctx,av[3] as string)
+}
+fn shared_assemble(av: vec,is_elf: int) {
+    obj_active=1
+    payload_va=0x100000
+    user_globals=0x200000000
+    input: string=read_file("/dev/stdin")
+    lines=fast_split_lines(input)
+    labels=vos_map(65536)
+    pass=1 pos=0
+    for i in 0..len(lines) { line(lines[i] as string) }
+    payload=vos_map(pos+16)
+    pass=2 pos=0
+    for i in 0..len(lines) { line(lines[i] as string) }
+    ctx=vos_map(64)
+    if is_elf {
+        needed=vec()
+        for i in 4..len(av) { push(needed,av[i] as string) }
+        if len(needed)==0 { push(needed,"libc.so.6") }
+        vos_store(ctx,payload) vos_store(ctx+8,pos)
+        vos_store(ctx+16,obj_defs as int) vos_store(ctx+24,needed as int)
+        vos_store(ctx+32,(av[2] as string) as int)
+        vos_store(ctx+56,obj_rels as int)
+        void_elf_shared_write(ctx,av[3] as string)
+        img=vos_word(ctx+40) total=vos_word(ctx+48)
+        fd=vos_open(av[3] as string,1) sent=0
+        while sent<total { sent+=vos_write(fd,img+sent,total-sent) }
+        vos_close(fd)
+        chmod(av[3] as string,493)
+    } else {
+        vos_store(ctx,payload) vos_store(ctx+8,pos) vos_store(ctx+16,global_requested)
+        vos_store(ctx+24,obj_defs as int) vos_store(ctx+32,obj_rels as int)
+        void_macho_dylib_write(ctx,av[2] as string,av[3] as string)
+        chmod(av[3] as string,493)
+    }
+}
+fn reloc_merge_cmd(av: vec) {
+    fmt: int=(av[2] as string)=="elf"
+    objs=vec()
+    for i in 4..len(av) { push(objs,loadobject(av[i] as string)) }
+    void_reloc_merge(objs as int,fmt,av[3] as string)
+}
+arguments=args()
+if (arguments[1] as string)=="--raw-elf-executable" { void_raw_elf_executable(arguments[2] as string,arguments[3] as string) chmod(arguments[3] as string,493) exit(0) }
+if (arguments[1] as string)=="--state-config" { state_config_object(arguments) exit(0) }
+if (arguments[1] as string)=="--raw-object" { void_raw_object(arguments[4] as string,arguments[5] as string,arguments[6] as string,arguments[3] as string,(arguments[2] as string)=="elf") exit(0) }
+symbol_arena=vos_map(131072)
+if (arguments[1] as string)=="--object" { object_assemble(arguments) exit(0) }
+if (arguments[1] as string)=="--elf-shared" { shared_assemble(arguments,1) exit(0) }
+if (arguments[1] as string)=="--macho-dylib" { shared_assemble(arguments,0) exit(0) }
+if (arguments[1] as string)=="--reloc-merge" { reloc_merge_cmd(arguments) exit(0) }
+if (arguments[1] as string)=="--macho-objects" || (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--archive" || (arguments[1] as string)=="--elf-dynamic" { void_archive_init() }
+if (arguments[1] as string)=="--archive" { void_archive_write(arguments as int,4,(arguments[2] as string)=="elf",arguments[3] as string) exit(0) }
+if (arguments[1] as string)=="--macho-objects" { mo_object_link(arguments) exit(0) }
+if (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--elf-dynamic" { dyn_mode=(arguments[1] as string)=="--elf-dynamic" elf_object_link(arguments) save_image(arguments[4] as string) exit(0) }
+input=read_file("/dev/stdin")
+elf: int = (arguments[1] as string)=="--elf"
+elfmode=elf
+if elf {
+    // First determine actual program size before assigning the static image.
+    image_base=0x400000
+    payload_va=image_base+4096+32
+} else {
+    get_image(arguments[1] as string)
+    macho_symbols()
+}
+lines=fast_split_lines(input)
+labels=vos_map(65536)
+pass=1
+pos=4
+for i in 0..len(lines) { line(lines[i] as string) }
+if elf {
+    payload_limit=align4(pos)
+    global_limit=alignpage(global_requested)
+    if global_limit<4096 { global_limit=4096 }
+    entry=symbols["main"]
+    elf_image(loadobject(arguments[2] as string),loadobject(arguments[3] as string))
+    symbols["main"]=entry
+} else if pos>payload_limit { unsupported() }
+import_base=payload_va+((pos+15)&-16)
+pass=2
+pos=0
+branch(dest("main"),0)
+for i in 0..len(lines) { line(lines[i] as string) }
+if elf { save_image(arguments[4] as string) }
+else { link_imports() if pos>payload_limit { unsupported() } patch_thread_stubs() sign_macho() save_image(arguments[2] as string) }
+// @end03

@@ -1,0 +1,87 @@
+// U6: Platform ABI Lowering Specification across all 5 ABIs:
+//   ABI_WIN32 (1), ABI_WIN64 (2), ABI_SYSV_AMD64 (3),
+//   ABI_AAPCS64_LINUX (4), ABI_DARWIN_ARM64 (5).
+import "spec.void"
+
+pub fn PASS_REG() -> int => 1
+pub fn PASS_STACK() -> int => 2
+pub fn PASS_INDIRECT() -> int => 3
+
+pub fn RET_REG() -> int => 1
+pub fn RET_REG_PAIR() -> int => 2
+pub fn RET_SRET() -> int => 3
+
+pub struct ArgLoc {
+    kind: int,
+    reg_index: int,
+    stack_offset: int,
+}
+
+// Classify scalar parameter `idx` (is_fp: 0=int/ptr, 1=f64) for `target_id`.
+// Win64 uses positional slot sharing (arg N takes RCX/XMM0..R9/XMM3);
+// SysV AMD64 and AAPCS64 track integer and FP register counters independently.
+pub fn abi_classify_arg(target_id: int, idx: int, int_used: int, fp_used: int, is_fp: int) -> ArgLoc {
+    s: TargetSpec = target_spec(target_id)
+    if s.abi == ABI_WIN32() {
+        return ArgLoc { kind: PASS_STACK(), reg_index: -1, stack_offset: idx * 4 }
+    }
+    if s.abi == ABI_WIN64() {
+        if idx < 4 {
+            return ArgLoc { kind: PASS_REG(), reg_index: idx, stack_offset: idx * 8 }
+        }
+        return ArgLoc { kind: PASS_STACK(), reg_index: -1, stack_offset: idx * 8 }
+    }
+    if is_fp == 1 {
+        if fp_used < s.fp_arg_regs {
+            return ArgLoc { kind: PASS_REG(), reg_index: fp_used, stack_offset: 0 }
+        }
+        return ArgLoc { kind: PASS_STACK(), reg_index: -1, stack_offset: (fp_used - s.fp_arg_regs) * 8 }
+    }
+    if int_used < s.int_arg_regs {
+        return ArgLoc { kind: PASS_REG(), reg_index: int_used, stack_offset: 0 }
+    }
+    return ArgLoc { kind: PASS_STACK(), reg_index: -1, stack_offset: (int_used - s.int_arg_regs) * 8 }
+}
+
+// Classify aggregate (struct) return by byte size according to each platform ABI.
+pub fn abi_classify_struct_return(target_id: int, bytes: int) -> int {
+    s: TargetSpec = target_spec(target_id)
+    if s.abi == ABI_WIN32() {
+        if bytes <= 4 { return RET_REG() }
+        if bytes <= 8 { return RET_REG_PAIR() }
+        return RET_SRET()
+    }
+    if s.abi == ABI_WIN64() {
+        if bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8 { return RET_REG() }
+        return RET_SRET()
+    }
+    // SysV AMD64 & AAPCS64/Darwin ARM64 return <=16B aggregates in register pair.
+    if bytes <= 8 { return RET_REG() }
+    if bytes <= 16 { return RET_REG_PAIR() }
+    return RET_SRET()
+}
+
+// Classify aggregate parameter passing (by value in regs vs indirect pointer).
+pub fn abi_classify_struct_arg(target_id: int, bytes: int) -> int {
+    s: TargetSpec = target_spec(target_id)
+    if s.abi == ABI_WIN32() { return PASS_STACK() }
+    if s.abi == ABI_WIN64() {
+        if bytes == 1 || bytes == 2 || bytes == 4 || bytes == 8 { return PASS_REG() }
+        return PASS_INDIRECT()
+    }
+    if bytes <= 16 { return PASS_REG() }
+    if s.arch == ARCH_AARCH64() { return PASS_INDIRECT() }
+    return PASS_STACK()
+}
+
+// Varargs ABI requirements:
+// - SysV AMD64 requires AL = number of XMM vector args.
+// - Darwin ARM64 passes all variadic arguments on the stack.
+// - Win64 mirrors FP variadic args in matching integer GPRs (RDX/R8/R9).
+pub fn abi_varargs_mode(target_id: int) -> int {
+    s: TargetSpec = target_spec(target_id)
+    if s.abi == ABI_SYSV_AMD64() { return 1 }
+    if s.abi == ABI_DARWIN_ARM64() { return 2 }
+    if s.abi == ABI_WIN64() { return 3 }
+    return 0
+}

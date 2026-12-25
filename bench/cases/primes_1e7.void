@@ -1,0 +1,20 @@
+limit: int = 10000000
+marked: vec = vec(limit + 1)
+for i in 0..(limit+1) { push(marked, 0) }
+p: int = 2
+while p * p <= limit {
+    if marked[p] == 0 {
+        k: int = p * p
+        while k <= limit {
+            marked[k] = 1
+            k += p
+        }
+    }
+    p += 1
+}
+count: int = 0
+for i in 2..(limit+1) {
+    if marked[i] == 0 { count += 1 }
+}
+print(count)
+free(marked)

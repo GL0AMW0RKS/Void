@@ -1,0 +1,27 @@
+// @void03
+// AAPCS64 register classes: preserved homes and volatile SSA intervals.
+fn lin_a64_reg(n) {
+    if n==1 { return "x19" }
+    if n==2 { return "x20" }
+    if n==3 { return "x21" }
+    if n==4 { return "x22" }
+    if n==5 { return "x23" }
+    if n==6 { return "x24" }
+    if n==7 { return "x25" }
+    if n==8 { return "x26" }
+    if n==9 { return "x27" }
+    if n==10 { return "x28" }
+    if n==11 { return "x9" }
+    if n==12 { return "x10" }
+    if n==13 { return "x11" }
+    if n==14 { return "x12" }
+    if n==15 { return "x13" }
+    if n==16 { return "x14" }
+    return "x15"
+}
+fn lin_a64_tmp(n) {
+    if n==0 { return "x0" }
+    if n==1 { return "x1" }
+    return "x2"
+}
+// @end03

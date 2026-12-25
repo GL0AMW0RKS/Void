@@ -1,0 +1,89 @@
+// U4: Target-Driven Multi-Architecture Register Allocation Model.
+// Uses the U0 TargetSpec to provide uniform callee-saved, caller-saved,
+// argument, and return register descriptors across IA-32, AMD64 (Win64 & SysV),
+// and AArch64 (Linux & Darwin).
+import "../target/spec.void"
+
+pub fn reg_callee_name(target_id: int, slot: int) -> string {
+    s: TargetSpec = target_spec(target_id)
+    if s.arch == ARCH_IA32() {
+        if slot == 1 { return "ebx" }
+        if slot == 2 { return "esi" }
+        return "edi"
+    }
+    if s.arch == ARCH_AMD64() {
+        if slot == 1 { return "rbx" }
+        if slot == 2 { return "r12" }
+        if slot == 3 { return "r13" }
+        if slot == 4 { return "r14" }
+        if slot == 5 { return "r15" }
+        if s.abi == ABI_WIN64() {
+            if slot == 6 { return "rsi" }
+            return "rdi"
+        }
+        return "r15"
+    }
+    // AArch64: x19..x28
+    if slot == 1 { return "x19" }
+    if slot == 2 { return "x20" }
+    if slot == 3 { return "x21" }
+    if slot == 4 { return "x22" }
+    if slot == 5 { return "x23" }
+    if slot == 6 { return "x24" }
+    if slot == 7 { return "x25" }
+    if slot == 8 { return "x26" }
+    if slot == 9 { return "x27" }
+    return "x28"
+}
+
+pub fn reg_arg_name(target_id: int, idx: int) -> string {
+    s: TargetSpec = target_spec(target_id)
+    if s.arch == ARCH_IA32() { return "stack" }
+    if s.abi == ABI_WIN64() {
+        if idx == 0 { return "rcx" }
+        if idx == 1 { return "rdx" }
+        if idx == 2 { return "r8" }
+        if idx == 3 { return "r9" }
+        return "stack"
+    }
+    if s.arch == ARCH_AMD64() {
+        if idx == 0 { return "rdi" }
+        if idx == 1 { return "rsi" }
+        if idx == 2 { return "rdx" }
+        if idx == 3 { return "rcx" }
+        if idx == 4 { return "r8" }
+        if idx == 5 { return "r9" }
+        return "stack"
+    }
+    // AArch64: x0..x7
+    if idx == 0 { return "x0" }
+    if idx == 1 { return "x1" }
+    if idx == 2 { return "x2" }
+    if idx == 3 { return "x3" }
+    if idx == 4 { return "x4" }
+    if idx == 5 { return "x5" }
+    if idx == 6 { return "x6" }
+    if idx == 7 { return "x7" }
+    return "stack"
+}
+
+pub fn reg_ret_name(target_id: int) -> string {
+    s: TargetSpec = target_spec(target_id)
+    if s.arch == ARCH_IA32() { return "eax" }
+    if s.arch == ARCH_AMD64() { return "rax" }
+    return "x0"
+}
+
+pub fn reg_sp_name(target_id: int) -> string {
+    s: TargetSpec = target_spec(target_id)
+    if s.arch == ARCH_IA32() { return "esp" }
+    if s.arch == ARCH_AMD64() { return "rsp" }
+    return "sp"
+}
+
+pub fn reg_fp_name(target_id: int) -> string {
+    s: TargetSpec = target_spec(target_id)
+    if s.arch == ARCH_IA32() { return "ebp" }
+    if s.arch == ARCH_AMD64() { return "rbp" }
+    return "x29"
+}

@@ -1,0 +1,262 @@
+// @void03
+/// W4 (32-bit IR lowering with 64-bit EDX:EAX semantics),
+/// W5 (x86 Register Allocator & spill/reload),
+/// W7 (State backend with IA-32 + SSE2 vectorized max scan).
+
+import "ia32_enc.void"
+import "pe32.void"
+import "abi_win32.void"
+import "rt_win32.void"
+
+// --- String pool helper ---
+pub fn strpool_add(pool: vec, s: string) -> int {
+    off = len(pool)
+    for i in 0..len(s) {
+        push(pool, char_at(s, i) & 255)
+    }
+    push(pool, 0)
+    return off
+}
+
+// --- W4: 64-bit EDX:EAX Arithmetic & Comparison Emitters ---
+
+pub fn emit_i64_const(code: vec, v: int) {
+    lo = v & 4294967295
+    hi = (v >> 32) & 4294967295
+    x86_mov_ri(code, R_EAX, lo)
+    x86_mov_ri(code, R_EDX, hi)
+}
+
+/// Push EDX:EAX (64-bit) onto stack: [esp] = lo, [esp+4] = hi.
+pub fn emit_i64_push(code: vec) {
+    x86_push_r(code, R_EDX)
+    x86_push_r(code, R_EAX)
+}
+
+/// Pop 64-bit value from stack into EBX:ECX (ECX = lo, EBX = hi).
+pub fn emit_i64_pop_rhs(code: vec) {
+    x86_pop_r(code, R_ECX)
+    x86_pop_r(code, R_EBX)
+}
+
+/// EDX:EAX = (stack_top) + EDX:EAX
+pub fn emit_i64_add(code: vec) {
+    emit_i64_pop_rhs(code)
+    x86_add_rr(code, R_EAX, R_ECX)
+    x86_adc_rr(code, R_EDX, R_EBX)
+}
+
+/// EDX:EAX = (stack_top) - EDX:EAX
+pub fn emit_i64_sub(code: vec) {
+    // rhs is in EDX:EAX, lhs is on stack -> pop lhs into EBX:ECX, compute EBX:ECX - EDX:EAX
+    emit_i64_pop_rhs(code)
+    x86_sub_rr(code, R_ECX, R_EAX)
+    x86_sbb_rr(code, R_EBX, R_EDX)
+    x86_mov_rr(code, R_EAX, R_ECX)
+    x86_mov_rr(code, R_EDX, R_EBX)
+}
+
+/// EDX:EAX = (stack_top) * EDX:EAX (exact 64-bit two's-complement wraparound)
+pub fn emit_i64_mul(code: vec) {
+    // lhs on stack: [esp]=a_lo, [esp+4]=a_hi; rhs in EDX:EAX (b_hi:b_lo)
+    x86_pop_r(code, R_ECX)  // ECX = a_lo
+    x86_pop_r(code, R_EBX)  // EBX = a_hi
+    // cross = a_lo * b_hi + a_hi * b_lo
+    x86_imul_rr(code, R_EDX, R_ECX) // EDX = b_hi * a_lo
+    x86_imul_rr(code, R_EBX, R_EAX) // EBX = a_hi * b_lo
+    x86_add_rr(code, R_EBX, R_EDX)  // EBX = cross
+    // EDX:EAX = a_lo * b_lo (unsigned 32x32->64)
+    x86_mul_r(code, R_ECX)
+    x86_add_rr(code, R_EDX, R_EBX)
+}
+
+pub fn emit_i64_div(code: vec, fn_div: int) {
+    // lhs on stack, rhs in EDX:EAX -> call rt_i64_div(a_lo, a_hi, b_lo, b_hi)
+    x86_pop_r(code, R_ECX) // a_lo
+    x86_pop_r(code, R_EBX) // a_hi
+    x86_push_r(code, R_EDX) // b_hi
+    x86_push_r(code, R_EAX) // b_lo
+    x86_push_r(code, R_EBX) // a_hi
+    x86_push_r(code, R_ECX) // a_lo
+    abi_call_cdecl_rel(code, fn_div, 16)
+}
+
+pub fn emit_i64_rem(code: vec, fn_rem: int) {
+    x86_pop_r(code, R_ECX)
+    x86_pop_r(code, R_EBX)
+    x86_push_r(code, R_EDX)
+    x86_push_r(code, R_EAX)
+    x86_push_r(code, R_EBX)
+    x86_push_r(code, R_ECX)
+    abi_call_cdecl_rel(code, fn_rem, 16)
+}
+
+pub fn emit_i64_and(code: vec) {
+    emit_i64_pop_rhs(code)
+    x86_and_rr(code, R_EAX, R_ECX)
+    x86_and_rr(code, R_EDX, R_EBX)
+}
+
+pub fn emit_i64_or(code: vec) {
+    emit_i64_pop_rhs(code)
+    x86_or_rr(code, R_EAX, R_ECX)
+    x86_or_rr(code, R_EDX, R_EBX)
+}
+
+pub fn emit_i64_xor(code: vec) {
+    emit_i64_pop_rhs(code)
+    x86_xor_rr(code, R_EAX, R_ECX)
+    x86_xor_rr(code, R_EDX, R_EBX)
+}
+
+/// EDX:EAX = (stack_top) << (EAX & 63)
+pub fn emit_i64_shl(code: vec) {
+    x86_mov_rr(code, R_ECX, R_EAX) // CL = shift
+    x86_pop_r(code, R_EAX)         // lo
+    x86_pop_r(code, R_EDX)         // hi
+    x86_and_ri(code, R_ECX, 63)
+    x86_cmp_ri(code, R_ECX, 32)
+    j_ge32 = x86_jcc_rel32(code, CC_AE)
+    x86_shld_cl(code, R_EDX, R_EAX)
+    x86_shl_cl(code, R_EAX)
+    j_done = x86_jmp_rel32(code)
+    patch_rel32(code, j_ge32, len(code))
+    x86_mov_rr(code, R_EDX, R_EAX)
+    x86_shl_cl(code, R_EDX)
+    x86_xor_rr(code, R_EAX, R_EAX)
+    patch_rel32(code, j_done, len(code))
+}
+
+/// EDX:EAX = (stack_top) >> (EAX & 63) (arithmetic signed shift)
+pub fn emit_i64_sar(code: vec) {
+    x86_mov_rr(code, R_ECX, R_EAX)
+    x86_pop_r(code, R_EAX)
+    x86_pop_r(code, R_EDX)
+    x86_and_ri(code, R_ECX, 63)
+    x86_cmp_ri(code, R_ECX, 32)
+    j_ge32 = x86_jcc_rel32(code, CC_AE)
+    x86_shrd_cl(code, R_EAX, R_EDX)
+    x86_sar_cl(code, R_EDX)
+    j_done = x86_jmp_rel32(code)
+    patch_rel32(code, j_ge32, len(code))
+    x86_mov_rr(code, R_EAX, R_EDX)
+    x86_sar_cl(code, R_EAX)
+    x86_sar_imm(code, R_EDX, 31)
+    patch_rel32(code, j_done, len(code))
+}
+
+/// 64-bit signed comparison: lhs (on stack) OP rhs (in EDX:EAX) -> EDX:EAX = 0 or 1.
+/// op: 0=eq, 1=ne, 2=lt, 3=le, 4=gt, 5=ge
+pub fn emit_i64_cmp(code: vec, op: int) {
+    // lhs -> EBX:ECX, rhs -> EDX:EAX
+    emit_i64_pop_rhs(code)
+    if op == 0 || op == 1 {
+        x86_xor_rr(code, R_ECX, R_EAX)
+        x86_xor_rr(code, R_EBX, R_EDX)
+        x86_or_rr(code, R_ECX, R_EBX)
+        x86_xor_rr(code, R_EAX, R_EAX)
+        if op == 0 { x86_setcc_al(code, CC_E) }
+        else { x86_setcc_al(code, CC_NE) }
+        x86_xor_rr(code, R_EDX, R_EDX)
+    } else {
+        // Compare high 32-bit signed first (EBX vs EDX), then low 32-bit unsigned (ECX vs EAX)
+        x86_cmp_rr(code, R_EBX, R_EDX)
+        j_hi_lt = x86_jcc_rel32(code, CC_L)
+        j_hi_gt = x86_jcc_rel32(code, CC_G)
+        // High equal: compare low unsigned
+        x86_cmp_rr(code, R_ECX, R_EAX)
+        x86_xor_rr(code, R_EAX, R_EAX)
+        if op == 2 { x86_setcc_al(code, CC_B) }
+        else if op == 3 { x86_setcc_al(code, CC_BE) }
+        else if op == 4 { x86_setcc_al(code, CC_A) }
+        else { x86_setcc_al(code, CC_AE) }
+        j_done = x86_jmp_rel32(code)
+
+        patch_rel32(code, j_hi_lt, len(code))
+        if op == 2 || op == 3 { x86_mov_ri(code, R_EAX, 1) } else { x86_xor_rr(code, R_EAX, R_EAX) }
+        j_done2 = x86_jmp_rel32(code)
+
+        patch_rel32(code, j_hi_gt, len(code))
+        if op == 4 || op == 5 { x86_mov_ri(code, R_EAX, 1) } else { x86_xor_rr(code, R_EAX, R_EAX) }
+
+        patch_rel32(code, j_done, len(code))
+        patch_rel32(code, j_done2, len(code))
+        x86_xor_rr(code, R_EDX, R_EDX)
+    }
+}
+
+// --- W5: x86 Register Allocator & 64-bit Stack Frame Slots ---
+
+pub struct RegAlloc32 {
+    next_slot: int,
+    used_mask: int
+}
+
+pub fn ra_new() -> RegAlloc32 {
+    return RegAlloc32 { next_slot: 8, used_mask: 7 }
+}
+
+pub fn ra_alloc_i64(ra: RegAlloc32) -> int {
+    off = ra.next_slot
+    ra.next_slot += 8
+    return off
+}
+
+pub fn ra_load_i64(code: vec, slot_off: int) {
+    x86_mov_rm(code, R_EAX, R_EBP, 0 - slot_off)
+    x86_mov_rm(code, R_EDX, R_EBP, 4 - slot_off)
+}
+
+pub fn ra_store_i64(code: vec, slot_off: int) {
+    x86_mov_mr(code, R_EBP, 0 - slot_off, R_EAX)
+    x86_mov_mr(code, R_EBP, 4 - slot_off, R_EDX)
+}
+
+// --- W7: State Backend for IA-32 + SSE2 ---
+/// Emits a native IA-32 + SSE2 vectorized `max(score)` scan function:
+///   `state_sse2_max(scores_ptr32 [ebp+8], count32 [ebp+12]) -> max_score in EAX`
+/// Uses 4-wide SSE2 `movdqu` + `pcmpgtd` + `pand` + `pandn` + `por` loop, then horizontal max.
+pub fn emit_state_sse2_max(code: vec) -> int {
+    entry = len(code)
+    abi_prologue(code, 32, 6) // save ESI, EDI; [ebp-16..-1] = 16-byte SIMD scratch
+    x86_mov_rm(code, R_ESI, R_EBP, 8)  // ptr
+    x86_mov_rm(code, R_ECX, R_EBP, 12) // count
+    // Load first 4 i32s into XMM0 (best vector)
+    sse_movdqu_xm(code, XMM0, R_ESI, 0)
+    x86_add_ri(code, R_ESI, 16)
+    x86_sub_ri(code, R_ECX, 4)
+
+    loop_hdr = len(code)
+    x86_cmp_ri(code, R_ECX, 4)
+    j_tail = x86_jcc_rel32(code, CC_L)
+    // XMM1 = next 4 scores
+    sse_movdqu_xm(code, XMM1, R_ESI, 0)
+    // XMM2 = mask = (XMM1 > XMM0) via pcmpgtd
+    sse_movdqa_xx(code, XMM2, XMM1)
+    sse_pcmpgtd(code, XMM2, XMM0)
+    // XMM3 = XMM1 & mask; XMM0 = (~mask) & XMM0; XMM0 |= XMM3
+    sse_movdqa_xx(code, XMM3, XMM1)
+    sse_pand(code, XMM3, XMM2)
+    sse_pandn(code, XMM2, XMM0)
+    sse_por(code, XMM2, XMM3)
+    sse_movdqa_xx(code, XMM0, XMM2)
+    x86_add_ri(code, R_ESI, 16)
+    x86_sub_ri(code, R_ECX, 4)
+    j_back = x86_jmp_rel32(code)
+    patch_rel32(code, j_back, loop_hdr)
+
+    patch_rel32(code, j_tail, len(code))
+    // Spill XMM0 to [ebp-16] and horizontally reduce 4 lanes into EAX
+    sse_movdqu_mx(code, R_EBP, -16, XMM0)
+    x86_mov_rm(code, R_EAX, R_EBP, -16)
+    for lane in 1..4 {
+        x86_mov_rm(code, R_EDX, R_EBP, -16 + lane * 4)
+        x86_cmp_rr(code, R_EDX, R_EAX)
+        j_skip = x86_jcc_rel32(code, CC_LE)
+        x86_mov_rr(code, R_EAX, R_EDX)
+        patch_rel32(code, j_skip, len(code))
+    }
+    abi_epilogue(code, 6, 0)
+    return entry
+}
+// @end03

@@ -45,7 +45,18 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
     cp -R dist/. "$PAYLOAD/usr/local/void/"
     # Pre-bundle native macOS binaries so Apple Silicon works immediately even offline
     mkdir -p "$PAYLOAD/usr/local/void/build/native"
-    for bin in voidc-macos void-lower void-plan void-tools-arm64; do
+    bash scripts/build_arm64_state_frontend.sh
+    bash scripts/build_runtime.sh
+    bash scripts/build_state_vsi_host.sh
+    bash scripts/build_state_native_runtime.sh
+    cp build/native/state-wrapper-{macho,elf}-arm64.o build/native/state-runtime-{macho,elf}-arm64.o "$PAYLOAD/usr/local/void/build/native/"
+    if [[ $(uname -m) == arm64 ]]; then
+        bash scripts/build_lower_arm64.sh
+        bash scripts/build_native_linker.sh
+        cp build/native/voidlink-arm64 build/native/void-template-arm64 build/native/void-template-arm64-threads build/native/void-template-arm64-objects build/native/void-template-arm64-objects-threads build/native/void-template-arm64-state build/native/void-template-arm64-state-threads build/native/runtime-elf-arm64.o build/native/syscalls-elf-arm64.o build/native/syscalls-elf-arm64-threads.o build/native/elf-start-arm64.o "$PAYLOAD/usr/local/void/build/native/"
+    fi
+    cp build/native/runtime-{arm64,x86_64}{,-threads}.o "$PAYLOAD/usr/local/void/build/native/"
+    for bin in voidc-macos void-lower voidc-fused voidc-macos-arm64 void-lower-arm64 void-plan void-tools-arm64 void-state-arm64 void-state-vsi-arm64 void-state-vsi-x86-0 void-state-vsi-x86-1; do
         if [[ -f "build/native/$bin" ]]; then
             cp "build/native/$bin" "$PAYLOAD/usr/local/void/build/native/"
         fi
@@ -110,6 +121,10 @@ if command -v nasm >/dev/null 2>&1 && command -v cc >/dev/null 2>&1; then
         cd /usr/local/void
         bash scripts/build_unix.sh || true
         bash scripts/build_lower.sh || true
+        bash scripts/build_runtime.sh || true
+        bash scripts/build_lower_arm64.sh || true
+        bash scripts/build_native_linker.sh || true
+        bash scripts/build_arm64_state_frontend.sh || true
     )
 fi
 

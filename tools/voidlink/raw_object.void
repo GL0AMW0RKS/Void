@@ -1,0 +1,162 @@
+// @void03
+// Native serialization of the historical raw State text-object ABI.
+// Preserve the ELF/Mach-O section, symbol and relocation layout used by the
+// original NASM data serializer, including exact export sizes.
+extern fn vos_map(n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int,v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int,v: int) -> int
+extern fn vos_open(path: string,mode: int) -> int
+extern fn vos_read(fd: int,p: int,n: int) -> int
+extern fn vos_write(fd: int,p: int,n: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn lseek(fd: int,off: int,whence: int) -> int
+fn ro16(p: int,v: int) { for i in 0..2 { vos_put(p+i,(v>>(i*8))&255) } }
+fn ro32(p: int,v: int) { for i in 0..4 { vos_put(p+i,(v>>(i*8))&255) } }
+fn rostr(p: int,s: string) { for i in 0..len(s) { vos_put(p+i,char_at(s,i)) } }
+fn rocopy(d: int,s: int,n: int) { for i in 0..n { vos_put(d+i,vos_get(s+i)) } }
+fn ro8(n: int) -> int => (n+7)&-8
+fn ro4(n: int) -> int => (n+3)&-4
+fn ro_num(s: string) -> int {
+    n=0
+    for i in 0..len(s) { n=n*10+char_at(s,i)-48 }
+    return n
+}
+fn ro_tokens(s: string) -> vec {
+    words=vec() i=0
+    while i<len(s) {
+        while i<len(s) && char_at(s,i)<=32 { i+=1 }
+        if i==len(s) { break }
+        start=i
+        while i<len(s) && char_at(s,i)>32 { i+=1 }
+        push(words,s[start..i])
+    }
+    return words
+}
+fn ro_sh(p: int,name: int,ty: int,flags: int,off: int,n: int,link: int,info: int,al: int,ent: int) {
+    ro32(p,name) ro32(p+4,ty) vos_store(p+8,flags)
+    vos_store(p+24,off) vos_store(p+32,n) ro32(p+40,link) ro32(p+44,info)
+    vos_store(p+48,al) vos_store(p+56,ent)
+}
+fn ro_save(buf: int,n: int,out: string) {
+    fd=vos_open(out,1) done=0
+    while done<n { done+=vos_write(fd,buf+done,n-done) }
+    vos_close(fd)
+}
+pub fn void_raw_object(raw: string,manifest: string,relocs: string,out: string,fmt: int) -> int {
+    fd=vos_open(raw,0)
+    size=lseek(fd,0,2) lseek(fd,0,0)
+    payload=vos_map(size+16)
+    done=0
+    while done<size { done+=vos_read(fd,payload+done,size-done) }
+    vos_close(fd)
+    syms=ro_tokens(read_file(manifest))
+    rels=ro_tokens(read_file(relocs))
+    ns=len(syms)/3 nr=len(rels)/5
+    ne=0 strsize=1
+    for i in 0..ns {
+        strsize+=len(syms[i*3] as string)+1
+        if ro_num(syms[i*3+2] as string)>0 { ne+=1 }
+    }
+    if fmt {
+        textoff=64 reloff=ro8(textoff+size)
+        symoff=ro8(reloff+nr*24) stroff=symoff+(ns+2)*24
+        shstr=stroff+strsize shtab=ro8(shstr+60) total=shtab+7*64
+        img=vos_map(total+16)
+        vos_store(img,0x00010102464c457f)
+        ro16(img+16,1) ro16(img+18,183) ro32(img+20,1)
+        vos_store(img+40,shtab) ro16(img+52,64) ro16(img+58,64) ro16(img+60,7) ro16(img+62,5)
+        rocopy(img+textoff,payload,size)
+        for i in 0..nr {
+            p=img+reloff+i*24
+            vos_store(p,ro_num(rels[i*5] as string))
+            vos_store(p+8,((ro_num(rels[i*5+1] as string)+2)<<32)|ro_num(rels[i*5+2] as string))
+        }
+        vos_put(img+symoff+24+4,3) ro16(img+symoff+24+6,1)
+        off=1
+        for i in 0..ns {
+            p=img+symoff+(i+2)*24
+            name: string=syms[i*3] as string
+            ro32(p,off)
+            if i<ne {
+                vos_put(p+4,18) ro16(p+6,1)
+                vos_store(p+8,ro_num(syms[i*3+1] as string))
+                vos_store(p+16,ro_num(syms[i*3+2] as string))
+            } else { vos_put(p+4,16) }
+            rostr(img+stroff+off,name) off+=len(name)+1
+        }
+        rostr(img+shstr+1,".text") rostr(img+shstr+7,".rela.text")
+        rostr(img+shstr+18,".symtab") rostr(img+shstr+26,".strtab")
+        rostr(img+shstr+34,".shstrtab") rostr(img+shstr+44,".note.GNU-stack")
+        ro_sh(img+shtab+64,1,1,6,textoff,size,0,0,4,0)
+        ro_sh(img+shtab+128,7,4,64,reloff,nr*24,3,1,8,24)
+        ro_sh(img+shtab+192,18,2,0,symoff,(ns+2)*24,4,2,8,24)
+        ro_sh(img+shtab+256,26,3,0,stroff,strsize,0,0,1,0)
+        ro_sh(img+shtab+320,34,3,0,shstr,60,0,0,1,0)
+        ro_sh(img+shtab+384,44,1,0,shstr+60,0,0,0,1,0)
+        ro_save(img,total,out)
+        return 0
+    }
+    textoff=312 reloff=ro4(textoff+size) symoff=ro8(reloff+nr*8)
+    stroff=symoff+ns*16 total=stroff+strsize
+    img=vos_map(total+16)
+    ro32(img,0xfeedfacf) ro32(img+4,0x0100000c) ro32(img+12,1)
+    ro32(img+16,4) ro32(img+20,280)
+    seg=img+32
+    ro32(seg,25) ro32(seg+4,152) vos_store(seg+32,size)
+    vos_store(seg+40,textoff) vos_store(seg+48,size)
+    ro32(seg+56,7) ro32(seg+60,7) ro32(seg+64,1)
+    section=seg+72
+    rostr(section,"__text") rostr(section+16,"__TEXT") vos_store(section+40,size)
+    ro32(section+48,textoff) ro32(section+52,2)
+    if nr>0 { ro32(section+56,reloff) }
+    ro32(section+60,nr) ro32(section+64,0x80000400)
+    build=seg+152
+    ro32(build,50) ro32(build+4,24) ro32(build+8,1)
+    ro32(build+12,0x000b0000) ro32(build+16,0x000b0000)
+    cmd=build+24
+    ro32(cmd,2) ro32(cmd+4,24) ro32(cmd+8,symoff) ro32(cmd+12,ns)
+    ro32(cmd+16,stroff) ro32(cmd+20,strsize)
+    dys=cmd+24 ro32(dys,11) ro32(dys+4,80)
+    ro32(dys+20,ne) ro32(dys+24,ne) ro32(dys+28,ns-ne)
+    rocopy(img+textoff,payload,size)
+    for i in 0..nr {
+        j=nr-1-i p=img+reloff+i*8
+        ro32(p,ro_num(rels[j*5] as string))
+        v=ro_num(rels[j*5+1] as string)|(ro_num(rels[j*5+3] as string)<<28)|(ro_num(rels[j*5+4] as string)<<24)|0x0c000000
+        ro32(p+4,v)
+    }
+    off=1
+    for i in 0..ns {
+        p=img+symoff+i*16
+        name: string=syms[i*3] as string
+        ro32(p,off)
+        if i<ne {
+            vos_put(p+4,15) vos_put(p+5,1)
+            vos_store(p+8,ro_num(syms[i*3+1] as string))
+        } else { vos_put(p+4,1) }
+        rostr(img+stroff+off,name) off+=len(name)+1
+    }
+    ro_save(img,total,out)
+    return 0
+}
+pub fn void_raw_elf_executable(raw: string,out: string) -> int {
+    fd=vos_open(raw,0)
+    size=lseek(fd,0,2) lseek(fd,0,0)
+    total=4096+size img=vos_map(total+16)
+    done=0
+    while done<size { done+=vos_read(fd,img+4096+done,size-done) }
+    vos_close(fd)
+    vos_store(img,0x00010102464c457f)
+    ro16(img+16,2) ro16(img+18,183) ro32(img+20,1)
+    vos_store(img+24,0x401000) vos_store(img+32,64)
+    ro16(img+52,64) ro16(img+54,56) ro16(img+56,2)
+    ro32(img+64,1) ro32(img+68,5)
+    vos_store(img+80,0x400000) vos_store(img+88,0x400000)
+    vos_store(img+96,total) vos_store(img+104,total) vos_store(img+112,4096)
+    ro32(img+120,0x6474e551) ro32(img+124,6) vos_store(img+168,16)
+    ro_save(img,total,out)
+    return 0
+}
+// @end03

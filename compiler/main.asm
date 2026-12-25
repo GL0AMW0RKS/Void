@@ -247,6 +247,12 @@ _start:
     jne .target_ready
     mov qword [unix_target],2
 .target_ready:
+%ifdef VOID_FUSED_HOST
+    cmp qword [fused_mode],0
+    je .ordinary_target
+    mov qword [unix_target],5
+.ordinary_target:
+%endif
     ; Generate executable payload from the checked program.
     mov rdi, [generated_code_ptr]
     call generate_code
@@ -254,6 +260,19 @@ _start:
     mov [code_size], rdx
     test rax, rax
     jz .parse_error
+%ifdef VOID_FUSED_HOST
+    cmp qword [fused_mode],0
+    je .ordinary_codegen
+    mov rdi,rax
+    mov rsi,rdx
+    mov rdx,[fused_mode]
+    and rsp,-16
+    call lower_from_memory
+    mov edi,eax
+    mov eax,UX_EXIT
+    syscall
+.ordinary_codegen:
+%endif
     lea rdi, [msg_after_codegen]
     call print_string
     
@@ -543,6 +562,12 @@ print_string:
         mov eax, UX_WRITE   ; sys_write
         mov rsi, rdx        ; string pointer (in rdx)
         mov rdi, 1          ; stdout
+%ifdef VOID_FUSED_HOST
+        cmp qword [fused_mode],0
+        je .stdout
+        mov edi,2
+.stdout:
+%endif
         mov rdx, r8         ; length
         syscall
     %endif

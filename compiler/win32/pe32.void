@@ -1,0 +1,382 @@
+// @void03
+/// W2: Pure-Void PE32 (0x014C / 0x010B) Executable & COFF i386 Object Writer.
+/// Produces real 32-bit Windows PE32 executables with .text, .rdata (32-bit IAT/ILT/Imports),
+/// .data, and .reloc sections, plus COFF i386 .obj files with DIR32/REL32 relocations.
+
+import "ia32_enc.void"
+
+pub const PE32_IMAGE_BASE: int = 4194304    // 0x00400000
+pub const PE32_TEXT_RVA: int = 4096         // 0x00001000
+pub const PE32_RDATA_RVA: int = 65536       // 0x00010000 (60 KiB .text budget)
+pub const PE32_DATA_RVA: int = 131072       // 0x00020000
+pub const PE32_RELOC_RVA: int = 196608      // 0x00030000
+
+// Fixed 32-bit IAT slot indices at start of .rdata (PE32_IMAGE_BASE + PE32_RDATA_RVA + slot*4)
+pub const IAT_EXIT_PROCESS: int = 0
+pub const IAT_GET_STD_HANDLE: int = 1
+pub const IAT_WRITE_FILE: int = 2
+pub const IAT_READ_FILE: int = 3
+pub const IAT_CREATE_FILE_A: int = 4
+pub const IAT_CLOSE_HANDLE: int = 5
+pub const IAT_VIRTUAL_ALLOC: int = 6
+pub const IAT_VIRTUAL_FREE: int = 7
+pub const IAT_GET_CMD_LINE_A: int = 8
+pub const IAT_LOAD_LIBRARY_A: int = 9
+pub const IAT_GET_PROC_ADDR: int = 10
+pub const IAT_GET_TICK_COUNT64: int = 11
+// slot 12 = null terminator for kernel32.dll IAT
+pub const IAT_WSA_STARTUP: int = 13
+// slot 14 = null terminator for ws2_32.dll IAT
+pub const PE32_STRPOOL_OFF: int = 512       // string literals start at .rdata + 0x200
+
+pub fn pe32_iat_va(slot: int) -> int {
+    return PE32_IMAGE_BASE + PE32_RDATA_RVA + slot * 4
+}
+
+pub fn pe32_str_va(off: int) -> int {
+    return PE32_IMAGE_BASE + PE32_RDATA_RVA + PE32_STRPOOL_OFF + off
+}
+
+pub fn pe32_data_va(off: int) -> int {
+    return PE32_IMAGE_BASE + PE32_DATA_RVA + off
+}
+
+pub fn align_up(v: int, a: int) -> int {
+    rem = v % a
+    if rem == 0 { return v }
+    return v + (a - rem)
+}
+
+fn emit_zeros(buf: vec, n: int) {
+    for i in 0..n { push(buf, 0) }
+}
+
+fn emit_cstr(buf: vec, s: string) {
+    for i in 0..len(s) {
+        push(buf, char_at(s, i) & 255)
+    }
+    push(buf, 0)
+}
+
+fn emit_sec_name(buf: vec, s: string) {
+    n = len(s)
+    if n > 8 { n = 8 }
+    for i in 0..n { push(buf, char_at(s, i) & 255) }
+    for i in n..8 { push(buf, 0) }
+}
+
+/// Build the .rdata section containing 32-bit IAT, Import Directory, ILT, Hint/Name table,
+/// and user string pool starting at offset PE32_STRPOOL_OFF (0x200).
+fn build_rdata_section(strpool: vec) -> vec {
+    rd = vec(1024)
+    // Reserve 0x000..0x03F for 32-bit IAT (15 dwords = 60 bytes, padded to 64)
+    emit_zeros(rd, 64)
+    // 0x040..0x07F: Import Directory (3 descriptors * 20 bytes = 60 bytes, padded to 64)
+    imp_dir_off = len(rd)
+    emit_zeros(rd, 64)
+    // 0x080..0x0BF: 32-bit ILT (mirrors IAT, 60 bytes, padded to 64)
+    ilt_off = len(rd)
+    emit_zeros(rd, 64)
+
+    // Emit DLL names
+    k32_name_rva = PE32_RDATA_RVA + len(rd)
+    emit_cstr(rd, "kernel32.dll")
+    ws2_name_rva = PE32_RDATA_RVA + len(rd)
+    emit_cstr(rd, "ws2_32.dll")
+
+    // Emit Hint/Name entries for kernel32.dll (12 functions)
+    k32_names = vec(12)
+    push(k32_names, "ExitProcess")
+    push(k32_names, "GetStdHandle")
+    push(k32_names, "WriteFile")
+    push(k32_names, "ReadFile")
+    push(k32_names, "CreateFileA")
+    push(k32_names, "CloseHandle")
+    push(k32_names, "VirtualAlloc")
+    push(k32_names, "VirtualFree")
+    push(k32_names, "GetCommandLineA")
+    push(k32_names, "LoadLibraryA")
+    push(k32_names, "GetProcAddress")
+    push(k32_names, "GetTickCount64")
+
+    for i in 0..12 {
+        if (len(rd) & 1) != 0 { push(rd, 0) }
+        hn_rva = PE32_RDATA_RVA + len(rd)
+        emit_u16(rd, 0)
+        emit_cstr(rd, k32_names[i] as string)
+        patch_u32(rd, i * 4, hn_rva)
+        patch_u32(rd, ilt_off + i * 4, hn_rva)
+    }
+
+    // ws2_32.dll (slot 13 = WSAStartup)
+    if (len(rd) & 1) != 0 { push(rd, 0) }
+    wsa_rva = PE32_RDATA_RVA + len(rd)
+    emit_u16(rd, 0)
+    emit_cstr(rd, "WSAStartup")
+    patch_u32(rd, 13 * 4, wsa_rva)
+    patch_u32(rd, ilt_off + 13 * 4, wsa_rva)
+
+    // Patch Import Descriptor 0 (kernel32.dll)
+    patch_u32(rd, imp_dir_off + 0, PE32_RDATA_RVA + ilt_off)
+    patch_u32(rd, imp_dir_off + 12, k32_name_rva)
+    patch_u32(rd, imp_dir_off + 16, PE32_RDATA_RVA)
+
+    // Patch Import Descriptor 1 (ws2_32.dll)
+    patch_u32(rd, imp_dir_off + 20, PE32_RDATA_RVA + ilt_off + 13 * 4)
+    patch_u32(rd, imp_dir_off + 32, ws2_name_rva)
+    patch_u32(rd, imp_dir_off + 36, PE32_RDATA_RVA + 13 * 4)
+
+    // Pad up to PE32_STRPOOL_OFF (0x200) and append user string pool
+    while len(rd) < PE32_STRPOOL_OFF { push(rd, 0) }
+    for i in 0..len(strpool) {
+        push(rd, strpool[i] & 255)
+    }
+    return rd
+}
+
+/// Emit a complete, valid 32-bit PE32 executable (.exe) into a byte vec.
+pub fn pe32_build_exe(code: vec, strpool: vec, data_sec: vec) -> vec {
+    rd = build_rdata_section(strpool)
+    // Minimal .reloc block (PageRVA = 0x1000, BlockSize = 12, 1 dummy ABSOLUTE entry)
+    reloc = vec(16)
+    emit_u32(reloc, PE32_TEXT_RVA)
+    emit_u32(reloc, 12)
+    emit_u16(reloc, 0)
+    emit_u16(reloc, 0)
+
+    hdr_raw_size = 1024
+    text_raw = align_up(len(code), 512)
+    if text_raw == 0 { text_raw = 512 }
+    rdata_raw = align_up(len(rd), 512)
+    data_raw = align_up(len(data_sec), 512)
+    if data_raw == 0 { data_raw = 512 }
+    reloc_raw = align_up(len(reloc), 512)
+
+    text_ptr = hdr_raw_size
+    rdata_ptr = text_ptr + text_raw
+    data_ptr = rdata_ptr + rdata_raw
+    reloc_ptr = data_ptr + data_raw
+
+    size_of_image = PE32_RELOC_RVA + align_up(len(reloc), 4096)
+
+    out = vec(reloc_ptr + reloc_raw)
+    // 1. DOS Header (0x00..0x7F)
+    emit_u8(out, 77) // 'M'
+    emit_u8(out, 90) // 'Z'
+    emit_zeros(out, 58)
+    emit_u32(out, 128) // e_lfanew = 0x80
+    emit_zeros(out, 64)
+
+    // 2. PE Signature (0x80)
+    emit_u8(out, 80) // 'P'
+    emit_u8(out, 69) // 'E'
+    emit_u8(out, 0)
+    emit_u8(out, 0)
+
+    // 3. COFF File Header (20 bytes)
+    emit_u16(out, 332)      // Machine = 0x014C (IMAGE_FILE_MACHINE_I386)
+    emit_u16(out, 4)        // NumberOfSections = 4
+    emit_u32(out, 0)        // TimeDateStamp
+    emit_u32(out, 0)        // PointerToSymbolTable
+    emit_u32(out, 0)        // NumberOfSymbols
+    emit_u16(out, 224)      // SizeOfOptionalHeader = 224 (PE32)
+    emit_u16(out, 258)      // Characteristics = 0x0102 (EXECUTABLE_IMAGE | 32BIT_MACHINE)
+
+    // 4. PE32 Optional Header (224 bytes)
+    emit_u16(out, 267)      // Magic = 0x010B (PE32)
+    emit_u8(out, 1)         // MajorLinkerVersion
+    emit_u8(out, 0)         // MinorLinkerVersion
+    emit_u32(out, text_raw) // SizeOfCode
+    emit_u32(out, rdata_raw + data_raw) // SizeOfInitializedData
+    emit_u32(out, 0)        // SizeOfUninitializedData
+    emit_u32(out, PE32_TEXT_RVA) // AddressOfEntryPoint
+    emit_u32(out, PE32_TEXT_RVA) // BaseOfCode
+    emit_u32(out, PE32_RDATA_RVA) // BaseOfData (PE32-specific!)
+    emit_u32(out, PE32_IMAGE_BASE) // ImageBase = 0x00400000
+    emit_u32(out, 4096)     // SectionAlignment
+    emit_u32(out, 512)      // FileAlignment
+    emit_u16(out, 6)        // MajorOperatingSystemVersion
+    emit_u16(out, 0)
+    emit_u16(out, 1)        // MajorImageVersion
+    emit_u16(out, 0)
+    emit_u16(out, 6)        // MajorSubsystemVersion
+    emit_u16(out, 0)
+    emit_u32(out, 0)        // Win32VersionValue
+    emit_u32(out, size_of_image)
+    emit_u32(out, hdr_raw_size)
+    emit_u32(out, 0)        // CheckSum
+    emit_u16(out, 3)        // Subsystem = IMAGE_SUBSYSTEM_WINDOWS_CUI (Console)
+    emit_u16(out, 0)        // DllCharacteristics
+    emit_u32(out, 1048576)  // SizeOfStackReserve (1 MiB)
+    emit_u32(out, 65536)    // SizeOfStackCommit
+    emit_u32(out, 1048576)  // SizeOfHeapReserve
+    emit_u32(out, 65536)    // SizeOfHeapCommit
+    emit_u32(out, 0)        // LoaderFlags
+    emit_u32(out, 16)       // NumberOfRvaAndSizes
+
+    // Data Directories (16 * 8 = 128 bytes)
+    for d in 0..16 {
+        if d == 1 {
+            // Import Directory at .rdata + 0x40
+            emit_u32(out, PE32_RDATA_RVA + 64)
+            emit_u32(out, 60)
+        } else if d == 5 {
+            // Base Relocation Table
+            emit_u32(out, PE32_RELOC_RVA)
+            emit_u32(out, len(reloc))
+        } else if d == 12 {
+            // IAT at .rdata + 0x00
+            emit_u32(out, PE32_RDATA_RVA)
+            emit_u32(out, 60)
+        } else {
+            emit_u32(out, 0)
+            emit_u32(out, 0)
+        }
+    }
+
+    // 5. Section Headers (4 * 40 = 160 bytes)
+    // .text
+    emit_sec_name(out, ".text")
+    emit_u32(out, len(code))
+    emit_u32(out, PE32_TEXT_RVA)
+    emit_u32(out, text_raw)
+    emit_u32(out, text_ptr)
+    emit_u32(out, 0) emit_u32(out, 0) emit_u16(out, 0) emit_u16(out, 0)
+    emit_u32(out, 1610612768) // 0x60000020 CODE|EXEC|READ
+
+    // .rdata
+    emit_sec_name(out, ".rdata")
+    emit_u32(out, len(rd))
+    emit_u32(out, PE32_RDATA_RVA)
+    emit_u32(out, rdata_raw)
+    emit_u32(out, rdata_ptr)
+    emit_u32(out, 0) emit_u32(out, 0) emit_u16(out, 0) emit_u16(out, 0)
+    emit_u32(out, 1073741888) // 0x40000040 INIT_DATA|READ
+
+    // .data
+    emit_sec_name(out, ".data")
+    d_vsize = len(data_sec)
+    if d_vsize == 0 { d_vsize = 64 }
+    emit_u32(out, d_vsize)
+    emit_u32(out, PE32_DATA_RVA)
+    emit_u32(out, data_raw)
+    emit_u32(out, data_ptr)
+    emit_u32(out, 0) emit_u32(out, 0) emit_u16(out, 0) emit_u16(out, 0)
+    emit_u32(out, 3221225536) // 0xC0000040 INIT_DATA|READ|WRITE
+
+    // .reloc
+    emit_sec_name(out, ".reloc")
+    emit_u32(out, len(reloc))
+    emit_u32(out, PE32_RELOC_RVA)
+    emit_u32(out, reloc_raw)
+    emit_u32(out, reloc_ptr)
+    emit_u32(out, 0) emit_u32(out, 0) emit_u16(out, 0) emit_u16(out, 0)
+    emit_u32(out, 1107296320) // 0x42000040 INIT_DATA|DISCARDABLE|READ
+
+    // Pad headers to 512 bytes
+    while len(out) < hdr_raw_size { push(out, 0) }
+
+    // Write .text
+    for i in 0..len(code) { push(out, code[i] & 255) }
+    while len(out) < rdata_ptr { push(out, 0) }
+
+    // Write .rdata
+    for i in 0..len(rd) { push(out, rd[i] & 255) }
+    while len(out) < data_ptr { push(out, 0) }
+
+    // Write .data
+    for i in 0..len(data_sec) { push(out, data_sec[i] & 255) }
+    while len(out) < reloc_ptr { push(out, 0) }
+
+    // Write .reloc
+    for i in 0..len(reloc) { push(out, reloc[i] & 255) }
+    while len(out) < reloc_ptr + reloc_raw { push(out, 0) }
+
+    return out
+}
+
+/// Emit a valid COFF i386 object file (.obj) with Machine 0x014C and IMAGE_REL_I386_REL32 relocation.
+pub fn coff32_build_obj(code: vec, sym_name: string) -> vec {
+    out = vec(256 + len(code))
+    text_ptr = 60 // 20B COFF header + 40B .text section header
+    reloc_ptr = text_ptr + len(code)
+    sym_ptr = reloc_ptr
+
+    // COFF Header (20 bytes)
+    emit_u16(out, 332)      // Machine = 0x014C (i386)
+    emit_u16(out, 1)        // NumberOfSections = 1 (.text)
+    emit_u32(out, 0)        // TimeDateStamp
+    emit_u32(out, sym_ptr)  // PointerToSymbolTable
+    emit_u32(out, 1)        // NumberOfSymbols = 1
+    emit_u16(out, 0)        // SizeOfOptionalHeader = 0 (object file)
+    emit_u16(out, 256)      // Characteristics = 0x0100 (32BIT_MACHINE)
+
+    // Section Header .text (40 bytes)
+    emit_sec_name(out, ".text")
+    emit_u32(out, 0)        // VirtualSize = 0 for COFF .obj
+    emit_u32(out, 0)        // VirtualAddress = 0
+    emit_u32(out, len(code)) // SizeOfRawData
+    emit_u32(out, text_ptr) // PointerToRawData
+    emit_u32(out, 0)        // PointerToRelocations
+    emit_u32(out, 0)        // PointerToLinenumbers
+    emit_u16(out, 0)        // NumberOfRelocations
+    emit_u16(out, 0)        // NumberOfLinenumbers
+    emit_u32(out, 1610612768) // 0x60000020
+
+    // .text raw bytes
+    for i in 0..len(code) { push(out, code[i] & 255) }
+
+    // 1 COFF Symbol (18 bytes): external function at .text + 0
+    emit_sec_name(out, sym_name)
+    emit_u32(out, 0)        // Value = 0
+    emit_u16(out, 1)        // SectionNumber = 1 (.text)
+    emit_u16(out, 32)       // Type = 0x20 (function)
+    emit_u8(out, 2)         // StorageClass = IMAGE_SYM_CLASS_EXTERNAL
+    emit_u8(out, 0)         // NumberOfAuxSymbols = 0
+
+    // COFF String Table (4-byte size = 4)
+    emit_u32(out, 4)
+    return out
+}
+
+/// Z11: Emit a valid 32-bit PE32 DLL (.dll) with IMAGE_FILE_DLL (0x2102),
+/// Export Directory (DataDirectory[0]) exporting `export_name`, and DllMain entry.
+pub fn pe32_build_dll(code: vec, strpool: vec, data_sec: vec, dll_name: string, export_name: string, export_off: int) -> vec {
+    // Append Export Directory at end of strpool inside .rdata
+    ed_off = align_up(len(strpool), 4)
+    while len(strpool) < ed_off { push(strpool, 0) }
+    ed_rva = PE32_RDATA_RVA + PE32_STRPOOL_OFF + ed_off
+    // Export Directory (40 bytes) + AddressOfFunctions(4) + AddressOfNames(4) + AddressOfNameOrdinals(2+2pad) + strings
+    eat_rva = ed_rva + 40
+    ent_rva = ed_rva + 44
+    eot_rva = ed_rva + 48
+    dname_rva = ed_rva + 52
+    ename_rva = dname_rva + len(dll_name) + 1
+    // IMAGE_EXPORT_DIRECTORY (40 bytes)
+    emit_u32(strpool, 0)          // Characteristics
+    emit_u32(strpool, 0)          // TimeDateStamp
+    emit_u16(strpool, 1) emit_u16(strpool, 0) // Major/MinorVersion
+    emit_u32(strpool, dname_rva)  // Name RVA
+    emit_u32(strpool, 1)          // Base ordinal
+    emit_u32(strpool, 1)          // NumberOfFunctions
+    emit_u32(strpool, 1)          // NumberOfNames
+    emit_u32(strpool, eat_rva)    // AddressOfFunctions
+    emit_u32(strpool, ent_rva)    // AddressOfNames
+    emit_u32(strpool, eot_rva)    // AddressOfNameOrdinals
+    emit_u32(strpool, PE32_TEXT_RVA + export_off) // EAT[0]
+    emit_u32(strpool, ename_rva)  // ENT[0]
+    emit_u16(strpool, 0) emit_u16(strpool, 0) // EOT[0] + pad
+    emit_cstr(strpool, dll_name)
+    emit_cstr(strpool, export_name)
+    ed_size = (len(strpool) - ed_off)
+
+    dll = pe32_build_exe(code, strpool, data_sec)
+    // Patch COFF Characteristics at 0x80+4+18 = 0x96 -> 0x2102 (EXECUTABLE_IMAGE | 32BIT_MACHINE | IMAGE_FILE_DLL)
+    dll[150] = 2
+    dll[151] = 33
+    // Patch DataDirectory[0] (Export Table) at 0x80+24+96 = 0xF8 (248)
+    patch_u32(dll, 248, ed_rva)
+    patch_u32(dll, 252, ed_size)
+    return dll
+}
+// @end03

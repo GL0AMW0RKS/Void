@@ -1,0 +1,172 @@
+// U0: Unified Target Architecture Model for Void.
+// Separates CPU architecture, operating system, calling convention (ABI),
+// object/executable format, data layout, and SIMD capabilities for all 6
+// first-class targets (zero global state; works in any module or entry mode):
+//   0: win32       (IA-32,   Windows, Win32 cdecl/stdcall, PE32)
+//   1: win64       (AMD64,   Windows, Win64,               PE32+)
+//   2: linux-x64   (AMD64,   Linux,   SysV AMD64,          ELF64)
+//   3: linux-arm64 (AArch64, Linux,   AAPCS64 Linux,       ELF64)
+//   4: mac-x64     (AMD64,   Darwin,  SysV AMD64 Darwin,   Mach-O64)
+//   5: mac-arm64   (AArch64, Darwin,  Darwin ARM64,        Mach-O64)
+
+pub fn TARGET_WIN32() -> int => 0
+pub fn TARGET_WIN64() -> int => 1
+pub fn TARGET_LINUX_X64() -> int => 2
+pub fn TARGET_LINUX_ARM64() -> int => 3
+pub fn TARGET_MAC_X64() -> int => 4
+pub fn TARGET_MAC_ARM64() -> int => 5
+pub fn TARGET_COUNT() -> int => 6
+
+pub fn ARCH_IA32() -> int => 1
+pub fn ARCH_AMD64() -> int => 2
+pub fn ARCH_AARCH64() -> int => 3
+
+pub fn OS_WINDOWS() -> int => 1
+pub fn OS_LINUX() -> int => 2
+pub fn OS_DARWIN() -> int => 3
+
+pub fn ABI_WIN32() -> int => 1
+pub fn ABI_WIN64() -> int => 2
+pub fn ABI_SYSV_AMD64() -> int => 3
+pub fn ABI_AAPCS64_LINUX() -> int => 4
+pub fn ABI_DARWIN_ARM64() -> int => 5
+
+pub fn OBJ_PE32() -> int => 1
+pub fn OBJ_PE64() -> int => 2
+pub fn OBJ_ELF32() -> int => 3
+pub fn OBJ_ELF64() -> int => 4
+pub fn OBJ_MACHO64() -> int => 5
+
+pub fn SIMD_NONE() -> int => 0
+pub fn SIMD_SSE2() -> int => 1
+pub fn SIMD_AVX2() -> int => 2
+pub fn SIMD_NEON() -> int => 3
+
+pub struct TargetSpec {
+    id: int,
+    arch: int,
+    os: int,
+    abi: int,
+    obj_format: int,
+    ptr_bytes: int,
+    word_bits: int,
+    stack_align: int,
+    shadow_space: int,
+    red_zone: int,
+    int_arg_regs: int,
+    fp_arg_regs: int,
+    callee_saved_gpr: int,
+    caller_saved_gpr: int,
+    simd_kind: int,
+    simd_bytes: int,
+    leading_underscore: int,
+    requires_codesign: int,
+}
+
+pub fn target_spec(id: int) -> TargetSpec {
+    if id == 0 {
+        return TargetSpec {
+            id: 0, arch: 1, os: 1, abi: 1, obj_format: 1,
+            ptr_bytes: 4, word_bits: 32, stack_align: 4,
+            shadow_space: 0, red_zone: 0,
+            int_arg_regs: 0, fp_arg_regs: 0,
+            callee_saved_gpr: 3, caller_saved_gpr: 3,
+            simd_kind: 1, simd_bytes: 16,
+            leading_underscore: 1, requires_codesign: 0,
+        }
+    }
+    if id == 1 {
+        return TargetSpec {
+            id: 1, arch: 2, os: 1, abi: 2, obj_format: 2,
+            ptr_bytes: 8, word_bits: 64, stack_align: 16,
+            shadow_space: 32, red_zone: 0,
+            int_arg_regs: 4, fp_arg_regs: 4,
+            callee_saved_gpr: 7, caller_saved_gpr: 6,
+            simd_kind: 1, simd_bytes: 16,
+            leading_underscore: 0, requires_codesign: 0,
+        }
+    }
+    if id == 2 {
+        return TargetSpec {
+            id: 2, arch: 2, os: 2, abi: 3, obj_format: 4,
+            ptr_bytes: 8, word_bits: 64, stack_align: 16,
+            shadow_space: 0, red_zone: 128,
+            int_arg_regs: 6, fp_arg_regs: 8,
+            callee_saved_gpr: 5, caller_saved_gpr: 6,
+            simd_kind: 1, simd_bytes: 16,
+            leading_underscore: 0, requires_codesign: 0,
+        }
+    }
+    if id == 3 {
+        return TargetSpec {
+            id: 3, arch: 3, os: 2, abi: 4, obj_format: 4,
+            ptr_bytes: 8, word_bits: 64, stack_align: 16,
+            shadow_space: 0, red_zone: 0,
+            int_arg_regs: 8, fp_arg_regs: 8,
+            callee_saved_gpr: 10, caller_saved_gpr: 7,
+            simd_kind: 3, simd_bytes: 16,
+            leading_underscore: 0, requires_codesign: 0,
+        }
+    }
+    if id == 4 {
+        return TargetSpec {
+            id: 4, arch: 2, os: 3, abi: 3, obj_format: 5,
+            ptr_bytes: 8, word_bits: 64, stack_align: 16,
+            shadow_space: 0, red_zone: 128,
+            int_arg_regs: 6, fp_arg_regs: 8,
+            callee_saved_gpr: 5, caller_saved_gpr: 6,
+            simd_kind: 1, simd_bytes: 16,
+            leading_underscore: 1, requires_codesign: 0,
+        }
+    }
+    return TargetSpec {
+        id: 5, arch: 3, os: 3, abi: 5, obj_format: 5,
+        ptr_bytes: 8, word_bits: 64, stack_align: 16,
+        shadow_space: 0, red_zone: 128,
+        int_arg_regs: 8, fp_arg_regs: 8,
+        callee_saved_gpr: 10, caller_saved_gpr: 7,
+        simd_kind: 3, simd_bytes: 16,
+        leading_underscore: 1, requires_codesign: 1,
+    }
+}
+
+pub fn target_from_name(name: string) -> int {
+    if name == "win32" || name == "x86-windows" || name == "i686-windows" { return 0 }
+    if name == "win64" || name == "win" || name == "x86_64-windows" { return 1 }
+    if name == "linux-x64" || name == "linux-x86_64" || name == "x86_64-linux" { return 2 }
+    if name == "linux-arm64" || name == "aarch64-linux" { return 3 }
+    if name == "mac-x64" || name == "mac-x86_64" || name == "x86_64-darwin" { return 4 }
+    if name == "mac-arm64" || name == "arm64-darwin" || name == "aarch64-darwin" { return 5 }
+    return -1
+}
+
+pub fn target_triple(id: int) -> string {
+    if id == 0 { return "i686-pc-windows" }
+    if id == 1 { return "x86_64-pc-windows" }
+    if id == 2 { return "x86_64-unknown-linux" }
+    if id == 3 { return "aarch64-unknown-linux" }
+    if id == 4 { return "x86_64-apple-darwin" }
+    return "aarch64-apple-darwin"
+}
+
+pub fn target_align_frame(id: int, raw_bytes: int) -> int {
+    spec: TargetSpec = target_spec(id)
+    total: int = raw_bytes + spec.shadow_space
+    align: int = spec.stack_align
+    if align <= 1 { return total }
+    rem: int = total % align
+    if rem == 0 { return total }
+    return total + (align - rem)
+}
+
+pub fn target_is_64bit(id: int) -> int {
+    spec: TargetSpec = target_spec(id)
+    if spec.ptr_bytes == 8 { return 1 }
+    return 0
+}
+
+pub fn target_symbol_name(id: int, name: string) -> string {
+    spec: TargetSpec = target_spec(id)
+    if spec.leading_underscore == 1 { return "_" + name }
+    return name
+}

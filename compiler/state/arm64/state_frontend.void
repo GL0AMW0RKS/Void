@@ -1,0 +1,1072 @@
+// @void03
+// Self-hosted closed state source subset -> native ARM64 assembly.
+// Cell 0 cursor, 1 table identifier, 2 field count, 3 query count.
+// Fields at 100..115, queries at 200..207, descriptors 300..339.
+extern fn raw(i)
+extern fn cell(i)
+extern fn savecell(i,v)
+extern fn patternbyte(kind,i)
+extern fn emitbyte(c)
+extern fn failplan()
+extern fn literal(s,i)
+extern fn show(s,a,b,c)
+extern fn object_mode()
+extern fn ir_mode()
+extern fn ir_record(op,dst,a,b,c)
+extern fn ir_finish(regs,blocks)
+extern fn ir_unsupported()
+extern fn vsi_nested_expr()
+extern fn a64_nested_expr()
+fn a64_alpha(c) => (c >= 65 && c <= 90) || (c >= 97 && c <= 122) || c == 95
+fn a64_digit(c) => c >= 48 && c <= 57
+fn a64_part(c) => a64_alpha(c) || a64_digit(c)
+fn a64_peek() {
+    i = cell(0)
+    while 1 {
+        c = raw(i)
+        if c == 32 || c == 9 || c == 10 || c == 13 { i = i+1 continue }
+        if c == 47 && raw(i+1) == 47 {
+            i = i+2
+            while raw(i) != 0 && raw(i) != 10 { i = i+1 }
+            continue
+        }
+        savecell(0,i)
+        return c
+    }
+}
+fn a64_expect(c) {
+    if a64_peek() != c { failplan() }
+    savecell(0,cell(0)+1)
+    return 0
+}
+fn a64_ident() {
+    if a64_alpha(a64_peek()) == 0 { failplan() }
+    start = cell(0)
+    i = start
+    while a64_part(raw(i)) { i = i+1 }
+    if i-start > 63 { failplan() }
+    savecell(0,i)
+    return start
+}
+fn a64_match(i,s) {
+    j = 0
+    while literal(s,j) != 0 {
+        if raw(i+j) != literal(s,j) { return 0 }
+        j = j+1
+    }
+    return a64_part(raw(i+j)) == 0
+}
+fn a64_word(s) {
+    if a64_match(a64_ident(),s) == 0 { failplan() }
+    return 0
+}
+fn a64_same(a,b) {
+    j = 0
+    while a64_part(raw(a+j)) {
+        if raw(a+j) != raw(b+j) { return 0 }
+        j = j+1
+    }
+    return a64_part(raw(b+j)) == 0
+}
+fn a64_find(n,base,count) {
+    for i in 0..count { if a64_same(n,cell(base+i)) { return i } }
+    return -1
+}
+fn a64_field() {
+    n = a64_find(a64_ident(),100,cell(2))
+    if n < 0 { failplan() }
+    return n
+}
+fn a64_number() {
+    p = cell(0)
+    if a64_digit(a64_peek()) == 0 { failplan() }
+    p = cell(0)
+    n = 0
+    while a64_digit(raw(p)) {
+        n = n*10+raw(p)-48
+        if n > 4294967295 { failplan() }
+        p = p+1
+    }
+    savecell(0,p)
+    return n
+}
+fn a64_imm(n) {
+    show("movz w0,#~\nmovk w0,#~,lsl #16\n",n%65536,n/65536,0)
+}
+fn a64_template(k) {
+    i = 0
+    while patternbyte(k,i) != 0 { emitbyte(patternbyte(k,i)) i = i+1 }
+}
+fn a64_parse_decl() {
+    a64_word("state")
+    savecell(1,a64_ident())
+    a64_expect(40)
+    while 1 {
+        n = a64_ident()
+        k = cell(2)
+        if k >= 16 || a64_find(n,100,k) >= 0 { failplan() }
+        savecell(100+k,n)
+        savecell(2,k+1)
+        if a64_peek() != 44 { break }
+        a64_expect(44)
+    }
+    a64_expect(41)
+    while 1 {
+        p = cell(0)
+        if a64_alpha(a64_peek()) == 0 { break }
+        n = a64_ident()
+        if a64_match(n,"query") == 0 { savecell(0,p) break }
+        k = cell(3)
+        n = a64_ident()
+        if k >= 8 || a64_find(n,200,k) >= 0 { failplan() }
+        savecell(200+k,n)
+        a64_expect(61)
+        op = a64_ident()
+        order = a64_match(op,"max")
+        if order == 0 && a64_match(op,"min") == 0 { failplan() }
+        a64_expect(40)
+        score = a64_field()
+        a64_expect(41)
+        a64_word("by")
+        group = a64_field()
+        a64_expect(91)
+        groups = a64_number()
+        if groups == 0 || groups > 4095 { failplan() }
+        a64_expect(93)
+        a64_word("tie")
+        tie = a64_field()
+        k = cell(3)
+        savecell(300+k*5,group)
+        savecell(301+k*5,score)
+        savecell(302+k*5,tie)
+        savecell(303+k*5,order)
+        savecell(304+k*5,groups)
+        savecell(3,k+1)
+        pos = cell(0)
+        if a64_alpha(a64_peek()) {
+            if a64_match(a64_ident(),"plan") {
+                plan = a64_ident()
+                if a64_match(plan,"blocks") {
+                    if groups != 1 { failplan() }
+                    savecell(9,1)
+                } else if a64_match(plan,"flat") == 0 { failplan() }
+            } else { savecell(0,pos) }
+        }
+    }
+    if cell(9) && cell(3) != 1 { failplan() }
+    if cell(3) == 0 { failplan() }
+    return 0
+}
+// Cell 4 variable count, 5 next slot, 6 label counter, 7 loop nesting.
+fn a64_slot() {
+    n = cell(5)
+    if n >= 128 { failplan() }
+    savecell(5,n+1)
+    return n
+}
+fn a64_bind(n) {
+    k = cell(4)
+    if a64_find(n,400,k) >= 0 || a64_find(n,200,cell(3)) >= 0 || a64_same(n,cell(1)) { failplan() }
+    v = a64_slot()
+    savecell(400+k,n)
+    savecell(528+k,v)
+    savecell(4,k+1)
+    return v
+}
+fn a64_store(slot) { show("str w0,[x29,#~]\n",80+slot*4,0,0) }
+fn a64_load(slot) { show("ldr w0,[x29,#~]\n",80+slot*4,0,0) }
+fn a64_label() {
+    n = cell(6)
+    savecell(6,n+1)
+    return n
+}
+fn a64_primary() {
+    if a64_digit(a64_peek()) { a64_imm(a64_number()) return 0 }
+    if a64_peek() == 40 {
+        a64_expect(40)
+        a64_nested_expr()
+        a64_expect(41)
+        return 0
+    }
+    n = a64_ident()
+    if a64_match(n,"input") {
+        a64_expect(40)
+        a64_expect(41)
+        savecell(10,1)
+        show("cbz x20,Lvs_fail\ncbz x21,Lvs_fail\nldr w0,[x20],#4\nsub x21,x21,#1\n",0,0,0)
+        return 0
+    }
+    if a64_match(n,"rand") {
+        a64_expect(40)
+        a64_expect(41)
+        show("mov x0,x23\nbl FN(void_a64_state_rand)\n",0,0,0)
+        return 0
+    }
+    q = a64_find(n,200,cell(3))
+    if q >= 0 {
+        a64_expect(40)
+        a64_nested_expr()
+        a64_expect(41)
+        show("mov w2,w0\nmov x0,x19\nmov w1,#~\nbl FN(void_a64_state_query)\ncmn x0,#1\nb.eq Lvs_fail\n",q,0,0)
+        return 0
+    }
+    v = a64_find(n,400,cell(4))
+    if v < 0 { failplan() }
+    a64_load(cell(528+v))
+    return 0
+}
+fn a64_term() {
+    a64_primary()
+    while 1 {
+        op = a64_peek()
+        if op != 42 && op != 37 { break }
+        a64_expect(op)
+        show("str x0,[sp,#-16]!\n",0,0,0)
+        a64_primary()
+        show("ldr x9,[sp],#16\n",0,0,0)
+        if op == 42 { show("mul w0,w9,w0\n",0,0,0) }
+        else { show("cbz w0,Lvs_fail\nudiv w10,w9,w0\nmsub w0,w10,w0,w9\n",0,0,0) }
+    }
+    return 0
+}
+fn a64_expr() {
+    depth = cell(8)
+    if depth >= 128 { failplan() }
+    savecell(8,depth+1)
+    a64_term()
+    while 1 {
+        op = a64_peek()
+        if op != 43 && op != 45 { break }
+        a64_expect(op)
+        show("str x0,[sp,#-16]!\n",0,0,0)
+        a64_term()
+        show("ldr x9,[sp],#16\n",0,0,0)
+        if op == 43 { show("add w0,w9,w0\n",0,0,0) }
+        else { show("sub w0,w9,w0\n",0,0,0) }
+    }
+    savecell(8,depth)
+    return 0
+}
+fn a64_print() {
+    a64_expect(40)
+    a64_expr()
+    a64_expect(41)
+    show("bl Lvs_print\ncbnz w0,Lvs_fail\n",0,0,0)
+    return 0
+}
+fn a64_index() {
+    if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+    a64_expect(91)
+    a64_expr()
+    a64_expect(93)
+}
+// Pure lexical recognizer: caller restores source cursor on failure.
+fn a64_trychar(c) {
+    if a64_peek() != c { return 0 }
+    a64_expect(c)
+    return 1
+}
+fn a64_tryword(s) {
+    if a64_alpha(a64_peek()) == 0 { return 0 }
+    return a64_match(a64_ident(),s)
+}
+fn a64_trycall(s) {
+    if a64_tryword(s) == 0 { return 0 }
+    if a64_trychar(40) == 0 { return 0 }
+    return a64_trychar(41)
+}
+fn a64_pow2(n) {
+    if n == 0 { return 0 }
+    p = 1
+    while p < n { p = p*2 }
+    return p == n
+}
+fn a64_probe_update() {
+    if a64_alpha(a64_peek()) == 0 { return 0 }
+    if a64_same(a64_ident(),cell(1)) == 0 { return 0 }
+    if a64_trychar(91) == 0 { return 0 }
+    pos = cell(0)
+    kind = 0
+    if a64_trycall("input") { kind = 1 }
+    else {
+        savecell(0,pos)
+        if a64_trycall("rand") == 0 { return 0 }
+        if a64_trychar(37) == 0 || a64_digit(a64_peek()) == 0 { return 0 }
+        n = a64_number()
+        if a64_pow2(n) == 0 { return 0 }
+        savecell(12,n-1)
+        kind = 2
+    }
+    if a64_trychar(93) == 0 || a64_trychar(46) == 0 { return 0 }
+    savecell(11,a64_field())
+    if a64_trychar(61) == 0 { return 0 }
+    if kind == 1 {
+        if a64_trycall("input") == 0 { return 0 }
+    } else {
+        if a64_trycall("rand") == 0 || a64_trychar(37) == 0 || a64_digit(a64_peek()) == 0 { return 0 }
+        n = a64_number()
+        if a64_pow2(n) == 0 { return 0 }
+        savecell(13,n-1)
+    }
+    if a64_trychar(125) == 0 { return 0 }
+    return kind
+}
+fn a64_stmt() {
+    n = a64_ident()
+    if a64_match(n,"put") {
+        a64_index()
+        show("str x0,[sp,#-16]!\n",0,0,0)
+        a64_expect(61)
+        a64_expect(40)
+        for i in 0..cell(2) {
+            if i != 0 { a64_expect(44) }
+            a64_expr()
+            show("str w0,[x29,#~]\n",592+i*4,0,0)
+        }
+        a64_expect(41)
+        show("ldr x1,[sp],#16\nmov x0,x19\nadd x2,x29,#592\nbl FN(void_a64_state_put)\ncbnz w0,Lvs_fail\n",0,0,0)
+        return 0
+    }
+    if a64_match(n,"print") { a64_print() return 0 }
+    if a64_match(n,"seed") {
+        a64_expr()
+        show("mov w1,w0\nmov x0,x23\nbl FN(void_a64_state_seed)\n",0,0,0)
+        return 0
+    }
+    if a64_match(n,"let") {
+        v = a64_ident()
+        a64_expect(61)
+        a64_expr()
+        a64_store(a64_bind(v))
+        return 0
+    }
+    if a64_match(n,"for") {
+        oldvars = cell(4)
+        oldslots = cell(5)
+        olddepth = cell(7)
+        if olddepth >= 64 { failplan() }
+        v = a64_ident()
+        a64_word("in")
+        a64_expr()
+        idx = a64_bind(v)
+        a64_store(idx)
+        a64_expect(46)
+        a64_expect(46)
+        a64_expr()
+        limit = a64_slot()
+        a64_store(limit)
+        a64_expect(123)
+        // Fuse only a loop whose complete body is a single each. Bounds
+        // are already evaluated once and the loop counter cannot escape.
+        bodypos = cell(0)
+        if a64_alpha(a64_peek()) {
+            if a64_match(a64_ident(),"each") {
+                if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+                a64_expect(46)
+                dst = a64_field()
+                a64_expect(43)
+                a64_expect(61)
+                src = a64_field()
+                if a64_peek() == 125 {
+                    a64_expect(125)
+                    for i in 0..cell(3) {
+                        if dst == cell(300+i*5) || dst == cell(302+i*5) { failplan() }
+                    }
+                    done = a64_label()
+                    show("ldr w9,[x29,#~]\nldr w10,[x29,#~]\n",80+idx*4,80+limit*4,0)
+                    show("cmp w9,w10\nb.hs Lvs_n~\n",done,0,0)
+                    // The runtime proves affine coefficients against every
+                    // live row; rejection is an optimization decline only.
+                    show("mov x0,x19\nmov w1,#~\nbl FN(void_a64_state_try_virtualize)\nmov x0,x19\nmov w1,#~\nbl FN(void_a64_state_try_virtualize)\n",dst,src,0)
+                    show("ldr w9,[x29,#~]\nldr w10,[x29,#~]\n",80+idx*4,80+limit*4,0)
+                    show("sub w3,w10,w9\nmov x0,x19\nmov w1,#~\nmov w2,#~\nbl FN(void_a64_state_drift)\ncbnz w0,Lvs_fail\n",dst,src,0)
+                    show("Lvs_n~:\n",done,0,0)
+                    savecell(4,oldvars)
+                    savecell(5,oldslots)
+                    return 0
+                }
+            }
+        }
+        savecell(0,bodypos)
+        probe = a64_probe_update()
+        start = a64_label()
+        done = a64_label()
+        if probe == 2 {
+            show("ldr w9,[x29,#~]\nldr w10,[x29,#~]\n",80+idx*4,80+limit*4,0)
+            show("cmp w9,w10\nb.hs Lvs_n~\nsub w5,w10,w9\nmov x0,x19\nmov w1,#~\nmov x2,x23\n",done,cell(11),0)
+            mask = cell(12)
+            show("movz w3,#~\nmovk w3,#~,lsl #16\n",mask%65536,mask/65536,0)
+            mask = cell(13)
+            show("movz w4,#~\nmovk w4,#~,lsl #16\nbl FN(void_a64_state_scatter)\ncbnz w0,Lvs_fail\nLvs_n~:\n",mask%65536,mask/65536,done)
+            savecell(4,oldvars)
+            savecell(5,oldslots)
+            return 0
+        }
+        // Stream only when the count is positive and the complete checked
+        // input range exists. Otherwise the scalar path preserves failures.
+        if probe == 1 {
+            savecell(10,1)
+            show("ldr w9,[x29,#~]\nldr w10,[x29,#~]\n",80+idx*4,80+limit*4,0)
+            show("cmp w9,w10\nb.hs Lvs_n~\nsub w3,w10,w9\ncbz x20,Lvs_n~\nlsl x9,x3,#1\ncmp x21,x9\nb.lo Lvs_n~\n",done,start,start)
+            show("mov x0,x19\nmov w1,#~\nmov x2,x20\nbl FN(void_a64_state_stream)\ncbnz w0,Lvs_fail\n",cell(11),0,0)
+            show("ldr w9,[x29,#~]\nldr w10,[x29,#~]\nsub w10,w10,w9\nlsl x9,x10,#1\nsub x21,x21,x9\nadd x20,x20,x9,lsl #2\nb Lvs_n~\n",80+idx*4,80+limit*4,done)
+        }
+        savecell(0,bodypos)
+        show("Lvs_n~:\nldr w9,[x29,#~]\nldr w10,[x29,#~]\n",start,80+idx*4,80+limit*4)
+        show("cmp w9,w10\nb.hs Lvs_n~\n",done,0,0)
+        savecell(7,olddepth+1)
+        while a64_peek() != 125 { a64_stmt() }
+        a64_expect(125)
+        a64_load(idx)
+        show("add w0,w0,#1\n",0,0,0)
+        a64_store(idx)
+        show("b Lvs_n~\nLvs_n~:\n",start,done,0)
+        savecell(4,oldvars)
+        savecell(5,oldslots)
+        savecell(7,olddepth)
+        return 0
+    }
+    if a64_match(n,"batch") {
+        oldslots = cell(5)
+        a64_expr()
+        count = a64_slot()
+        a64_store(count)
+        start = a64_label()
+        done = a64_label()
+        show("Lvs_n~:\n",start,0,0)
+        a64_load(count)
+        show("cbz w0,Lvs_n~\n",done,0,0)
+        a64_word("print")
+        a64_print()
+        a64_load(count)
+        show("sub w0,w0,#1\n",0,0,0)
+        a64_store(count)
+        show("b Lvs_n~\nLvs_n~:\n",start,done,0)
+        savecell(5,oldslots)
+        return 0
+    }
+    if a64_match(n,"delete") {
+        a64_index()
+        show("mov w1,w0\nmov x0,x19\nbl FN(void_a64_state_delete)\ncbnz w0,Lvs_fail\n",0,0,0)
+        return 0
+    }
+    if a64_match(n,"dump") {
+        if a64_same(a64_ident(),cell(1)) == 0 || a64_peek() != 0 { failplan() }
+        show("mov x0,x19\nADDR x1,Lvs_dump\nmov x2,x22\nbl FN(void_a64_state_dump)\ncbnz w0,Lvs_fail\n",0,0,0)
+        return 0
+    }
+    if a64_match(n,"each") {
+        if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+        a64_expect(46)
+        dst = a64_field()
+        a64_expect(43)
+        a64_expect(61)
+        src = a64_field()
+        for i in 0..cell(3) {
+            if dst == cell(300+i*5) || dst == cell(302+i*5) { failplan() }
+        }
+        show("mov x0,x19\nmov w1,#~\nmov w2,#~\nbl FN(void_a64_state_each)\ncbnz w0,Lvs_fail\n",dst,src,0)
+        return 0
+    }
+    if a64_same(n,cell(1)) {
+        a64_expect(91)
+        a64_expr()
+        a64_expect(93)
+        show("str x0,[sp,#-16]!\n",0,0,0)
+        a64_expect(46)
+        f = a64_field()
+        a64_expect(61)
+        a64_expr()
+        show("mov w3,w0\nldr x1,[sp],#16\nmov x0,x19\nmov w2,#~\nbl FN(void_a64_state_update)\ncbnz w0,Lvs_fail\n",f,0,0)
+        return 0
+    }
+    v = a64_find(n,400,cell(4))
+    if v >= 0 {
+        a64_expect(61)
+        a64_expr()
+        a64_store(cell(528+v))
+        return 0
+    }
+    failplan()
+    return 0
+}
+// Emit exact validated table name in assembly symbol.
+fn a64_symbol_name() {
+    i = cell(1)
+    while a64_part(raw(i)) { emitbyte(raw(i)) i = i+1 }
+    return 0
+}
+fn a64_symbol(prefix) {
+    show(".globl FN(",0,0,0)
+    i = 0
+    while literal(prefix,i) != 0 { emitbyte(literal(prefix,i)) i = i+1 }
+    a64_symbol_name()
+    show(")\nFN(",0,0,0)
+    i = 0
+    while literal(prefix,i) != 0 { emitbyte(literal(prefix,i)) i = i+1 }
+    a64_symbol_name()
+    show("):\n",0,0,0)
+    return 0
+}
+// Recognize a complete, reduction-only source program. No state row or
+// intermediate query is observed; descriptor must be exactly packed input
+// rows (group,score,tie) and output queries must cover every group in order.
+fn a64_fold_pattern() {
+    if cell(2) != 3 || cell(3) != 1 { return 0 }
+    if cell(300) != 0 || cell(301) != 1 || cell(302) != 2 { return 0 }
+    if a64_tryword("for") == 0 || a64_alpha(a64_peek()) == 0 { return 0 }
+    idx = a64_ident()
+    if a64_tryword("in") == 0 || a64_digit(a64_peek()) == 0 { return 0 }
+    if a64_number() != 0 || a64_trychar(46) == 0 || a64_trychar(46) == 0 { return 0 }
+    if a64_trycall("input") == 0 || a64_trychar(123) == 0 || a64_tryword("put") == 0 { return 0 }
+    if a64_alpha(a64_peek()) == 0 || a64_same(a64_ident(),cell(1)) == 0 { return 0 }
+    if a64_trychar(91) == 0 || a64_alpha(a64_peek()) == 0 || a64_same(a64_ident(),idx) == 0 { return 0 }
+    if a64_trychar(93) == 0 || a64_trychar(61) == 0 || a64_trychar(40) == 0 { return 0 }
+    for i in 0..3 {
+        if i != 0 && a64_trychar(44) == 0 { return 0 }
+        if a64_trycall("input") == 0 { return 0 }
+    }
+    if a64_trychar(41) == 0 || a64_trychar(125) == 0 || a64_tryword("for") == 0 { return 0 }
+    if a64_alpha(a64_peek()) == 0 { return 0 }
+    group = a64_ident()
+    if a64_tryword("in") == 0 || a64_digit(a64_peek()) == 0 { return 0 }
+    if a64_number() != 0 || a64_trychar(46) == 0 || a64_trychar(46) == 0 || a64_digit(a64_peek()) == 0 { return 0 }
+    if a64_number() != cell(304) || a64_trychar(123) == 0 || a64_tryword("print") == 0 || a64_trychar(40) == 0 { return 0 }
+    if a64_alpha(a64_peek()) == 0 || a64_same(a64_ident(),cell(200)) == 0 { return 0 }
+    if a64_trychar(40) == 0 || a64_alpha(a64_peek()) == 0 || a64_same(a64_ident(),group) == 0 { return 0 }
+    if a64_trychar(41) == 0 || a64_trychar(41) == 0 || a64_trychar(125) == 0 { return 0 }
+    return a64_peek() == 0
+}
+fn a64_emit_fold() {
+    // Input is probed without consumption. An undersized/null/excessive
+    // count uses exactly the original scalar lowering. Runtime fold
+    // validates all group and tie keys before any output can be produced.
+    fallback = a64_label()
+    loopid = a64_label()
+    show("cbz x20,Lvs_n~\ncbz x21,Lvs_n~\nldr w4,[x20]\ncmp w4,#131072\nb.hi Lvs_n~\n",fallback,fallback,fallback)
+    show("mov x9,#3\nmov x10,#1\nmadd x9,x4,x9,x10\ncmp x21,x9\nb.lo Lvs_n~\n",fallback,0,0)
+    show("mov x0,x19\nmov w1,#~\nmov w2,#~\nadd x3,x20,#4\nbl FN(void_a64_state_fold)\ncbnz w0,Lvs_fail\n",cell(304),cell(303),0)
+    show("mov w20,#0\nLvs_n~:\nldr x0,[x19,w20,uxtw #3]\nbl Lvs_print\ncbnz w0,Lvs_fail\nadd w20,w20,#1\ncmp w20,#~\nb.lo Lvs_n~\nmov w0,#0\nb Lvs_exit\n",loopid,cell(304),loopid)
+    show("Lvs_n~:\n",fallback,0,0)
+    return 0
+}
+// Checked dynamic State source lowering. Use the same lexer, declaration
+// parser, scopes and validation. Runtime context is the wrapper frame in v0;
+// v1=zero, v2=one, v3=UINT64_MAX, v4=table, v5=RNG. Temporaries use a bounded
+// reusable stack; all are defined in entry to satisfy current CFG selector.
+fn vsi_temp() {
+    n = cell(20)
+    if n >= 4096 { ir_unsupported() }
+    savecell(20,n+1)
+    if n+1 > cell(22) { savecell(22,n+1) }
+    return n
+}
+fn vsi_free(n) { savecell(20,n) }
+fn vsi_block() {
+    n = cell(21)
+    if n >= 16384 { ir_unsupported() }
+    savecell(21,n+1)
+    return n
+}
+fn vsi_bindblock(n) { ir_record(1,0,n,0,0) }
+fn vsi_jump(n) { ir_record(5,0,n,0,0) }
+fn vsi_const(dst,val) { ir_record(2,dst,val,0,0) }
+fn vsi_binary(op,dst,a,b) { ir_record(op,dst,a,b,0) }
+fn vsi_u32(dst,a) { ir_record(24,dst,a,0,0) }
+fn vsi_load(dst,slot) {
+    if slot >= 128 { ir_unsupported() }
+    ir_record(35,dst,0,0,3264+slot*8)
+}
+fn vsi_store(slot,value) {
+    if slot >= 128 { ir_unsupported() }
+    ir_record(34,0,0,value,3264+slot*8)
+}
+fn vsi_call(sym,dst,n,a,b,c,d) {
+    if n > 0 { ir_record(9,0,a,0,0) }
+    if n > 1 { ir_record(9,1,b,0,0) }
+    if n > 2 { ir_record(9,2,c,0,0) }
+    if n > 3 { ir_record(9,3,d,0,0) }
+    ir_record(11,dst,sym,n,0)
+}
+fn vsi_check(status) {
+    next = vsi_block()
+    ir_record(6,0,status,1,next)
+    vsi_bindblock(next)
+}
+fn vsi_check64(status) {
+    t = vsi_temp()
+    vsi_binary(22,t,status,3)
+    vsi_check(t)
+    vsi_free(t)
+}
+fn vsi_primary() {
+    dst = vsi_temp()
+    if a64_digit(a64_peek()) {
+        vsi_const(dst,a64_number())
+        return dst
+    }
+    if a64_trychar(40) {
+        v = vsi_nested_expr()
+        a64_expect(41)
+        vsi_binary(3,dst,v,1)
+        vsi_free(dst+1)
+        return dst
+    }
+    n = a64_ident()
+    if a64_match(n,"input") {
+        a64_expect(40)
+        a64_expect(41)
+        savecell(10,1)
+        vsi_call(1,dst,1,0,0,0,0)
+        vsi_check64(dst)
+        return dst
+    }
+    if a64_match(n,"rand") {
+        a64_expect(40)
+        a64_expect(41)
+        vsi_call(2,dst,1,5,0,0,0)
+        return dst
+    }
+    q = a64_find(n,200,cell(3))
+    if q >= 0 {
+        a64_expect(40)
+        arg = vsi_nested_expr()
+        a64_expect(41)
+        qreg = vsi_temp()
+        vsi_const(qreg,q)
+        vsi_call(4,dst,3,4,qreg,arg,0)
+        vsi_check64(dst)
+        vsi_free(dst+1)
+        return dst
+    }
+    v = a64_find(n,400,cell(4))
+    if v < 0 { failplan() }
+    vsi_load(dst,cell(528+v))
+    return dst
+}
+fn vsi_term() {
+    a = vsi_primary()
+    while 1 {
+        op = a64_peek()
+        if op != 42 && op != 37 { break }
+        a64_expect(op)
+        b = vsi_primary()
+        if op == 42 { vsi_binary(18,a,a,b) vsi_u32(a,a) }
+        else { vsi_call(12,a,2,a,b,0,0) vsi_check64(a) }
+        vsi_free(a+1)
+    }
+    return a
+}
+fn vsi_expr() {
+    depth = cell(8)
+    if depth >= 128 { failplan() }
+    savecell(8,depth+1)
+    a = vsi_term()
+    while 1 {
+        op = a64_peek()
+        if op != 43 && op != 45 { break }
+        a64_expect(op)
+        b = vsi_term()
+        if op == 43 { vsi_binary(3,a,a,b) }
+        else { vsi_binary(4,a,a,b) }
+        vsi_u32(a,a)
+        vsi_free(a+1)
+    }
+    savecell(8,depth)
+    return a
+}
+fn vsi_index() {
+    if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+    a64_expect(91)
+    v = vsi_expr()
+    a64_expect(93)
+    return v
+}
+fn vsi_print() {
+    a64_expect(40)
+    v = vsi_expr()
+    a64_expect(41)
+    vsi_call(11,v,1,v,0,0,0)
+    vsi_check(v)
+    vsi_free(v)
+}
+// All specialized operations use the same checked machine-code CFG.
+fn vsi_opt_drift(idx,limit,dst,src) {
+    mark = cell(20)
+    lo = vsi_temp()
+    vsi_load(lo,idx)
+    cond = vsi_temp()
+    vsi_binary(23,cond,lo,limit)
+    work = vsi_block()
+    done = vsi_block()
+    ir_record(6,0,cond,work,done)
+    vsi_bindblock(work)
+    steps = vsi_temp()
+    vsi_binary(4,steps,limit,lo)
+    d = vsi_temp()
+    sr = vsi_temp()
+    status = vsi_temp()
+    vsi_const(d,dst)
+    vsi_const(sr,src)
+    vsi_call(13,status,2,4,d,0,0)
+    vsi_call(13,status,2,4,sr,0,0)
+    vsi_call(14,status,4,4,d,sr,steps)
+    vsi_check(status)
+    vsi_jump(done)
+    vsi_bindblock(done)
+    vsi_free(mark)
+    return 0
+}
+fn vsi_opt_scatter(idx,limit,field,mask,value_mask) {
+    mark = cell(20)
+    lo = vsi_temp()
+    vsi_load(lo,idx)
+    test = vsi_temp()
+    vsi_binary(23,test,lo,limit)
+    work = vsi_block()
+    done = vsi_block()
+    ir_record(6,0,test,work,done)
+    vsi_bindblock(work)
+    count = vsi_temp()
+    vsi_binary(4,count,limit,lo)
+    f = vsi_temp()
+    m = vsi_temp()
+    v = vsi_temp()
+    vsi_const(f,field)
+    vsi_const(m,mask)
+    vsi_const(v,value_mask)
+    ir_record(9,0,4,0,0)
+    ir_record(9,1,f,0,0)
+    ir_record(9,2,5,0,0)
+    ir_record(9,3,m,0,0)
+    ir_record(9,4,v,0,0)
+    ir_record(9,5,count,0,0)
+    ir_record(11,test,15,6,0)
+    vsi_check(test)
+    vsi_jump(done)
+    vsi_bindblock(done)
+    vsi_free(mark)
+    return 0
+}
+fn vsi_opt_stream(idx,limit,field,scalar,done) {
+    mark = cell(20)
+    lo = vsi_temp()
+    vsi_load(lo,idx)
+    test = vsi_temp()
+    vsi_binary(23,test,lo,limit)
+    work = vsi_block()
+    ir_record(6,0,test,work,done)
+    vsi_bindblock(work)
+    count = vsi_temp()
+    vsi_binary(4,count,limit,lo)
+    f = vsi_temp()
+    vsi_const(f,field)
+    vsi_call(16,test,3,0,f,count,0)
+    two = vsi_temp()
+    vsi_const(two,2)
+    vsi_binary(22,two,test,two)
+    complete = vsi_block()
+    ir_record(6,0,two,scalar,complete)
+    vsi_bindblock(complete)
+    vsi_check(test)
+    vsi_jump(done)
+    vsi_free(mark)
+    return 0
+}
+fn vsi_opt_fold() {
+    mark = cell(20)
+    groups = vsi_temp()
+    kind = vsi_temp()
+    status = vsi_temp()
+    test = vsi_temp()
+    vsi_const(groups,cell(304))
+    vsi_const(kind,cell(303))
+    vsi_call(17,status,3,0,groups,kind,0)
+    vsi_const(test,2)
+    vsi_binary(22,test,status,test)
+    fallback = vsi_block()
+    complete = vsi_block()
+    ir_record(6,0,test,fallback,complete)
+    vsi_bindblock(complete)
+    vsi_check(status)
+    i = vsi_temp()
+    width = vsi_temp()
+    ptr = vsi_temp()
+    val = vsi_temp()
+    vsi_const(i,0)
+    vsi_const(width,8)
+    loopid = vsi_block()
+    done = vsi_block()
+    vsi_jump(loopid)
+    vsi_bindblock(loopid)
+    vsi_binary(18,ptr,i,width)
+    vsi_binary(3,ptr,ptr,4)
+    ir_record(35,val,ptr,0,0)
+    vsi_call(11,status,1,val,0,0,0)
+    vsi_check(status)
+    vsi_binary(3,i,i,2)
+    vsi_binary(23,test,i,groups)
+    ir_record(6,0,test,loopid,done)
+    vsi_bindblock(done)
+    ir_record(7,0,1,0,0)
+    vsi_bindblock(fallback)
+    vsi_free(mark)
+    return 0
+}
+fn vsi_stmt() {
+    mark = cell(20)
+    n = a64_ident()
+    if a64_match(n,"put") {
+        idx = vsi_index()
+        a64_expect(61)
+        a64_expect(40)
+        for i in 0..cell(2) {
+            if i != 0 { a64_expect(44) }
+            val = vsi_expr()
+            t = vsi_temp()
+            vsi_const(t,i)
+            vsi_call(5,t,3,0,t,val,0)
+            vsi_free(val)
+        }
+        a64_expect(41)
+        ptr = vsi_temp()
+        vsi_const(ptr,592)
+        vsi_binary(3,ptr,0,ptr)
+        vsi_call(6,ptr,3,4,idx,ptr,0)
+        vsi_check(ptr)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"print") { vsi_print() return 0 }
+    if a64_match(n,"seed") {
+        v = vsi_expr()
+        vsi_call(3,v,2,5,v,0,0)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"let") {
+        v = a64_ident()
+        a64_expect(61)
+        val = vsi_expr()
+        vsi_store(a64_bind(v),val)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"for") {
+        oldvars = cell(4)
+        oldslots = cell(5)
+        olddepth = cell(7)
+        if olddepth >= 64 { failplan() }
+        v = a64_ident()
+        a64_word("in")
+        val = vsi_expr()
+        idx = a64_bind(v)
+        vsi_store(idx,val)
+        vsi_free(mark)
+        a64_expect(46)
+        a64_expect(46)
+        limit = vsi_expr()
+        a64_expect(123)
+        // Exactly the whole-loop proofs used by the assembly source path.
+        bodypos = cell(0)
+        if a64_tryword("each") {
+            if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+            a64_expect(46)
+            d = a64_field()
+            a64_expect(43)
+            a64_expect(61)
+            sr = a64_field()
+            if a64_peek() == 125 {
+                a64_expect(125)
+                for i in 0..cell(3) {
+                    if d == cell(300+i*5) || d == cell(302+i*5) { failplan() }
+                }
+                vsi_opt_drift(idx,limit,d,sr)
+                savecell(4,oldvars)
+                savecell(5,oldslots)
+                vsi_free(mark)
+                return 0
+            }
+        }
+        savecell(0,bodypos)
+        probe = a64_probe_update()
+        if probe == 2 {
+            vsi_opt_scatter(idx,limit,cell(11),cell(12),cell(13))
+            savecell(4,oldvars)
+            savecell(5,oldslots)
+            vsi_free(mark)
+            return 0
+        }
+        savecell(0,bodypos)
+        cond = vsi_block()
+        body = vsi_block()
+        done = vsi_block()
+        if probe == 1 {
+            savecell(10,1)
+            vsi_opt_stream(idx,limit,cell(11),cond,done)
+        } else { vsi_jump(cond) }
+        vsi_bindblock(cond)
+        current = vsi_temp()
+        vsi_load(current,idx)
+        vsi_binary(23,current,current,limit)
+        ir_record(6,0,current,body,done)
+        vsi_free(current)
+        vsi_bindblock(body)
+        savecell(7,olddepth+1)
+        while a64_peek() != 125 { vsi_stmt() }
+        a64_expect(125)
+        current = vsi_temp()
+        vsi_load(current,idx)
+        vsi_binary(3,current,current,2)
+        vsi_u32(current,current)
+        vsi_store(idx,current)
+        vsi_jump(cond)
+        vsi_bindblock(done)
+        savecell(4,oldvars)
+        savecell(5,oldslots)
+        savecell(7,olddepth)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"batch") {
+        count = vsi_expr()
+        cond = vsi_block()
+        body = vsi_block()
+        done = vsi_block()
+        vsi_jump(cond)
+        vsi_bindblock(cond)
+        ir_record(6,0,count,body,done)
+        vsi_bindblock(body)
+        a64_word("print")
+        vsi_print()
+        vsi_binary(4,count,count,2)
+        vsi_u32(count,count)
+        vsi_jump(cond)
+        vsi_bindblock(done)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"delete") {
+        idx = vsi_index()
+        vsi_call(8,idx,2,4,idx,0,0)
+        vsi_check(idx)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"dump") {
+        if a64_same(a64_ident(),cell(1)) == 0 || a64_peek() != 0 { failplan() }
+        t = vsi_temp()
+        vsi_call(10,t,1,4,0,0,0)
+        vsi_check(t)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_match(n,"each") {
+        if a64_same(a64_ident(),cell(1)) == 0 { failplan() }
+        a64_expect(46)
+        dst = a64_field()
+        a64_expect(43)
+        a64_expect(61)
+        src = a64_field()
+        for i in 0..cell(3) {
+            if dst == cell(300+i*5) || dst == cell(302+i*5) { failplan() }
+        }
+        d = vsi_temp()
+        sr = vsi_temp()
+        vsi_const(d,dst)
+        vsi_const(sr,src)
+        vsi_call(9,d,3,4,d,sr,0)
+        vsi_check(d)
+        vsi_free(mark)
+        return 0
+    }
+    if a64_same(n,cell(1)) {
+        a64_expect(91)
+        idx = vsi_expr()
+        a64_expect(93)
+        a64_expect(46)
+        f = a64_field()
+        a64_expect(61)
+        val = vsi_expr()
+        field = vsi_temp()
+        vsi_const(field,f)
+        vsi_call(7,field,4,4,idx,field,val)
+        vsi_check(field)
+        vsi_free(mark)
+        return 0
+    }
+    v = a64_find(n,400,cell(4))
+    if v >= 0 {
+        a64_expect(61)
+        result = vsi_expr()
+        vsi_store(cell(528+v),result)
+        vsi_free(mark)
+        return 0
+    }
+    failplan()
+    return 0
+}
+fn vsi_body() {
+    bodypos = cell(0)
+    fold = a64_fold_pattern()
+    savecell(0,bodypos)
+    savecell(20,6)
+    savecell(21,2)
+    savecell(22,6)
+    vsi_bindblock(0)
+    ir_record(8,0,0,0,0)
+    vsi_const(1,0)
+    vsi_const(2,1)
+    vsi_const(3,-1)
+    ir_record(35,4,0,0,3200)
+    ir_record(35,5,0,0,3232)
+    for i in 6..64 { vsi_const(i,0) }
+    if fold { vsi_opt_fold() }
+    while a64_peek() != 0 { vsi_stmt() }
+    ir_record(7,0,1,0,0)
+    vsi_bindblock(1)
+    ir_record(7,0,2,0,0)
+    ir_finish(cell(22),cell(21))
+    return 0
+}
+fn compile_state_source() {
+    a64_parse_decl()
+    a64_template(0)
+    size = 192+131072+4*131072*cell(2)+1593344
+    show("mov w0,#131072\nmov w1,#~\nbl FN(void_a64_state_size)\ncbz x0,Lvs_fail\nmovz w25,#~\nmovk w25,#~,lsl #16\ncmp x0,x25\nb.hi Lvs_fail\n",cell(2),size%65536,size/65536)
+    show("cbnz x19,Lvs_borrow\ncbnz x26,Lvs_fail\nmov x0,x25\nbl FN(malloc)\ncbz x0,Lvs_fail\nmov x19,x0\nmov x24,#1\nb Lvs_allocated\nLvs_borrow:\ntst x19,#15\nb.ne Lvs_fail\ncmp x26,x25\nb.lo Lvs_fail\nLvs_allocated:\nmov x0,x19\nmov x1,x25\nmov w2,#131072\nmov w3,#~\nADDR x4,Lvs_queries\nmov w5,#~\nbl FN(void_a64_state_init)\ncbnz w0,Lvs_fail\n",cell(2),cell(3),0)
+    show("mov x0,x23\nmov w1,#5489\nbl FN(void_a64_state_seed)\n",0,0,0)
+    if ir_mode() {
+        vsi_body()
+        show("str x19,[x29,#3200]\nstr x20,[x29,#3208]\nstr x21,[x29,#3216]\nstr x22,[x29,#3224]\nstr x23,[x29,#3232]\nmov x0,x29\nbl FN(void_state_machine_body)\nb Lvs_exit\n",0,0,0)
+    } else {
+        bodypos = cell(0)
+        if a64_fold_pattern() { a64_emit_fold() }
+        savecell(0,bodypos)
+        while a64_peek() != 0 { a64_stmt() }
+    }
+    if object_mode() == 0 && cell(10) { failplan() }
+    a64_template(1)
+    for i in 0..cell(3)*5 { show(".long ~\n",cell(300+i),0,0) }
+    show(".text\n.p2align 2\n",0,0,0)
+    if object_mode() {
+        if cell(10) {
+            a64_symbol("void_feed_")
+            show("mov x3,#0\nmov x4,#0\nb Lvs_entry\n",0,0,0)
+        } else {
+            a64_symbol("void_run_")
+            show("mov x1,#0\nmov x2,#0\nmov x3,#0\nmov x4,#0\nb Lvs_entry\n",0,0,0)
+        }
+        a64_symbol("void_bytes_")
+        a64_imm(size)
+        show("ret\n",0,0,0)
+        a64_symbol("void_work_")
+        show("cbz x3,Lvs_invalid_work\nb Lvs_entry\nLvs_invalid_work:\nmov w0,#1\nret\n",0,0,0)
+    } else {
+        show(".globl FN(main)\nFN(main):\nmov w0,#1\nmov x1,#0\nmov x2,#0\nmov x3,#0\nmov x4,#0\nb Lvs_entry\n",0,0,0)
+    }
+    if ir_mode() { show("#include \"state_frontend_ir_helpers.S\"\n#include \"state_machine_body.S\"\n",0,0,0) }
+    show("#define VOID_A64_STATE_LOCAL 1\n#include \"state_runtime.S\"\n",0,0,0)
+    return 0
+}
+// @end03

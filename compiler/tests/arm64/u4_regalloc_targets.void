@@ -1,0 +1,17 @@
+import "../../ir/regalloc_targets.void"
+
+print(reg_callee_name(TARGET_WIN32(), 1))
+print(reg_callee_name(TARGET_WIN32(), 3))
+print(reg_callee_name(TARGET_WIN64(), 6))
+print(reg_callee_name(TARGET_WIN64(), 7))
+print(reg_callee_name(TARGET_LINUX_X64(), 5))
+print(reg_callee_name(TARGET_MAC_ARM64(), 10))
+print(reg_arg_name(TARGET_WIN32(), 0))
+print(reg_arg_name(TARGET_WIN64(), 0))
+print(reg_arg_name(TARGET_WIN64(), 4))
+print(reg_arg_name(TARGET_LINUX_X64(), 0))
+print(reg_arg_name(TARGET_LINUX_X64(), 5))
+print(reg_arg_name(TARGET_LINUX_ARM64(), 7))
+print(reg_ret_name(TARGET_WIN32()))
+print(reg_ret_name(TARGET_WIN64()))
+print(reg_ret_name(TARGET_MAC_ARM64()))
