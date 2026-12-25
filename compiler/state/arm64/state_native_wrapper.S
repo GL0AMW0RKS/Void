@@ -55,6 +55,27 @@ mov x2,#0
 mov x3,#0
 mov x4,#0
 b Lvs_entry
+// The reusable wrapper also serves relocatable State objects. Their linker
+// publishes only the schema-specific ABI aliases, keeping these entries local.
+.globl FN(void_state_run_entry),FN(void_state_feed_entry)
+.globl FN(void_state_bytes_entry),FN(void_state_work_entry)
+FN(void_state_run_entry):
+mov x1,#0
+mov x2,#0
+FN(void_state_feed_entry):
+mov x3,#0
+mov x4,#0
+b Lvs_entry
+FN(void_state_bytes_entry):
+ADDR x9,FN(void_state_config)
+ldr w0,[x9,#8]
+ret
+FN(void_state_work_entry):
+cbz x3,Lvs_invalid_work
+b Lvs_entry
+Lvs_invalid_work:
+mov w0,#1
+ret
 .globl FN(vsi_input),FN(vsi_setvalue),FN(vsi_print),FN(vsi_dump)
 .globl FN(vsi_rem),FN(vsi_stream),FN(vsi_fold)
 #include "state_frontend_ir_helpers.S"

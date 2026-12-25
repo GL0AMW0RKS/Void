@@ -232,7 +232,17 @@ pub fn void_macho_dylib_write(ctx: int,install_name: string,out: string) -> int 
 // Cross-file relocatable object merge (`ld -r`): concatenates multiple ELF64
 // or Mach-O AArch64 relocatable objects into one relocatable .o, resolving
 // internal CALL26/BRANCH26 references and preserving external relocations.
-pub fn void_reloc_merge(objs: vec,fmt: int,out: string) -> int {
+// State config and all its consumers share one merged text section. Convert
+// the ADRP/ADD pair to a link-position-independent ADR/NOP pair, so each State
+// object can keep its own private configuration and helper symbols.
+fn ow_state_address(p: int,loc: int,target: int,ty: int) {
+    if ty==275 {
+        delta=target-loc
+        reg=vos_word(p)&31
+        ow32(p,0x10000000|((delta&3)<<29)|(((delta>>2)&524287)<<5)|reg)
+    } else { ow32(p,0xd503201f) }
+}
+pub fn void_reloc_merge(objs: vec,fmt: int,out: string,state_name: string,state_feed: int) -> int {
     nobj=len(objs)
     bases=vec() tsizes=vec() total_text=0
     defs=vec() rels=vec()
@@ -322,6 +332,8 @@ pub fn void_reloc_merge(objs: vec,fmt: int,out: string) -> int {
                     diff=(def_map[nm]+addend-loc)/4
                     insn=vos_word(merged+loc)&4294967295
                     ow32(merged+loc,(insn&0xfc000000)|(diff&0x03ffffff))
+                } else if len(state_name)>0 && nm=="void_state_config" && (rty==275 || rty==277) {
+                    ow_state_address(merged+loc,loc,def_map[nm]+addend,rty)
                 } else {
                     push(rels,nm) push(rels,loc) push(rels,rty) push(rels,addend)
                 }
@@ -359,6 +371,10 @@ pub fn void_reloc_merge(objs: vec,fmt: int,out: string) -> int {
                     diff=(def_map[nm]-loc)/4
                     insn=vos_word(merged+loc)&4294967295
                     ow32(merged+loc,(insn&0xfc000000)|(diff&0x03ffffff))
+                } else if len(state_name)>0 && nm=="void_state_config" && (kind==3 || kind==4) {
+                    rty=275
+                    if kind==4 { rty=277 }
+                    ow_state_address(merged+loc,loc,def_map[nm],rty)
                 } else {
                     rty=283
                     if kind==3 { rty=275 }
@@ -409,6 +425,16 @@ pub fn void_reloc_merge(objs: vec,fmt: int,out: string) -> int {
                 cur+=csz
             }
         }
+    }
+    if len(state_name)>0 {
+        defs=vec()
+        if state_feed {
+            push(defs,"void_feed_"+state_name) push(defs,def_map["void_state_feed_entry"])
+        } else {
+            push(defs,"void_run_"+state_name) push(defs,def_map["void_state_run_entry"])
+        }
+        push(defs,"void_bytes_"+state_name) push(defs,def_map["void_state_bytes_entry"])
+        push(defs,"void_work_"+state_name) push(defs,def_map["void_state_work_entry"])
     }
     ctx=vos_map(64)
     vos_store(ctx,merged) vos_store(ctx+8,total_text) vos_store(ctx+16,0)

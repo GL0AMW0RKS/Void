@@ -28,7 +28,7 @@ extern fn void_elf_dynamic_space(names: int,extra: int) -> int
 extern fn void_elf_dynamic_finish(ctx: int) -> int
 extern fn void_elf_shared_write(ctx: int,out: string) -> int
 extern fn void_macho_dylib_write(ctx: int,install_name: string,out: string) -> int
-extern fn void_reloc_merge(objs: int,fmt: int,out: string) -> int
+extern fn void_reloc_merge(objs: int,fmt: int,out: string,state_name: string,state_feed: int) -> int
 
 image: int = 0
 image_size: int = 0
@@ -1431,9 +1431,24 @@ fn reloc_merge_cmd(av: vec) {
     fmt: int=(av[2] as string)=="elf"
     objs=vec()
     for i in 4..len(av) { push(objs,loadobject(av[i] as string)) }
-    void_reloc_merge(objs as int,fmt,av[3] as string)
+    void_reloc_merge(objs as int,fmt,av[3] as string,"",0)
+}
+fn state_reloc_merge_cmd(av: vec) {
+    fmt: int=(av[2] as string)=="elf"
+    lines=fast_split_lines(read_file(av[4] as string))
+    name="" feed=0
+    for i in 0..len(lines) {
+        line: string=lines[i] as string
+        if len(line)>20 && line[0..19]==".globl FN(void_run_" { name=line[19..len(line)-1] }
+        if len(line)>21 && line[0..20]==".globl FN(void_feed_" { name=line[20..len(line)-1] feed=1 }
+    }
+    if len(name)==0 { unsupported() }
+    objs=vec()
+    for i in 5..len(av) { push(objs,loadobject(av[i] as string)) }
+    void_reloc_merge(objs as int,fmt,av[3] as string,name,feed)
 }
 arguments=args()
+if (arguments[1] as string)=="--state-reloc-merge" { state_reloc_merge_cmd(arguments) exit(0) }
 if (arguments[1] as string)=="--raw-elf-executable" { void_raw_elf_executable(arguments[2] as string,arguments[3] as string) chmod(arguments[3] as string,493) exit(0) }
 if (arguments[1] as string)=="--state-config" { state_config_object(arguments) exit(0) }
 if (arguments[1] as string)=="--raw-object" { void_raw_object(arguments[4] as string,arguments[5] as string,arguments[6] as string,arguments[3] as string,(arguments[2] as string)=="elf") exit(0) }

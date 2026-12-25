@@ -113,20 +113,31 @@ build/native/void-state-arm64 ir <"$tmp/many_cfg.void" >"$tmp/many_cfg.S" 3>"$tm
 read -r bcount <<<"$(od -An -tu8 -j24 -N8 "$tmp/many_cfg.vsi")"
 (( bcount > 64 )) || { echo 'FAIL: generated source did not exceed 64 CFG blocks'; exit 1; }
 echo "PASS: $bcount CFG blocks lower to forced machine code"
-# Truly oversized CFG is an explicit capacity fallback; forced machine mode
-# rejects and must not leave a stale output. Auto compilation remains usable.
+# The native ARM64 frontend now has a dynamically grown record buffer and
+# accepts CFGs beyond the old 256-block limit. The NASM bootstrap on Linux
+# x86-64 still has the old limit; retain its explicit capacity test there.
 {
     echo 'state rows(g,id,v)'
     echo 'query best = min(v) by g[1] tie id'
     for ((i=0;i<270;i++)); do echo 'print(1)'; done
 } >"$tmp/capacity.void"
-rm -f "$tmp/capacity-a64"
-if VOID_STATE_MACHINE_IR=1 native_a64 "$tmp/capacity.void" "$tmp/capacity-a64"; then
-    echo 'FAIL: oversized CFG accepted as machine code'; exit 1
+if [[ $(uname -s) == Darwin && $(uname -m) == arm64 ]]; then
+    build/native/void-state-arm64 ir <"$tmp/capacity.void" >"$tmp/capacity.S" 3>"$tmp/capacity.vsi"
+    read -r bcount <<<"$(od -An -tu8 -j24 -N8 "$tmp/capacity.vsi")"
+    (( bcount > 256 )) || { echo 'FAIL: generated source did not exceed 256 CFG blocks'; exit 1; }
+    VOID_STATE_MACHINE_IR=1 VOID_STATE_TRACE_BACKEND=1 compare "$tmp/capacity.void"
+    for ((i=0;i<270;i++)); do echo 1; done >"$tmp/capacity.expected"
+    cmp "$tmp/a64.out" "$tmp/capacity.expected"
+    echo "PASS: $bcount CFG blocks execute in native ARM64 VSI machine code"
+else
+    rm -f "$tmp/capacity-a64"
+    if VOID_STATE_MACHINE_IR=1 native_a64 "$tmp/capacity.void" "$tmp/capacity-a64"; then
+        echo 'FAIL: oversized CFG accepted by fixed-capacity x86 bootstrap'; exit 1
+    fi
+    [[ ! -e "$tmp/capacity-a64" ]]
+    VOID_STATE_MACHINE_IR=auto compare "$tmp/capacity.void"
+    echo 'PASS: x86 bootstrap VSI capacity rejection and verified auto fallback'
 fi
-[[ ! -e "$tmp/capacity-a64" ]]
-VOID_STATE_MACHINE_IR=auto compare "$tmp/capacity.void"
-echo 'PASS: explicit VSI capacity rejection and verified auto fallback'
 cat >"$tmp/modzero.void" <<'EOF'
 state rows(g,id,v)
 query best = min(v) by g[1] tie id

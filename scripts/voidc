@@ -471,11 +471,9 @@ if [[ $arch == arm64 && $count == 1 && $cmd != bindings ]] &&
                         fail 'native State VSI body generation failed'
                     "$phase6_linker" --state-config "$state_format" "$tmp/state_config.o" "$tmp/state.S"
                     if [[ $kind == object ]]; then
-                        # E07/E08: Native relocatable object merge (wrapper + runtime + body + config + named exports), ZERO cc/clang!
-                        sname=$(sed -nE 's/^[[:space:]]*state[[:space:]]+([A-Za-z_][A-Za-z0-9_]*)[[:space:]]*\(.*/\1/p' "${sources[0]}" | head -n 1)
-                        exp_asm="LinBegin void_bytes_${sname},16\nLinImm x0,0\nLinEnd 16\nLinBegin void_run_${sname},16\nVcall main,0\nLinEnd 16\nLinBegin void_work_${sname},16\nVcall main,0\nLinEnd 16\n"
-                        printf '%b' "$exp_asm" | "$phase6_linker" --object "$state_format" "$tmp/state_exports.o"
-                        "$phase6_linker" --reloc-merge "$state_format" "$out" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o" "$tmp/state_exports.o"
+                        # Merge the real wrapper, runtime, machine body, and schema;
+                        # export only the parser-proven program-specific ABI names.
+                        "$phase6_linker" --state-reloc-merge "$state_format" "$out" "$tmp/state.S" "$state_wrapper" "$state_runtime" "$tmp/state_body.o" "$tmp/state_config.o"
                         [[ ${VOID_NATIVE_LINK_TRACE:-0} != 1 ]] || echo "Native ARM64 linker: State $state_format relocatable object" >&2
                         exit 0
                     fi
