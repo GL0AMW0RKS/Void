@@ -2,7 +2,12 @@ name: void-ci
 
 on:
   push:
+    branches: [main]
   pull_request:
+
+concurrency:
+  group: void-ci-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   test:
