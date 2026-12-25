@@ -87,6 +87,7 @@
 %endif
 ; Single-query group membership. Untouched bitmap pages stay demand-zero.
 %define NS_BYTES (JT_BASE+JT_SIZE)
+%define NS_EXIT_STATUS (NS_BYTES+4) ; state main result, separate from output count
 %define GM_BASE (NS_BYTES+8+65536)
 %define GM_READY GM_BASE ; 0 cold, 1 flat, 2 bitmap, 3 dense, 4 cyclic
 %define GM_STRIDE 5       ; implicit membership by slot mod group count

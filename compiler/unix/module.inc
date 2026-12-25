@@ -732,6 +732,7 @@ ux_tune_os equ $-1
     lea r13,[rel ux_line]
     lea r12,[rel ux_state_fail]
     xor ebp,ebp
+    mov dword [r15+NS_EXIT_STATUS],0
 ux_body_call:
     call $+5
     call ux_flush
@@ -754,7 +755,7 @@ ux_trace_number equ $-4
 ux_cost_number equ $-4
     syscall
 %endif
-    xor eax,eax
+    mov eax,[r15+NS_EXIT_STATUS]
     ret
 ux_state_fail:
     mov edi,1

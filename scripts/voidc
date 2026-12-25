@@ -157,11 +157,14 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
                           -x $arm_host && -x $native_linker && -f $native_template &&
                           $fast_text != *'import '* ]]; then
                         set +e
-                        "$arm_host" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src" | "$native_linker" "$native_template" "$fast_out" >/dev/null
+                        { "$arm_host" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src" && printf '#voidc_complete\n'; } | "$native_linker" "$native_template" "$fast_out" --completed-stdin >/dev/null
                         pipe_rc=("${PIPESTATUS[@]}")
                         set -e
                         if [[ ${pipe_rc[0]} == 0 && ${pipe_rc[1]} == 0 ]]; then
                             exit 0
+                        fi
+                        if [[ ${pipe_rc[0]} != 0 && ${pipe_rc[0]} != 77 ]]; then
+                            exit "${pipe_rc[0]}"
                         fi
                     fi
                     parser_rc=77

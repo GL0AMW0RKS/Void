@@ -143,10 +143,11 @@ ns_envelope:
     lea r13,[rel ns_out]
     lea r12,[rel ns_exit_error]
     xor ebp,ebp                    ; buffered output length across calls
+    mov dword [r15+NS_EXIT_STATUS],0
 ns_body_call:
     call $+5
     call ns_flush
-    xor ecx,ecx
+    mov ecx,[r15+NS_EXIT_STATUS]
     jmp ns_exit
 ns_exit_error:
     mov ecx,1

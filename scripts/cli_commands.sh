@@ -97,8 +97,23 @@ case $cmd in
             for f in void.project.json void.toml void.lock src tests; do
                 [[ ! -e "$project/$f" ]] || files+=("./$name/$f")
             done
-            (( ${#files[@]} )) || fail 'no project files'
-            tar -czf "$tmp/archive" -C "$(dirname "$project")" "${files[@]}"
+            # Flat projects use the same pack command as scaffolded projects.
+            if (( ${#files[@]} == 0 )); then
+                for f in "$project"/*.{void,v,vo,vd,c,cc,cpp,h,hpp}; do
+                    [[ -f $f ]] || continue
+                    files+=("./$name/${f##*/}")
+                done
+                (( ${#files[@]} )) || fail 'no project files'
+                for f in README.md LICENSE build.sh web assets include lib dist; do
+                    [[ ! -e "$project/$f" ]] || files+=("./$name/$f")
+                done
+            fi
+            archive_out="$(cd "$(dirname "$out")" && pwd)/$(basename "$out")"
+            exclude=()
+            if [[ $archive_out == "$project/"* ]]; then
+                exclude=(--exclude="./$name/${archive_out#"$project/"}")
+            fi
+            tar -czf "$tmp/archive" "${exclude[@]}" -C "$(dirname "$project")" "${files[@]}"
             mv "$tmp/archive" "$out"
         else
             out=${out:-build/doc}

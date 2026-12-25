@@ -32,7 +32,7 @@ ux_state_object:
     mov edx,[rsp+16]
     mov [r15-8],edx
     call ux_state_main
-    xor ebp,ebp
+    mov ebp,eax
     jmp .cleanup
 .unwind:
     ; A bad slot or a failed write may be nested inside generated loops.

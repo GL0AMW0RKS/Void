@@ -3,6 +3,7 @@
 
 import os
 import subprocess
+import tarfile
 import sys
 import tempfile
 
@@ -51,6 +52,24 @@ def main():
         pkg_tar = os.path.join(tmp, "demo_app.tar.gz")
         r = run_cli("pack", proj, "-o", pkg_tar)
         checks.append(("voidc pack archives project", r.returncode == 0 and os.path.isfile(pkg_tar)))
+
+        flat = os.path.join(tmp, "flat_app")
+        os.makedirs(os.path.join(flat, "web"))
+        os.makedirs(os.path.join(flat, "dist"))
+        for f in ("server.void", "web/app.void", "build.sh", "dist/arena_server"):
+            with open(os.path.join(flat, f), "w", encoding="utf-8") as fh:
+                fh.write("fixture")
+        flat_tar = os.path.join(flat, "dist", "bundle.tar.gz")
+        r = run_cli("pack", flat, "-o", flat_tar)
+        repeat = run_cli("pack", flat, "-o", flat_tar)
+        ok = r.returncode == repeat.returncode == 0
+        if ok:
+            with tarfile.open(flat_tar) as archive:
+                members = {name.removeprefix("./") for name in archive.getnames()}
+            ok = {"flat_app/server.void", "flat_app/web/app.void",
+                  "flat_app/build.sh", "flat_app/dist/arena_server"} <= members
+            ok = ok and "flat_app/dist/bundle.tar.gz" not in members
+        checks.append(("voidc pack includes flat project sources and dist, not itself", ok))
 
         web_src = os.path.join(tmp, "counter.void")
         with open(web_src, "w", encoding="utf-8") as fh:

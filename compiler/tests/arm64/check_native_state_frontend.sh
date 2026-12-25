@@ -36,6 +36,31 @@ compare() {
     cmp "$tmp/x64.out" "$tmp/a64.out"
     echo "PASS: native Void/NASM frontend / x86 differential $(basename "$1")"
 }
+# Explicit main entry must work through the actual native State pipeline,
+# including the process/standalone object return value.
+cat >"$tmp/main-entry.void" <<'EOF'
+state players(group, id, score, delta)
+query top3 = max(score) by group[3] tie id
+fn main() -> int {
+    put players[0] = (0, 0, 100, 0)
+    print(top3(0))
+    return 7
+}
+EOF
+VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=1 native_a64 "$tmp/main-entry.void" "$tmp/a64"
+rc=0
+run_a64 "$tmp/a64" >"$tmp/main-entry.out" || rc=$?
+[[ $rc == 7 ]]
+printf '0\n' >"$tmp/main-entry.expected"
+cmp "$tmp/main-entry.expected" "$tmp/main-entry.out"
+VOID_STATE_MACHINE_IR=1 VOID_ZERO_LEGACY=1 object_a64 "$tmp/main-entry.void" "$tmp/main-entry.o"
+printf 'extern int void_run_players(int); int main(void) { return void_run_players(1); }\n' >"$tmp/main-entry.c"
+link_a64 "$tmp/main-entry.c" "$tmp/main-entry.o" -o "$tmp/main-entry-link"
+rc=0
+run_a64 "$tmp/main-entry-link" >"$tmp/main-entry-link.out" || rc=$?
+[[ $rc == 7 ]]
+cmp "$tmp/main-entry.expected" "$tmp/main-entry-link.out"
+echo "PASS: native State explicit main, return value, and relocatable object ABI"
 compare compiler/state/examples/ratings.void
 compare compiler/state/examples/stock.void
 cat >"$tmp/subset.void" <<'EOF'

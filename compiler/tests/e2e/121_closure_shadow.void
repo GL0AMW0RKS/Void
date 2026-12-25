@@ -1,0 +1,5 @@
+k: int=5
+fn make_adder(k: int) -> fn(int) -> int { return fn(x: int) -> int { return x+k } }
+add7: fn(int) -> int=make_adder(7)
+print(add7(3))
+print(k)

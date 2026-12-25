@@ -2340,6 +2340,20 @@ find_symbol:
     call find_symbol_exact
     cmp rax, -1
     jne .done
+    ; A captured enclosing parameter/local shadows any same-named global.
+    ; Leave that name to resolve_captured_var, which emits an env expression.
+    cmp qword [closure_active],0
+    je .globals_only
+    mov rsi,[closure_outer_fn]
+    cmp rsi,-1
+    je .globals_only
+    inc rsi
+    mov rdi,rbx
+    call find_symbol_exact
+    cmp rax,-1
+    je .globals_only
+    mov rax,-1
+    jmp .done
 .globals_only:
     mov rdi, rbx
     xor rsi, rsi

@@ -1,0 +1,20 @@
+state rows(g,id,v,d)
+query high = max(v) by g[3] tie id
+query low = min(v) by g[3] tie id
+fn main() -> int {
+put rows[0] = (0,4,7,2)
+put rows[1] = (0,1,7,3)
+put rows[2] = (1,3,2,1)
+print(high(0))
+print(low(0))
+print(high(2))
+each rows.v += d
+print(high(0))
+rows[1].g = 1
+print(high(0))
+delete rows[0]
+print(high(0))
+put rows[0] = (2,9,5,1)
+print(high(2))
+return 0
+}

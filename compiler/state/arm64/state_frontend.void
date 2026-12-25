@@ -275,6 +275,35 @@ fn a64_trycall(s) {
     if a64_trychar(40) == 0 { return 0 }
     return a64_trychar(41)
 }
+// State declarations may precede an explicit zero-argument main entry.
+fn a64_begin_body() {
+    pos = cell(0)
+    if a64_tryword("fn") == 0 { savecell(0,pos) return 0 }
+    a64_word("main")
+    a64_expect(40)
+    a64_expect(41)
+    a64_expect(45)
+    a64_expect(62)
+    a64_word("int")
+    a64_expect(123)
+    savecell(14,1)
+    return 0
+}
+fn a64_body_tail() {
+    c = a64_peek()
+    if cell(14) == 0 { return c == 0 }
+    if cell(7) != 0 { return 0 }
+    if c == 125 { return 1 }
+    pos = cell(0)
+    isret = a64_tryword("return")
+    savecell(0,pos)
+    return isret
+}
+fn a64_close_body() {
+    if cell(14) { a64_expect(125) }
+    if a64_peek() != 0 { failplan() }
+    return 0
+}
 fn a64_pow2(n) {
     if n == 0 { return 0 }
     p = 1
@@ -451,7 +480,7 @@ fn a64_stmt() {
         return 0
     }
     if a64_match(n,"dump") {
-        if a64_same(a64_ident(),cell(1)) == 0 || a64_peek() != 0 { failplan() }
+        if a64_same(a64_ident(),cell(1)) == 0 || a64_body_tail() == 0 { failplan() }
         show("mov x0,x19\nADDR x1,Lvs_dump\nmov x2,x22\nbl FN(void_a64_state_dump)\ncbnz w0,Lvs_fail\n",0,0,0)
         return 0
     }
@@ -954,7 +983,7 @@ fn vsi_stmt() {
         return 0
     }
     if a64_match(n,"dump") {
-        if a64_same(a64_ident(),cell(1)) == 0 || a64_peek() != 0 { failplan() }
+        if a64_same(a64_ident(),cell(1)) == 0 || a64_body_tail() == 0 { failplan() }
         t = vsi_temp()
         vsi_call(10,t,1,4,0,0,0)
         vsi_check(t)
@@ -1022,8 +1051,14 @@ fn vsi_body() {
     ir_record(35,5,0,0,3232)
     for i in 6..64 { vsi_const(i,0) }
     if fold { vsi_opt_fold() }
-    while a64_peek() != 0 { vsi_stmt() }
-    ir_record(7,0,1,0,0)
+    while a64_body_tail() == 0 { vsi_stmt() }
+    result = 1
+    if cell(14) && a64_peek() != 125 {
+        a64_word("return")
+        result = vsi_expr()
+    }
+    a64_close_body()
+    ir_record(7,0,result,0,0)
     vsi_bindblock(1)
     ir_record(7,0,2,0,0)
     ir_finish(cell(22),cell(21))
@@ -1031,6 +1066,7 @@ fn vsi_body() {
 }
 fn compile_state_source() {
     a64_parse_decl()
+    a64_begin_body()
     a64_template(0)
     size = 192+131072+4*131072*cell(2)+1593344
     show("mov w0,#131072\nmov w1,#~\nbl FN(void_a64_state_size)\ncbz x0,Lvs_fail\nmovz w25,#~\nmovk w25,#~,lsl #16\ncmp x0,x25\nb.hi Lvs_fail\n",cell(2),size%65536,size/65536)
@@ -1043,7 +1079,13 @@ fn compile_state_source() {
         bodypos = cell(0)
         if a64_fold_pattern() { a64_emit_fold() }
         savecell(0,bodypos)
-        while a64_peek() != 0 { a64_stmt() }
+        while a64_body_tail() == 0 { a64_stmt() }
+        if cell(14) && a64_peek() != 125 {
+            a64_word("return")
+            a64_expr()
+            show("b Lvs_exit\n",0,0,0)
+        }
+        a64_close_body()
     }
     if object_mode() == 0 && cell(10) { failplan() }
     a64_template(1)

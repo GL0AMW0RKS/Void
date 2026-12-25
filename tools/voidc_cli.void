@@ -83,17 +83,69 @@ fn vc_word(s: string, i: int) -> int {
 
 fn vc_brace(s: string, start: int) -> int {
     depth = 1
-    for p in start..len(s) {
+    quote = 0
+    p = start
+    while p < len(s) {
         c = char_at(s,p)
-        if c == 123 { depth += 1 }
-        if c == 125 { depth -= 1 }
+        if quote != 0 {
+            if c == quote { quote = 0 }
+            elif c == 92 { p += 1 }
+        } elif c == 34 || c == 39 || c == 96 { quote = c }
+        elif c == 123 { depth += 1 }
+        elif c == 125 { depth -= 1 }
         if depth == 0 { return p }
+        p += 1
+    }
+    return -1
+}
+fn vc_ws(s: string,i: int) -> int {
+    while i < len(s) && char_at(s,i)<=32 { i+=1 }
+    return i
+}
+fn vc_param_names(s: string) -> string {
+    params = ""
+    i = 0
+    while i < len(s) {
+        i = vc_ws(s,i)
+        if i >= len(s) { break }
+        j = vc_word(s,i)
+        if j==i { return "" }
+        if len(params)>0 { params += "," }
+        params += s[i..j]
+        i = j
+        depth = 0
+        while i<len(s) {
+            c = char_at(s,i)
+            if c==60 || c==91 || c==40 || c==123 { depth+=1 }
+            if c==62 || c==93 || c==41 || c==125 { depth-=1 }
+            if c==44 && depth==0 { i+=1 break }
+            i+=1
+        }
+    }
+    return params
+}
+fn vc_param_scope(params: string) -> string {
+    scope = " "
+    for i in 0..len(params) {
+        c = char_at(params,i)
+        if c==44 { scope += " " }
+        else { scope += params[i..i+1] }
+    }
+    return scope+" "
+}
+fn vc_paren(s: string,start: int) -> int {
+    depth=1
+    for i in start..len(s) {
+        c=char_at(s,i)
+        if c==40 { depth+=1 }
+        if c==41 { depth-=1 }
+        if depth==0 { return i }
     }
     return -1
 }
 
 // Qualify identifiers: state -> state., props -> props., leaving member access alone.
-fn vc_expr(s: string, names: string, propNames: string) -> string {
+fn vc_expr_scope(s: string, names: string, propNames: string, locals: string) -> string {
     out = ""
     i = 0
     quote = 0
@@ -107,16 +159,104 @@ fn vc_expr(s: string, names: string, propNames: string) -> string {
             quote = c
         } elif vc_letter(c) {
             j = vc_word(s,i)
+            word = s[i..j]
             if i == 0 || char_at(s,i-1) != 46 {
-                word = s[i..j]
-                if str_contains(names, " " + word + " ") { out += "state." }
-                elif str_contains(propNames, " " + word + " ") { out += "props." }
+                k = vc_ws(s,j)
+                if word == "fn" && k<len(s) && char_at(s,k)==40 {
+                    endargs=vc_paren(s,k+1)
+                    if endargs<0 { return "" }
+                    params=vc_param_names(s[k+1..endargs])
+                    left=vc_ws(s,endargs+1)
+                    while left<len(s) && char_at(s,left)!=123 { left+=1 }
+                    if left>=len(s) { return "" }
+                    right=vc_brace(s,left+1)
+                    if right<0 { return "" }
+                    code=vc_expr_scope(s[left+1..right],names,propNames,locals+vc_param_scope(params))
+                    prev=i
+                    while prev>0 && char_at(s,prev-1)<=32 { prev-=1 }
+                    callback=(prev>=6 && s[prev-6..prev]==".then(") || (prev>=7 && s[prev-7..prev]==".catch(")
+                    if callback { code="try {"+code+"} finally { render(); }" }
+                    out += "function("+params+") {"+code+"}"
+                    i=right+1
+                    continue
+                }
+                prefix = ""
+                if !str_contains(locals," "+word+" ") {
+                    if str_contains(names, " " + word + " ") { prefix = "state." }
+                    elif str_contains(propNames, " " + word + " ") { prefix = "props." }
+                }
+                if k+2<len(s) && s[k..k+2]=="as" && !vc_letter(char_at(s,k+2)) {
+                    next=vc_ws(s,k+2)
+                    endtype=vc_word(s,next)
+                    ty=s[next..endtype]
+                    if ty=="string" || ty=="int" || ty=="float" {
+                        if ty=="string" { out+="String("+prefix+word+")" }
+                        elif ty=="int" { out+="Math.trunc(Number("+prefix+word+"))" }
+                        else { out+="Number("+prefix+word+")" }
+                        i=endtype
+                        continue
+                    }
+                }
+                if word=="return" { out+=";" }
+                out+=prefix
             }
         }
         out += s[i..j]
         i = j
     }
     return out
+}
+fn vc_expr(s: string, names: string, propNames: string) -> string {
+    return vc_expr_scope(s,names,propNames," ")
+}
+fn vc_methods(body: string,names: string,propNames: string) -> string {
+    js=""
+    i=0
+    while i<len(body) {
+        c=char_at(body,i)
+        if c==47 && i+1<len(body) && char_at(body,i+1)==47 {
+            while i<len(body) && char_at(body,i)!=10 { i+=1 }
+            continue
+        }
+        if c==123 {
+            end=vc_brace(body,i+1)
+            if end<0 { return "" }
+            i=end+1
+            continue
+        }
+        if c==34 || c==39 || c==96 {
+            i+=1
+            while i<len(body) && char_at(body,i)!=c {
+                if char_at(body,i)==92 { i+=1 }
+                i+=1
+            }
+            i+=1
+            continue
+        }
+        if vc_letter(c) {
+            end=vc_word(body,i)
+            if body[i..end]=="fn" {
+                begin=vc_ws(body,end)
+                stop=vc_word(body,begin)
+                method=body[begin..stop]
+                left=vc_ws(body,stop)
+                if left>=len(body) || char_at(body,left)!=40 { return "" }
+                right=vc_paren(body,left+1)
+                if right<0 { return "" }
+                params=vc_param_names(body[left+1..right])
+                open=vc_ws(body,right+1)
+                while open<len(body) && char_at(body,open)!=123 { open+=1 }
+                if open>=len(body) { return "" }
+                close=vc_brace(body,open+1)
+                if close<0 { return "" }
+                js+="function "+method+"("+params+") {"+vc_expr_scope(body[open+1..close],names,propNames,vc_param_scope(params))+"}\n"
+                i=close+1
+                continue
+            }
+            i=end
+        } else { i+=1 }
+    }
+    return js
 }
 
 fn vc_upper(c: int) -> int {
@@ -310,6 +450,7 @@ fn vc_component(body: string, name: string, components: string) -> string {
     render = vc_render(vc_trim(tail[left+1..right]),names,propNames,components)
     if len(render) == 0 { return "" }
     js = "function " + name + "(root, props) { props = Object.assign({ " + propInit + "}, props || {}); const state = {" + init + "};\n" + render
+    js += vc_methods(body,names,propNames)
     pos = str_find(body,"mounted()")
     if pos >= 0 {
         tail = body[pos..len(body)]

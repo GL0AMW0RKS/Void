@@ -1473,6 +1473,10 @@ if elf {
     macho_symbols()
 }
 lines=fast_split_lines(input)
+if !elf && len(arguments)==4 && (arguments[3] as string)=="--completed-stdin" {
+    if len(lines)==0 || (lines[len(lines)-1] as string)!="#voidc_complete" { exit(77) }
+    pop(lines)
+}
 labels=vos_map(65536)
 pass=1
 pos=4

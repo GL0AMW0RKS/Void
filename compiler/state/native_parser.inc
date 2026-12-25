@@ -3,6 +3,7 @@
 %include "compiler/state/native_layout.inc"
 section .data
 ns_kw_state db 'state',0
+ns_kw_int db 'int',0
 ns_kw_plan db 'plan',0
 ns_kw_flat db 'flat',0
 ns_kw_blocks db 'blocks',0
@@ -28,6 +29,7 @@ ns_meta resd NS_RATES/4+NS_FIELDS
 ns_deletes resd 1
 ns_written resd 1
 ns_has_input resb 1
+ns_main_body resb 1
 ns_has_draw resb 1
 ns_has_long resb 1
 alignb 4
@@ -267,6 +269,7 @@ ns_parse:
     mov byte [nf_counter],0
     mov byte [ns_has_draw],0
     mov byte [ns_has_input],0
+    mov byte [ns_main_body],0
     mov byte [stream_pair],0
     mov byte [ns_has_long],0
     mov byte [ni_fused],0
@@ -359,7 +362,34 @@ ns_parse:
     mov eax,5489
     stosd
     ns_call ns_rt_seed
+    cmp byte [current_token],TOKEN_FN
+    jne .state_body
+    call ns_next
+    ns_need TOKEN_MAIN
+    ns_need TOKEN_LPAREN
+    ns_need TOKEN_RPAREN
+    ns_need TOKEN_MINUS
+    ns_need TOKEN_GT
+    ns_word ns_kw_int,.main_int
+    jmp ns_abort
+.main_int:
+    call ns_next
+    ns_need TOKEN_LBRACE
+    mov byte [ns_main_body],1
+.state_body:
     call ns_block
+    cmp byte [ns_main_body],0
+    je .end_body
+    cmp byte [current_token],TOKEN_RETURN
+    jne .close_main
+    call ns_next
+    call ns_expr
+    nsraw 0x41,0x89,0x87
+    mov eax,NS_EXIT_STATUS
+    stosd
+.close_main:
+    ns_need TOKEN_RBRACE
+.end_body:
     cmp byte [current_token],TOKEN_EOF
     jne ns_abort
     nsraw 0xc3
@@ -1135,6 +1165,14 @@ ns_block:
     je .done
     cmp al,TOKEN_RBRACE
     je .done
+    cmp al,TOKEN_RETURN
+    jne .not_return
+    cmp byte [ns_main_body],1
+    jne ns_abort
+    cmp qword [ns_nesting],1
+    jne ns_abort
+    jmp .done
+.not_return:
     cmp al,TOKEN_LET
     je .let
     cmp al,TOKEN_FOR
@@ -1440,7 +1478,16 @@ ns_block:
     call ns_next
     call ns_store_name
     cmp byte [current_token],TOKEN_EOF
+    je .dump_ok
+    cmp byte [ns_main_body],1
     jne ns_abort
+    cmp qword [ns_nesting],1
+    jne ns_abort
+    cmp byte [current_token],TOKEN_RETURN
+    je .dump_ok
+    cmp byte [current_token],TOKEN_RBRACE
+    jne ns_abort
+.dump_ok:
     nsraw 0xe8
     mov [ns_dump_site],rdi
     add rdi,4

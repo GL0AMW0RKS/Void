@@ -3,6 +3,8 @@
 import argparse
 import concurrent.futures
 import glob
+import os
+import signal
 import subprocess
 import sys
 import tempfile
@@ -25,6 +27,20 @@ SKIP_NAMES = {
 }
 
 
+
+def run_process(args, *, timeout, input=None, **kwargs):
+    """Keep each Unix test's compiler and child tools in one process group."""
+    with subprocess.Popen(args, start_new_session=True,
+                          stdin=subprocess.PIPE if input is not None else None,
+                          **kwargs) as process:
+        try:
+            stdout, stderr = process.communicate(input=input, timeout=timeout)
+        except subprocess.TimeoutExpired:
+            os.killpg(process.pid, signal.SIGKILL)
+            process.communicate()
+            raise
+        return subprocess.CompletedProcess(args, process.returncode, stdout, stderr)
+
 def is_error_case(name: str) -> bool:
     if name.startswith("e") and (name[1:2].isdigit() or name.startswith("e_")):
         return True
@@ -41,11 +57,11 @@ def run_case(path: Path, tmp: Path, arch: str):
     if not path.name.startswith("standard_"):
         extra.append("--allow-infer")
 
-    c_opt = subprocess.run(
+    c_opt = run_process(
         [VOIDC, "build", *extra, str(path), "-o", str(opt_bin)],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30,
     )
-    c_o0 = subprocess.run(
+    c_o0 = run_process(
         [VOIDC, "build", "--O0", *extra, str(path), "-o", str(o0_bin)],
         cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, timeout=30,
     )
@@ -64,12 +80,12 @@ def run_case(path: Path, tmp: Path, arch: str):
     run_dir = tmp / f"run_{stem}"
     run_dir.mkdir(exist_ok=True)
 
-    r_opt = subprocess.run(
+    r_opt = run_process(
         [str(opt_bin), *run_args], cwd=run_dir, input=stdin_data,
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=15,
     )
     try:
-        r_o0 = subprocess.run(
+        r_o0 = run_process(
             [str(o0_bin), *run_args], cwd=run_dir, input=stdin_data,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=5,
         )
