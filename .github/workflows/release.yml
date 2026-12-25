@@ -13,7 +13,7 @@ permissions:
 
 jobs:
   unix-installers:
-    runs-on: macos-latest
+    runs-on: macos-15
     steps:
       - name: Checkout release tag (SHA-256 compatible)
         shell: bash

@@ -186,7 +186,7 @@ jobs:
           done
 
   macos-arm64:
-    runs-on: macos-latest
+    runs-on: macos-15
 
     steps:
       - name: Checkout repository (SHA-256 compatible)
