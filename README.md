@@ -1,4 +1,4 @@
-# Void 1.1.5
+# Void 1.1.6
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
@@ -20,11 +20,11 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 
 **Void is designed for instant native compilation, expressive static typing, and zero-dependency full-stack shipping:**
 
-| Capability | **Void 1.1.5** | Rust | Zig | Go |
+| Capability | **Void 1.1.6** | Rust | Zig | Go |
 |---|---|---|---|---|
 | **Compiler Backend** | **Self-hosted IR + native machine code** (AArch64 / AMD64 / IA-32, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
 | **Algebraic `enum` + Exhaustive `match` + `Result<T, E>` (`?`)** | **Yes** | Yes | Partial (tagged unions) | No |
-| **Built-in Data-Oriented SoA Engine (`state`/`query`/`each`)** | **Yes (first-class syntax)** | External crate (ECS) | Manual | Manual |
+| **Built-in Data-Oriented SoA Engine (`state`/`query`/`each`)** | **Yes (standalone + embedded in general Void)** | External crate (ECS) | Manual | Manual |
 | **Batteries-Included TLS 1.3 + HTTP + WS + Embedded SQL + UI** | **Yes (26 stdlib source modules, including platform variants)** | External crates | External packages | Partial (no SQL/UI) |
 | **Cross-Target Native + Web CLI (`--target=web` / `win`)** | **Built-in single CLI** | Extra targets + wasm-pack | Native only | Native / WASM |
 | **IDE Syntax + File Icons Auto-Setup** | **`voidc setup-ide` (8+ IDEs)** | Manual extension | Manual extension | Manual extension |
@@ -162,9 +162,9 @@ voidc setup-ide
 
 ### Native Installers
 
-- **macOS**: Download `Void-1.1.5-macOS.dmg` or `Void-1.1.5-macOS.pkg`
-- **Linux**: Download and run `Void-1.1.5-Linux.run`
-- **Windows**: Download and run `Void-1.1.5-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
+- **macOS**: Download `Void-1.1.6-macOS.dmg` or `Void-1.1.6-macOS.pkg`
+- **Linux**: Download and run `Void-1.1.6-Linux.run`
+- **Windows**: Download and run `Void-1.1.6-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
 
 The macOS package includes prebuilt host tools. Normal compiler invocations do not rebuild or write into the installed toolchain. Source installations build once at installation time.
 
