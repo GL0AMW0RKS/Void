@@ -3,9 +3,23 @@ name: Build Void Release
 on:
   push:
     tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Existing CI-green tag with five locally built Unix assets in a draft release"
+        required: true
+        type: string
+      release_sha:
+        description: "Exact CI-green commit that the tag points to"
+        required: true
+        type: string
+
+env:
+  RELEASE_TAG: ${{ inputs.release_tag || github.ref_name }}
+  RELEASE_SHA: ${{ inputs.release_sha || github.sha }}
 
 concurrency:
-  group: void-release-${{ github.ref }}
+  group: void-release-${{ inputs.release_tag || github.ref_name }}
   cancel-in-progress: true
 
 permissions:
@@ -13,6 +27,7 @@ permissions:
 
 jobs:
   unix-installers:
+    if: github.event_name != 'workflow_dispatch'
     runs-on: macos-15
     steps:
       - name: Checkout release tag (SHA-256 compatible)
@@ -20,8 +35,8 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git clone --depth 1 --branch "$RELEASE_TAG" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - name: Install build dependencies
         run: |
           brew install nasm
@@ -30,7 +45,7 @@ jobs:
         run: bash scripts/build_release_unix.sh "$RUNNER_TEMP/void-unix-assets"
       - name: Install actual macOS package and verify as the runner user
         run: |
-          version="${GITHUB_REF_NAME#v}"
+          version="${RELEASE_TAG#v}"
           sudo installer -pkg "$RUNNER_TEMP/void-unix-assets/Void-$version-macOS.pkg" -target /
           /usr/local/bin/voidc version
           python3 tools/check_installed.py /usr/local/void --in-place --arch arm64
@@ -43,19 +58,35 @@ jobs:
 
   windows-installers:
     needs: unix-installers
+    if: ${{ always() && (needs.unix-installers.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: windows-latest
+    permissions:
+      contents: write
     steps:
       - name: Checkout release tag (SHA-256 compatible)
         shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone --depth 1 --branch "$GITHUB_REF_NAME" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git clone --depth 1 --branch "$RELEASE_TAG" "https://x-access-token:${GITHUB_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" .
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
       - uses: actions/download-artifact@v4
+        if: github.event_name != 'workflow_dispatch'
         with:
           name: void-unix-release
           path: ${{ runner.temp }}/void-unix-assets
+      - name: Download source kit from locally built draft
+        if: github.event_name == 'workflow_dispatch'
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $version = $env:RELEASE_TAG.TrimStart('v')
+          $dst = Join-Path $env:RUNNER_TEMP 'void-unix-assets'
+          New-Item -ItemType Directory -Force $dst | Out-Null
+          if ((gh release view $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --json isDraft --jq '.isDraft') -ne 'true') { throw 'Expected an unpublished draft' }
+          gh release download $env:RELEASE_TAG --repo $env:GITHUB_REPOSITORY --pattern "void-$version.zip" --dir $dst
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
       - name: Install build tools
         shell: pwsh
         run: |
@@ -78,7 +109,7 @@ jobs:
       - name: Build Windows setup and prepare standalone compilers
         shell: pwsh
         run: |
-          $version = $env:GITHUB_REF_NAME.TrimStart('v')
+          $version = $env:RELEASE_TAG.TrimStart('v')
           $source = Join-Path $env:RUNNER_TEMP "void-unix-assets\void-$version.zip"
           $extracted = Join-Path $env:RUNNER_TEMP 'void-source-kit'
           Expand-Archive $source $extracted
@@ -120,6 +151,7 @@ jobs:
 
   publish:
     needs: [unix-installers, windows-installers]
+    if: ${{ always() && needs.windows-installers.result == 'success' && (needs.unix-installers.result == 'success' || github.event_name == 'workflow_dispatch') }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -129,12 +161,21 @@ jobs:
           pattern: void-*-release
           merge-multiple: true
           path: release-assets
+      - name: Download five locally built Unix assets
+        if: github.event_name == 'workflow_dispatch'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version=${RELEASE_TAG#v}
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --dir release-assets             --pattern "Void-$version-Linux.run" --pattern "Void-$version-macOS.pkg" --pattern "Void-$version-macOS.dmg"             --pattern "void-$version.tar.gz" --pattern "void-$version.zip"
       - name: Install actual Linux x64 self-extracting release and verify cleanup
         shell: bash
         run: |
           sudo apt-get update
           sudo apt-get install -y nasm clang
-          version=${GITHUB_REF_NAME#v}
+          version=${RELEASE_TAG#v}
           scratch=$(mktemp -d)
           mkdir -p "$scratch/tmp" "$scratch/home"
           artifact="$PWD/release-assets/Void-$version-Linux.run"
@@ -151,12 +192,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          version=${GITHUB_REF_NAME#v}
+          version=${RELEASE_TAG#v}
           cd release-assets
           sha256sum * > SHA256SUMS.txt
-          gh release create "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Void $version" --notes "Native compiler and linker updates, three-architecture instruction selection, State and runtime improvements, performance work, and rebuilt macOS/Linux/Windows distribution assets. See README and CHANGELOG for coverage and details." ./*
-          gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets
-          test "$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq '(.isDraft == false) and ((.assets | length) == 9)')" = true
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft --jq '.isDraft')" = true
+            gh release upload "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --clobber Void-"$version"-Windows-*.exe SHA256SUMS.txt
+            test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json assets --jq '.assets | length')" = 9
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --draft=false --latest
+          else
+            gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Void $version" --notes "Native compiler and linker updates, State and runtime improvements, performance work, and rebuilt distribution assets. See README and CHANGELOG." ./*
+          fi
+          gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json tagName,isDraft,assets
+          test "$(gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,assets --jq '(.isDraft == false) and ((.assets | length) == 9)')" = true
       - name: Remove explicitly superseded releases and tags after publication
         if: github.ref_name == 'v1.1.1'
         shell: bash
