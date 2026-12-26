@@ -1,0 +1,89 @@
+import std.coro
+import std.thread
+
+g_listener: int = -1
+g_port: int = 0
+g_conns: int = 64
+
+fn echo_conn(fd: int) -> int {
+    buf: int = coro_alloc(4096)
+    n: int = coro_read(fd, buf, 64)
+    res: int = 0
+    if n > 0 {
+        // Double each byte mod 251 and echo back
+        for i in 0..n {
+            b: int = coro_get_byte(buf + i)
+            coro_put_byte(buf + i, (b * 2) % 251)
+        }
+        coro_write_all(fd, buf, n)
+        res = n
+    }
+    coro_free(buf, 4096)
+    coro_close(fd)
+    return res
+}
+
+fn accept_loop(count: int) -> int {
+    for i in 0..count {
+        cfd: int = coro_tcp_accept(g_listener)
+        if cfd >= 0 {
+            coro_spawn(echo_conn, cfd)
+        }
+    }
+    return 0
+}
+
+fn client_task(id: int) -> int {
+    fd: int = coro_tcp_connect("127.0.0.1", g_port)
+    if fd < 0 { return -100000 }
+    buf: int = coro_alloc(4096)
+    v: int = (id % 100) + 1
+    coro_put_byte(buf, v)
+    coro_put_byte(buf + 1, v + 1)
+    coro_put_byte(buf + 2, v + 2)
+    coro_put_byte(buf + 3, v + 3)
+    coro_write_all(fd, buf, 4)
+    got: int = 0
+    while got < 4 {
+        r: int = coro_read(fd, buf + got, 4 - got)
+        if r <= 0 { break }
+        got += r
+    }
+    ok: int = 0
+    if got == 4 && coro_get_byte(buf) == (v * 2) % 251 && coro_get_byte(buf + 3) == ((v + 3) * 2) % 251 {
+        ok = 1
+    }
+    coro_free(buf, 4096)
+    coro_close(fd)
+    return ok
+}
+
+fn local_task(x: int) -> int {
+    coro_yield()
+    return x
+}
+
+fn mn_worker_shard(shard: int) -> int {
+    // M:N test: each OS worker thread runs 500 user-space coroutines independently
+    for i in 0..500 {
+        coro_spawn(local_task, 1)
+    }
+    return coro_run()
+}
+
+fn main() -> int {
+    // Part 1: 64 concurrent non-blocking TCP connections over kqueue/epoll
+    g_listener = coro_tcp_listen(0)
+    g_port = coro_tcp_port(g_listener)
+    coro_spawn(accept_loop, g_conns)
+    for i in 0..g_conns {
+        coro_spawn(client_task, i)
+    }
+    io_sum: int = coro_run()
+    coro_close(g_listener)
+
+    // Part 2: M:N parallel coroutines across 4 OS worker threads (4 x 500 = 2000 coros)
+    mn_sum: int = parallel_sum(4, mn_worker_shard)
+    print(io_sum, mn_sum)
+    return 0
+}

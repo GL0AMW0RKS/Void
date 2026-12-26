@@ -16,7 +16,7 @@ compile_linker() {
     "$bootstrap" tools/voidlink/object.void "$tmp/object.vir" >/dev/null
     "$lower" "$mode" < "$tmp/object.vir" > "$tmp/object.S"
     "$bootstrap" tools/voidlink/archive.void "$tmp/archive.vir" >/dev/null
-    "$lower" "$mode" < "$tmp/archive.vir" | sed 's/^Vbegin main,/Vbegin void_archive_init,/' > "$tmp/archive.S"
+    "$lower" "$mode" < "$tmp/archive.vir" | sed -E 's/^(Vbegin|LinBegin) main,/\1 void_archive_init,/' > "$tmp/archive.S"
     "${CC:-cc}" "$@" -I compiler/unix/lower -c "$tmp/main.S" -o "$tmp/main.o"
     "${CC:-cc}" "$@" -I compiler/unix/lower -c "$tmp/archive.S" -o "$tmp/archive.o"
     "${CC:-cc}" "$@" -I compiler/unix/lower -c "$tmp/object.S" -o "$tmp/object.o"
@@ -31,9 +31,17 @@ case "$(uname -s):$(uname -m)" in
         cc -arch arm64 -DVOID_TEMPLATE_OBJECTS -DVOID_TEMPLATE_STATE -Wl,-adhoc_codesign tools/voidlink/template_arm64.S build/native/runtime-arm64.o -o build/native/void-template-arm64-state
         cc -arch arm64 -DVOID_TEMPLATE_OBJECTS -DVOID_TEMPLATE_STATE -DVOID_TEMPLATE_THREADS -Wl,-adhoc_codesign tools/voidlink/template_arm64.S build/native/runtime-arm64-threads.o -o build/native/void-template-arm64-state-threads
         cc -arch arm64 -DVOID_TEMPLATE_OBJECTS -DVOID_TEMPLATE_THREADS -Wl,-adhoc_codesign tools/voidlink/template_arm64.S build/native/runtime-arm64-threads.o -o build/native/void-template-arm64-objects-threads
-        compile_linker build/native/voidc-macos build/native/void-lower-arm64 a0 -arch arm64
+        compile_linker build/native/voidc-macos build/native/void-lower-arm64 a -arch arm64
         "${CC:-cc}" -arch arm64 "$tmp/main.o" "$tmp/archive.o" "$tmp/object.o" "$tmp/rawobject.o" "$tmp/dynamic.o" build/native/runtime-arm64.o -o "$tmp/linker"
-        mv "$tmp/linker" build/native/voidlink-arm64;;
+        mv "$tmp/linker" build/native/voidlink-arm64
+        # Build embeddable linker object for single-process compile+link in voidc-macos-arm64.
+        sed -E 's/^(Vbegin|LinBegin) main,/\1 voidlink_init_globals,/; /Vcall voidlink_cli,0,0/d; /Vinitargs/d' "$tmp/main.S" > "$tmp/main_lib.S"
+        "${CC:-cc}" -arch arm64 -I compiler/unix/lower -c "$tmp/main_lib.S" -o "$tmp/main_lib.o"
+        ld -arch arm64 -r "$tmp/main_lib.o" "$tmp/archive.o" "$tmp/object.o" "$tmp/rawobject.o" "$tmp/dynamic.o" -o "$tmp/voidlink-lib-arm64.o"
+        mv "$tmp/voidlink-lib-arm64.o" build/native/voidlink-lib-arm64.o
+        # A fresh checkout initially links the weak bootstrap stub. Embed the
+        # just-built linker now so source installs and CI use the same fast path.
+        bash scripts/build_lower_arm64.sh;;
     Linux:x86_64)
         compile_linker build/native/voidc-linux build/native/void-lower x0 -m64
         "${CC:-cc}" -m64 -c tools/voidlink/hash_linux.S -o "$tmp/hash.o"

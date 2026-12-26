@@ -11,7 +11,7 @@ default rel
 %define EXIT 60
 %endif
 section .bss
-buffer: resb 786432
+buffer: resb 2097152
 outbuf: resb 4194304
 outpos: resq 1
 tables: resq 21
@@ -21,7 +21,7 @@ virend: resq 1
 vircur: resq 1
 seencnt: resq 1
 matched: resb 512
-seenexp: resb 32768
+seenexp: resb 65536
 section .text
 extern translate
 extern expr
@@ -45,7 +45,7 @@ main:
     movzx eax,al
     mov [state+30013*8],rax
     lea rsi,[buffer]
-    mov edx,786432
+    mov edx,2097152
 .read:
     xor edi,edi
     mov eax,READ
@@ -302,7 +302,7 @@ parsevir:
     cmp rax,rsi
     ja die
     mov rdx,[rdi]
-    cmp rdx,786432
+    cmp rdx,2097152
     ja die
     mov [r8+rcx*8],rax
     mov [r9+rcx*8],rdx

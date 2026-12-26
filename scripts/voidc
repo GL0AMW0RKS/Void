@@ -1,4 +1,4 @@
-#!/usr/bin/env bash
+#!/bin/bash
 # Bootstrap launcher. Void parses project data, lowers checked IR and emits
 # bindings. This script only arranges files and invokes external toolchains.
 set -eo pipefail
@@ -9,6 +9,8 @@ while [[ -L $launcher ]]; do
 done
 if [[ $launcher == /*/* ]]; then
     root=${launcher%/*/*}
+elif [[ $launcher == scripts/* && -d $PWD/compiler ]]; then
+    root=$PWD
 else
     root=$(cd "${launcher%/*}/.." && pwd)
 fi
@@ -95,7 +97,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.4 (native Void)'
+    echo 'voidc 1.1.5 (native Void)'
     exit 0
 fi
 tmp=
@@ -137,10 +139,10 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
     fast_target=${target:-$host}; [[ $fast_target != mixed ]] || fast_target=$host
     case ${fast_src##*.} in
         void|v|vd|vo)
-            fast_text=$(<"$fast_src")
+            IFS= read -r -d '' fast_text < "$fast_src" || true
             state_pattern='(^|[[:space:]])state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]'
-            if [[ ! $fast_text =~ $state_pattern && ( $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ) &&
-                  ( $fast_arch == arm64 || $fast_arch == x86_64 ) ]]; then
+            if { [[ $fast_text != *state* ]] || [[ ! $fast_text =~ $state_pattern ]]; } && { [[ $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ]]; } &&
+                  [[ $fast_arch == arm64 || $fast_arch == x86_64 ]]; then
                 fast_rt="$root/build/native/runtime-$fast_arch.o"
                 fast_threads="$root/build/native/runtime-$fast_arch-threads.o"
                 elf_runtime="$root/build/native/runtime-elf-arm64.o"
@@ -162,20 +164,20 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
                     if [[ $fast_target != win && $fast_target != win32 && $fast_text == *DLL.load* && $fast_text == *.dll* ]] && sed -E 's|//.*$||' "$fast_src" | grep -Eq 'DLL\.load\("[^"]+\.dll"\)'; then
                         fail "[platform] Windows DLL API (.dll) requires --target=win or --target=win32 (current target: $fast_target)"
                     fi
-                    # Ultra-fast direct pipe for standalone macOS arm64 executables (both opt and -O0!).
+                    # Ultra-fast single-process compile+link for standalone macOS arm64 executables.
                     if [[ ${VOID_SYSTEM_LINK:-0} != 1 && ${VOID_BOOTSTRAP_HOST:-0} != 1 && ${VOID_NATIVE_LINK_TRACE:-0} != 1 &&
                           $host == mac && $cpu == arm64 && $fast_target == mac && $fast_arch == arm64 &&
-                          -x $arm_host && -x $native_linker && -f $native_template &&
+                          -x $arm_host && -f $native_template &&
                           $fast_text != *'import '* ]]; then
                         set +e
-                        { "$arm_host" --emit=asm "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src" && printf '#voidc_complete\n'; } | "$native_linker" "$native_template" "$fast_out" --completed-stdin >/dev/null
-                        pipe_rc=("${PIPESTATUS[@]}")
+                        "$arm_host" --link-macho "$native_template" "$fast_out" "$fast_mode$opt_suffix" "${infer_flags[@]}" "$fast_src" >/dev/null
+                        link_rc=$?
                         set -e
-                        if [[ ${pipe_rc[0]} == 0 && ${pipe_rc[1]} == 0 ]]; then
+                        if [[ $link_rc == 0 ]]; then
                             exit 0
                         fi
-                        if [[ ${pipe_rc[0]} != 0 && ${pipe_rc[0]} != 77 ]]; then
-                            exit "${pipe_rc[0]}"
+                        if [[ $link_rc != 77 ]]; then
+                            exit "$link_rc"
                         fi
                     fi
                     parser_rc=77

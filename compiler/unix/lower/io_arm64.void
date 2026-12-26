@@ -86,7 +86,7 @@ fn parsevir() {
     for t in 0..21 {
         if p+8>virend { die() }
         n=vos_word(p)
-        if n<0 || n>786432 { die() }
+        if n<0 || n>2097152 { die() }
         vos_store(tables+t*8,p+8)
         vos_store(sizes+t*8,n)
         p+=8+n
@@ -156,7 +156,7 @@ fn lin_primitive(f: int) -> int {
 }
 fn lower_setup(mode: string) {
     state=vos_map(8388608)
-    buffer=vos_map(786432)
+    buffer=vos_map(2097152)
     outbuf=vos_map(4194304)
     tables=vos_map(336)
     sizes=tables+168
@@ -179,19 +179,35 @@ fn lower_emit_buffer(total: int) -> int {
     while done<outpos { done+=vos_write(1,outbuf+done,outpos-done) }
     return 0
 }
+fn lower_emit_mem(total: int) -> int {
+    virend=buffer+total
+    vircur=buffer
+    k=lookup(0)
+    if k==112 {
+        vos_store(tables,buffer)
+        vos_store(sizes,total)
+    } else {
+        parsevir()
+        if (k<65 || k>90) && vircur!=virend { die() }
+    }
+    translate()
+    if outpos>=4194304 { die() }
+    vos_put(outbuf+outpos,0)
+    return outbuf
+}
 fn lower_run() -> int {
     av=args()
     if len(av)<2 { die() }
     lower_setup(av[1] as string)
     for i in 2..len(av) { push(options,av[i]) push(matched,0) }
     total=0
-    while total<786432 {
-        n=vos_read(0,buffer+total,786432-total)
+    while total<2097152 {
+        n=vos_read(0,buffer+total,2097152-total)
         if n<0 { die() }
         if n==0 { break }
         total+=n
     }
-    if total==786432 { die() }
+    if total==2097152 { die() }
     return lower_emit_buffer(total)
 }
 lower_run()

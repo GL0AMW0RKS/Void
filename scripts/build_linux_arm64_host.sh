@@ -24,7 +24,7 @@ compile compiler/unix/runtime.void "$tmp/runtime.o"
 clang --target=aarch64-linux-gnu -c compiler/unix/syscalls.S -o "$tmp/syscalls.o"
 clang --target=aarch64-linux-gnu -c tools/voidlink/elf_start_arm64.S -o "$tmp/elf-start.o"
 objs=()
-for src in compiler/unix/lower/{emit,bind,project,quotient,proof}.void compiler/ir/{lower,isel_a64}.void; do
+for src in compiler/unix/lower/{emit,bind,project,quotient,proof}.void compiler/ir/{lower,opt_simd,isel_a64}.void; do
     obj="$tmp/$(basename "$src" .void).o"
     compile "$src" "$obj"
     objs+=("$obj")

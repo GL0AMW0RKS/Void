@@ -8,7 +8,7 @@ trap 'rm -rf "$tmp"' EXIT
 opt=()
 [[ ${VOID_HOST_O0:-0} != 1 ]] || opt=(--O0)
 objs=()
-for src in compiler/unix/lower/{emit,bind,project,quotient,proof}.void compiler/ir/{lower,isel_a64}.void; do
+for src in compiler/unix/lower/{emit,bind,project,quotient,proof}.void compiler/ir/{lower,opt_simd,isel_a64}.void; do
     obj="$PWD/$tmp/$(basename "$src" .void).o"
     # Distinguish compiler/ir/lower.void from any future transport module.
     VOID_BOOTSTRAP_HOST=1 VOID_SYSTEM_LINK=1 scripts/voidc build "${opt[@]+"${opt[@]}"}" --arch=arm64 --emit=object "$src" -o "$obj"
@@ -22,5 +22,7 @@ mv "$tmp/void-lower-arm64" build/native/void-lower-arm64
 sed '/^lower_run()$/d; /^\/\/ @end03$/d' compiler/unix/lower/io_arm64.void > "$tmp/driver.void"
 sed '/^\/\/ @void03$/d' compiler/unix/native_parser_arm64.void >> "$tmp/driver.void"
 VOID_BOOTSTRAP_HOST=1 VOID_SYSTEM_LINK=1 scripts/voidc build "${opt[@]+"${opt[@]}"}" --arch=arm64 --emit=object "$tmp/driver.void" -o "$PWD/$tmp/driver.o"
-cc -arch arm64 "$tmp/driver.o" "${objs[@]}" "$tmp/bits.o" build/native/runtime-arm64.o -o "$tmp/voidc-macos-arm64"
+link_extra=()
+[[ ! -f build/native/voidlink-lib-arm64.o ]] || link_extra=(build/native/voidlink-lib-arm64.o)
+cc -arch arm64 "$tmp/driver.o" "${objs[@]}" "${link_extra[@]+"${link_extra[@]}"}" "$tmp/bits.o" build/native/runtime-arm64.o -o "$tmp/voidc-macos-arm64"
 mv "$tmp/voidc-macos-arm64" build/native/voidc-macos-arm64

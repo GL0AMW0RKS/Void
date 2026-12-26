@@ -1,6 +1,6 @@
 {
   "name": "void-lang",
-  "version": "1.1.4",
+  "version": "1.1.5",
   "description": "Void 1.0 programming language \u2014 self-contained zero-LLVM native compiler, 22+ module standard library, SoA state engine, and full-stack toolchain",
   "homepage": "https://github.com/GL0AMW0RKS/Void#readme",
   "repository": {

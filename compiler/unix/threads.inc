@@ -26,12 +26,6 @@ entry SYM(vos_launch)
     add x2,x2,:lo12:void_worker
 #endif
     b SYM(pthread_create)
-entry SYM(vos_apply)
-    mov x10,x0
-    mov x0,x1
-    ldr x11,[x10,#16]
-    ldr x11,[x11]
-    br x11
 entry SYM(atomic_load)
     ldar x0,[x0]
     ret
@@ -56,6 +50,28 @@ entry SYM(atomic_cas)
 2:  clrex
     mov x0,#0
     ret
+entry SYM(vos_spin_eq)
+1:  ldar x3,[x0]
+    cmp x3,x1
+    b.eq 2f
+    subs x2,x2,#1
+    b.le 2f
+    yield
+    b 1b
+2:  mov x0,x3
+    ret
+entry SYM(vos_spin_worker)
+1:  ldar x2,[x0]
+    cmp x2,#2
+    b.eq 2f
+    cmp x2,#4
+    b.eq 2f
+    subs x1,x1,#1
+    b.le 2f
+    yield
+    b 1b
+2:  mov x0,x2
+    ret
 #else
 entry SYM(vos_ctl)
     mov rdi,[rip+vos_mem_ctl+152]
@@ -74,16 +90,11 @@ entry SYM(vos_launch)
     xor esi,esi
     lea rdx,[rip+SYM(void_worker)]
     jmp SYM(pthread_create)
-entry SYM(vos_apply)
-    mov r11,rdi
-    mov rdi,rsi
-    mov r10,[r11+16]
-    jmp qword ptr [r10]
 entry SYM(atomic_load)
     mov rax,[rdi]
     ret
 entry SYM(atomic_store)
-    mov [rdi],rsi
+    xchg [rdi],rsi
     ret
 entry SYM(atomic_add)
     mov rax,rsi
@@ -95,6 +106,26 @@ entry SYM(atomic_cas)
     sete al
     movzx eax,al
     ret
+entry SYM(vos_spin_eq)
+1:  mov rax,[rdi]
+    cmp rax,rsi
+    je 2f
+    dec rdx
+    jle 2f
+    pause
+    jmp 1b
+2:  ret
+entry SYM(vos_spin_worker)
+1:  mov rax,[rdi]
+    cmp rax,2
+    je 2f
+    cmp rax,4
+    je 2f
+    dec rsi
+    jle 2f
+    pause
+    jmp 1b
+2:  ret
 #endif
 
 // Reusable worker mailbox OS primitives and the fixed 32-slot pending frame.

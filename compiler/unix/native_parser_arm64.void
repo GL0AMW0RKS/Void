@@ -2457,15 +2457,26 @@ fn np_serialize(top: int) -> int {
     np_pool(np_field_start,8) np_pool(np_field_count,8) np_pool(np_field_types,8)
     return np_out
 }
+extern fn voidlink_init_globals() -> int
+extern fn voidlink_macho_mem(asm_str: int,tpl_path: int,out_path: int) -> int
 fn np_main() -> int {
     av=args()
     if len(av)<4 { np_unsupported() }
+    link_mode=(av[1] as string)=="--link-macho"
     object_mode=(av[1] as string)=="--emit=object-asm"
     vir_mode=(av[1] as string)=="--emit=vir"
-    if !object_mode && !vir_mode && (av[1] as string)!="--emit=asm" { np_unsupported() }
-    mode: string = av[2] as string
-    file: string = av[3] as string
-    if file=="--allow-infer" { np_infer=1 np_lex_infer=1 np_allow_infer=1 file=av[4] as string }
+    tpl_path: string = ""
+    out_path: string = ""
+    arg_i=2
+    if link_mode {
+        if len(av)<6 { np_unsupported() }
+        tpl_path=av[2] as string
+        out_path=av[3] as string
+        arg_i=4
+    } else if !object_mode && !vir_mode && (av[1] as string)!="--emit=asm" { np_unsupported() }
+    mode: string = av[arg_i] as string
+    file: string = av[arg_i+1] as string
+    if file=="--allow-infer" { np_infer=1 np_lex_infer=1 np_allow_infer=1 file=av[arg_i+2] as string }
     np_block_hook=np_block as int
     np_expr_hook=np_expr as int
     np_type_hook=np_type_arg as int
@@ -2494,6 +2505,11 @@ fn np_main() -> int {
         done=0
         while done<total { done+=vos_write(1,buffer+done,total-done) }
         return 0
+    }
+    if link_mode {
+        asm_ptr=lower_emit_mem(total)
+        voidlink_init_globals()
+        return voidlink_macho_mem(asm_ptr,tpl_path as int,out_path as int)
     }
     return lower_emit_buffer(total)
 }

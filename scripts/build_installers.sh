@@ -1,34 +1,35 @@
 #!/usr/bin/env bash
-# Build native double-clickable installers for Void 1.1.4:
-#   - macOS : Void-1.1.4-macOS.pkg  (Installer.app GUI wizard, like Python)
-#             Void-1.1.4-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
-#   - Linux : Void-1.1.4-Linux.run  (Single-file self-extracting installer)
+# Build native double-clickable installers for Void 1.1.5:
+#   - macOS : Void-1.1.5-macOS.pkg  (Installer.app GUI wizard, like Python)
+#             Void-1.1.5-macOS.dmg  (Disk image wrapping the .pkg + uninstaller)
+#   - Linux : Void-1.1.5-Linux.run  (Single-file self-extracting installer)
 set -euo pipefail
 export COPYFILE_DISABLE=1
 
 cd "$(dirname "$0")/.."
-VERSION="1.1.4"
+VERSION="1.1.5"
 OUT_DIR="${1:-$PWD}"
 mkdir -p "$OUT_DIR"
 
-# 1. Ensure fresh dist/ and void-1.1.4.tar.gz
+# 1. Ensure fresh dist/ and void-1.1.5.tar.gz
 bash scripts/package.sh dist
 
 # 2. Build Linux single-file self-extracting installer (.run)
 LINUX_RUN="$OUT_DIR/Void-${VERSION}-Linux.run"
 cat >"$LINUX_RUN" <<'RUN_HEADER'
 #!/usr/bin/env bash
-# Void 1.1.4 Self-Extracting Installer for Linux / Unix
+# Void 1.1.5 Self-Extracting Installer for Linux / Unix
 set -euo pipefail
-echo "=== Void 1.1.4 Installer ==="
-TMP_DIR="$(mktemp -d)"
+echo "=== Void 1.1.5 Installer ==="
+TMP_DIR="$(mktemp -d "${TMPDIR:-/tmp}/void-install.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 ARCHIVE_LINE="$(awk '/^__ARCHIVE_BELOW__$/{print NR + 1; exit 0;}' "$0")"
 tail -n +"$ARCHIVE_LINE" "$0" | tar -xz -C "$TMP_DIR"
-exec "$TMP_DIR/void-1.1.4/install.sh" "$@"
+"$TMP_DIR/void-1.1.5/install.sh" "$@"
+exit $?
 __ARCHIVE_BELOW__
 RUN_HEADER
-cat void-1.1.4.tar.gz >> "$LINUX_RUN"
+cat void-1.1.5.tar.gz >> "$LINUX_RUN"
 chmod +x "$LINUX_RUN"
 echo "[ok] Built Linux self-extracting installer: $LINUX_RUN"
 
@@ -90,7 +91,7 @@ set -euo pipefail
 LOG="$(mktemp /tmp/void-install.XXXXXX)"
 exec > >(tee -a "$LOG") 2>&1
 
-echo "=== Void 1.1.4 macOS postinstall ($(date)) ==="
+echo "=== Void 1.1.5 macOS postinstall ($(date)) ==="
 ARCH="$(uname -m)"
 CONSOLE_USER="$(stat -f%Su /dev/console 2>/dev/null || echo "")"
 export PATH="/usr/local/bin:/opt/homebrew/bin:/usr/bin:/bin:/usr/sbin:/sbin"
@@ -126,7 +127,7 @@ if [[ -n "$CONSOLE_USER" && "$CONSOLE_USER" != "root" ]]; then
     fi
 fi
 
-echo "Void 1.1.4 installation complete."
+echo "Void 1.1.5 installation complete."
 exit 0
 POSTINSTALL
     chmod +x "$SCRIPTS/postinstall"

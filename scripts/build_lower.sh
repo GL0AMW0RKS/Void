@@ -12,13 +12,14 @@ trap 'rm -rf "$tmp"' EXIT
 [[ -x "$compiler" ]] || bash scripts/build_unix.sh
 "$compiler" compiler/unix/lower/emit.void "$tmp/lower.$suffix.o"
 "$compiler" compiler/ir/lower.void "$tmp/linear.$suffix.o"
+"$compiler" compiler/ir/opt_simd.void "$tmp/opt_simd.$suffix.o"
 "$compiler" compiler/ir/isel_a64.void "$tmp/isel_a64.$suffix.o"
 "$compiler" compiler/unix/lower/bind.void "$tmp/bind.$suffix.o"
 "$compiler" compiler/unix/lower/project.void "$tmp/project.$suffix.o"
 "$compiler" compiler/unix/lower/quotient.void "$tmp/quotient.$suffix.o"
 "$compiler" compiler/unix/lower/proof.void "$tmp/proof.$suffix.o"
 "${NASM:-nasm}" "${nasmflags[@]}" compiler/unix/lower/io.asm -o "$tmp/io.o"
-"${CC:-cc}" "${flags[@]}" "$tmp/io.o" "$tmp/lower.$suffix.o" "$tmp/linear.$suffix.o" "$tmp/isel_a64.$suffix.o" "$tmp/bind.$suffix.o" "$tmp/project.$suffix.o" "$tmp/proof.$suffix.o" "$tmp/quotient.$suffix.o" -o "$tmp/lower"
+"${CC:-cc}" "${flags[@]}" "$tmp/io.o" "$tmp/lower.$suffix.o" "$tmp/linear.$suffix.o" "$tmp/opt_simd.$suffix.o" "$tmp/isel_a64.$suffix.o" "$tmp/bind.$suffix.o" "$tmp/project.$suffix.o" "$tmp/proof.$suffix.o" "$tmp/quotient.$suffix.o" -o "$tmp/lower"
 [[ -s "$tmp/lower" ]]
 mv -f "$tmp/lower" build/native/void-lower
 # Link the self-hosted lower routines into the bootstrap host at build time.
@@ -36,6 +37,6 @@ if [[ $suffix == macho ]]; then
     chmod +x "$tmp/fused"
 else
     "${NASM:-nasm}" -w-pp-macro-redef-multi -f elf64 -DVOID_FUSED_HOST=1 -DVOID_FUSED_ELF=1 compiler/unix/host.asm -o "$tmp/host.o"
-    ld -e void_host_entry "$tmp/host.o" "$tmp/io.o" "$tmp/lower.$suffix.o" "$tmp/linear.$suffix.o" "$tmp/isel_a64.$suffix.o" "$tmp/bind.$suffix.o" "$tmp/project.$suffix.o" "$tmp/proof.$suffix.o" "$tmp/quotient.$suffix.o" -o "$tmp/fused"
+    ld -e void_host_entry "$tmp/host.o" "$tmp/io.o" "$tmp/lower.$suffix.o" "$tmp/linear.$suffix.o" "$tmp/opt_simd.$suffix.o" "$tmp/isel_a64.$suffix.o" "$tmp/bind.$suffix.o" "$tmp/project.$suffix.o" "$tmp/proof.$suffix.o" "$tmp/quotient.$suffix.o" -o "$tmp/fused"
 fi
 mv -f "$tmp/fused" build/native/voidc-fused

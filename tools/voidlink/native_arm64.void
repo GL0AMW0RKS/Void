@@ -434,7 +434,20 @@ fn bcond(target: int,c: int) {
 }
 fn vdup(d: int,r: int) { emit(0x4e080c00|(r<<5)|d) }
 fn vmove(d: int,r: int) { if d!=r { rr(0x4ea01c00,d,r,r) } }
-fn vimm(d: int,n: int) { imm(6,n) vdup(d,6) }
+fn vimm(d: int,n: int) {
+    if n==0 { emit(0x6f00e400|d) return 0 }
+    exp_raw=((n>>52)&2047)-1023
+    low48=n&281474976710655
+    if exp_raw>=-3 && exp_raw<=4 && low48==0 {
+        sign=(n>>63)&1
+        frac4=(n>>48)&15
+        imm8=(sign<<7) | (((exp_raw-1)&7)<<4) | frac4
+        emit(0x6f00f400 | ((imm8>>5)<<16) | ((imm8&31)<<5) | d)
+        return 0
+    }
+    imm(6,n)
+    vdup(d,6)
+}
 fn vbin(op: int,d: int,r: int) {
     if op==1 { rr(0x4ee08400,d,d,r) return 0 }
     if op==2 { rr(0x6ee08400,d,d,r) return 0 }
@@ -453,6 +466,10 @@ fn vbin(op: int,d: int,r: int) {
     if op==12 { rr(0x4e201c00,d,d,r) return 0 }
     if op==13 { rr(0x4ea01c00,d,d,r) return 0 }
     if op==14 { rr(0x6e201c00,d,d,r) return 0 }
+    if op==41 { rr(0x4e60d400,d,d,r) return 0 }
+    if op==42 { rr(0x4ee0d400,d,d,r) return 0 }
+    if op==43 { rr(0x6e60dc00,d,d,r) return 0 }
+    if op==44 { rr(0x6e60fc00,d,d,r) return 0 }
     if op==30 || op==31 {
         rr(0x4ee03400,31,d,r)
         if op==30 { rr(0x6e601c00,31,r,d) }
@@ -474,6 +491,8 @@ fn redscalar(op: int) {
     else if op==13 { rr(0xaa000000,4,4,5) }
     else if op==14 { rr(0xca000000,4,4,5) }
     else if op==30 { rr(0xeb000000,31,4,5) emit(0x9a85d084) }
+    else if op==41 { emit(0x9e670080) emit(0x9e6700a1) emit(0x1e612800) emit(0x9e660004) }
+    else if op==43 { emit(0x9e670080) emit(0x9e6700a1) emit(0x1e610800) emit(0x9e660004) }
     else { rr(0xeb000000,31,4,5) emit(0x9a85a084) }
 }
 fn redinit(off: int,op: int) {
@@ -483,8 +502,18 @@ fn redinit(off: int,op: int) {
     else if op==12 { neutral=-1 }
     else if op==30 { neutral=9223372036854775807 }
     else if op==31 { neutral=-9223372036854775807-1 }
+    else if op==43 { neutral=4607182418800017408 }
     vimm(16,neutral)
     vmove(17,16) vmove(18,16) vmove(19,16)
+    vdup(20,1) addi(5,1,1) emit(0x4e181cb4)
+    imm(5,2) vdup(21,5)
+    imm(5,8) vdup(22,5)
+}
+fn storeinit(off: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(4,29,off+16)
+    vdup(20,1) addi(5,1,1) emit(0x4e181cb4)
+    imm(5,2) vdup(21,5)
+    imm(5,8) vdup(22,5)
 }
 fn redhead(head: int,tail: int) {
     numlabel(head)
@@ -494,7 +523,11 @@ fn redhead(head: int,tail: int) {
     emit(0xf10020bf)
     bcond(numdest(tail),3)
 }
-fn redindex(off: int) { addi(3,1,off) vdup(0,3) addi(3,3,1) emit(0x4e181c60) subi(3,3,1) }
+fn redindex(off: int) {
+    addi(3,1,off)
+    if off==0 { vmove(0,20) }
+    else { rr(0x4ee08400,0,0,21) }
+}
 fn redtail(tail: int,op: int) {
     numlabel(tail)
     vbin(op,16,17) vbin(op,18,19) vbin(op,16,18)
@@ -502,6 +535,7 @@ fn redtail(tail: int,op: int) {
     vbin(op,16,17)
     emit(0x4e083e05)
     redscalar(op)
+    imm(5,1) vdup(21,5)
 }
 fn vecget() {
     ldr(16,0,0) rr(0xeb000000,31,1,16)
@@ -703,6 +737,188 @@ fn vec_count_eq(off: int, is_ne: int) {
     emit(0xd1000442) // sub x2, x2, #1
     emit(0x17fffffb) // b -20 (back to cbz x2: -5 insns)
     if is_ne { rr(0xcb000000,0,4,0) }
+}
+fn fldr(d: int,base: int,off: int) {
+    if off<32760 { emit(0xfd400000 | ((off/8)<<10) | (base<<5) | d) }
+    else { imm(16,off) emit(0x8b100000 | (base<<5) | 16) emit(0xfd400000 | (16<<5) | d) }
+}
+fn fstr(s: int,base: int,off: int) {
+    if off<32760 { emit(0xfd000000 | ((off/8)<<10) | (base<<5) | s) }
+    else { imm(16,off) emit(0x8b100000 | (base<<5) | 16) emit(0xfd000000 | (16<<5) | s) }
+}
+fn fimm(d: int,n: int) {
+    if n==0 { emit(0x9e6703e0 | d) return 0 }
+    exp_raw=((n>>52)&2047)-1023
+    low48=n&281474976710655
+    if exp_raw>=-3 && exp_raw<=4 && low48==0 {
+        sign=(n>>63)&1
+        frac4=(n>>48)&15
+        imm8=(sign<<7) | (((exp_raw-1)&7)<<4) | frac4
+        emit(0x1e601000 | (imm8<<13) | d)
+        return 0
+    }
+    imm(16,n)
+    emit(0x9e670200 | d)
+}
+fn vec_dot(off: int, mode: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16)
+    if mode==0 {
+        ldr(0,29,off+32)
+        imm(5,0) imm(6,0) imm(7,0)
+        emit(0xf100105f) // 0: cmp x2, #4
+        emit(0x540001a3) // 1: b.lo +52 -> 14
+        emit(0xa9402428) // 2: ldp x8, x9, [x1]
+        emit(0xa9412c2a) // 3: ldp x10, x11, [x1, #16]
+        emit(0x91008021) // 4: add x1, x1, #32
+        emit(0xa940346c) // 5: ldp x12, x13, [x3]
+        emit(0xa9413c6e) // 6: ldp x14, x15, [x3, #16]
+        emit(0x91008063) // 7: add x3, x3, #32
+        emit(0x9b0c0100) // 8: madd x0, x8, x12, x0
+        emit(0x9b0d1525) // 9: madd x5, x9, x13, x5
+        emit(0x9b0e1946) // 10: madd x6, x10, x14, x6
+        emit(0x9b0f1d67) // 11: madd x7, x11, x15, x7
+        emit(0xd1001042) // 12: sub x2, x2, #4
+        emit(0x17fffff3) // 13: b -52 -> 0
+        rr(0x8b000000,0,0,5)
+        rr(0x8b000000,6,6,7)
+        rr(0x8b000000,0,0,6)
+        emit(0xb40000c2) // cbz x2, +24 -> done
+        emit(0xf8408428) // ldr x8, [x1], #8
+        emit(0xf8408469) // ldr x9, [x3], #8
+        emit(0x9b090100) // madd x0, x8, x9, x0
+        emit(0xd1000442) // sub x2, x2, #1
+        emit(0x17fffffb) // b -20
+        return 0
+    }
+    ldr(4,29,off+32)
+    emit(0x6f00e410) emit(0x6f00e411) emit(0x6f00e412) emit(0x6f00e413)
+    emit(0x9e670090) // fmov d16, x4
+    emit(0xf100205f) // 0: cmp x2, #8
+    emit(0x540002a3) // 1: b.lo +84 -> 22
+    emit(0xad400420) // 2: ldp q0, q1, [x1]
+    emit(0xad410c22) // 3: ldp q2, q3, [x1, #32]
+    emit(0x91010021) // 4: add x1, x1, #64
+    emit(0xad401464) // 5: ldp q4, q5, [x3]
+    emit(0xad411c66) // 6: ldp q6, q7, [x3, #32]
+    emit(0x91010063) // 7: add x3, x3, #64
+    for r in 0..8 { emit(0x4e61d800 | (r<<5) | r) } // 8..15: scvtf.2d
+    emit(0x4e64cc10) // 16: fmla v16.2d, v0.2d, v4.2d
+    emit(0x4e65cc31) // 17: fmla v17.2d, v1.2d, v5.2d
+    emit(0x4e66cc52) // 18: fmla v18.2d, v2.2d, v6.2d
+    emit(0x4e67cc73) // 19: fmla v19.2d, v3.2d, v7.2d
+    emit(0xd1002042) // 20: sub x2, x2, #8
+    emit(0x17ffffeb) // 21: b -84 -> 0
+    emit(0x4e71d610) // 22: fadd v16, v16, v17
+    emit(0x4e73d652) // 23: fadd v18, v18, v19
+    emit(0x4e72d610) // 24: fadd v16, v16, v18
+    emit(0x7e70da10) // 25: faddp d16, v16.2d
+    emit(0xb4000102) // 26: cbz x2, +32 -> 34
+    emit(0xf8408428) // 27: ldr x8, [x1], #8
+    emit(0xf8408469) // 28: ldr x9, [x3], #8
+    emit(0x9e620100) // 29: scvtf d0, x8
+    emit(0x9e620121) // 30: scvtf d1, x9
+    emit(0x1f414010) // 31: fmadd d16, d0, d1, d16
+    emit(0xd1000442) // 32: sub x2, x2, #1
+    emit(0x17fffff9) // 33: b -28 -> 26
+    emit(0x9e660200) // 34: fmov x0, d16
+}
+fn vec_map_vop(kind: int, d: int, r: int) {
+    if kind==0 { rr(0x4ee08400,d,d,r) }
+    else if kind==1 { rr(0x6ee08400,d,d,r) }
+    else if kind==2 { rr(0x4e201c00,d,d,r) }
+    else if kind==3 { rr(0x4ea01c00,d,d,r) }
+    else { rr(0x6e201c00,d,d,r) }
+}
+fn vec_map_sop(kind: int, d: int, r: int) {
+    if kind==0 { rr(0x8b000000,d,d,r) }
+    else if kind==1 { rr(0xcb000000,d,d,r) }
+    else if kind==2 { rr(0x8a000000,d,d,r) }
+    else if kind==3 { rr(0xaa000000,d,d,r) }
+    else { rr(0xca000000,d,d,r) }
+}
+fn vec_map(off: int, mode: int) {
+    ldr(1,29,off) ldr(2,29,off+8) ldr(3,29,off+16)
+    if mode<=4 {
+        ldr(4,29,off+24)
+        emit(0xf100205f) // 0: cmp x2, #8
+        emit(0x54000203) // 1: b.lo +64 -> 17
+        emit(0xad400460) // 2: ldp q0, q1, [x3]
+        emit(0xad410c62) // 3: ldp q2, q3, [x3, #32]
+        emit(0x91010063) // 4: add x3, x3, #64
+        emit(0xad401484) // 5: ldp q4, q5, [x4]
+        emit(0xad411c86) // 6: ldp q6, q7, [x4, #32]
+        emit(0x91010084) // 7: add x4, x4, #64
+        vec_map_vop(mode,0,4) vec_map_vop(mode,1,5) vec_map_vop(mode,2,6) vec_map_vop(mode,3,7) // 8..11
+        emit(0xad000420) // 12: stp q0, q1, [x1]
+        emit(0xad010c22) // 13: stp q2, q3, [x1, #32]
+        emit(0x91010021) // 14: add x1, x1, #64
+        emit(0xd1002042) // 15: sub x2, x2, #8
+        emit(0x17fffff0) // 16: b -64 -> 0
+        emit(0xb40000e2) // 17: cbz x2, +28 -> 24
+        emit(0xf8408468) // 18: ldr x8, [x3], #8
+        emit(0xf8408489) // 19: ldr x9, [x4], #8
+        vec_map_sop(mode,8,9) // 20
+        emit(0xf8008428) // 21: str x8, [x1], #8
+        emit(0xd1000442) // 22: sub x2, x2, #1
+        emit(0x17fffffa) // 23: b -24 -> 17
+        return 0
+    }
+    if mode==5 || mode==6 {
+        ldr(4,29,off+24)
+        if mode==6 { ldr(5,29,off+32) }
+        emit(0xf100105f) // 0: cmp x2, #4
+        emit(0x54000203) // 1: b.lo +64 -> 17
+        emit(0xa9402468) // 2: ldp x8, x9, [x3]
+        emit(0xa9412c6a) // 3: ldp x10, x11, [x3, #16]
+        emit(0x91008063) // 4: add x3, x3, #32
+        emit(0xa940348c) // 5: ldp x12, x13, [x4]
+        emit(0xa9413c8e) // 6: ldp x14, x15, [x4, #16]
+        emit(0x91008084) // 7: add x4, x4, #32
+        if mode==5 {
+            rr(0x9b007c00,8,8,12) rr(0x9b007c00,9,9,13)
+            rr(0x9b007c00,10,10,14) rr(0x9b007c00,11,11,15)
+        } else {
+            emit(0x9b053108) emit(0x9b053529) emit(0x9b05394a) emit(0x9b053d6b)
+        }
+        emit(0xa9002428) // 12: stp x8, x9, [x1]
+        emit(0xa9012c2a) // 13: stp x10, x11, [x1, #16]
+        emit(0x91008021) // 14: add x1, x1, #32
+        emit(0xd1001042) // 15: sub x2, x2, #4
+        emit(0x17fffff0) // 16: b -64 -> 0
+        emit(0xb40000e2) // 17: cbz x2, +28 -> 24
+        emit(0xf8408468) // 18: ldr x8, [x3], #8
+        emit(0xf8408489) // 19: ldr x9, [x4], #8
+        if mode==5 { rr(0x9b007c00,8,8,9) }
+        else { emit(0x9b052508) }
+        emit(0xf8008428) // 21: str x8, [x1], #8
+        emit(0xd1000442) // 22: sub x2, x2, #1
+        emit(0x17fffffa) // 23: b -24 -> 17
+        return 0
+    }
+    if mode>=10 && mode<=14 {
+        kind=mode-10
+        ldr(5,29,off+32)
+        emit(0x4e080ca7) // dup v7.2d, x5
+        emit(0xf100205f) // 0: cmp x2, #8
+        emit(0x540001a3) // 1: b.lo +52 -> 14
+        emit(0xad400460) // 2: ldp q0, q1, [x3]
+        emit(0xad410c62) // 3: ldp q2, q3, [x3, #32]
+        emit(0x91010063) // 4: add x3, x3, #64
+        vec_map_vop(kind,0,7) vec_map_vop(kind,1,7) vec_map_vop(kind,2,7) vec_map_vop(kind,3,7) // 5..8
+        emit(0xad000420) // 9: stp q0, q1, [x1]
+        emit(0xad010c22) // 10: stp q2, q3, [x1, #32]
+        emit(0x91010021) // 11: add x1, x1, #64
+        emit(0xd1002042) // 12: sub x2, x2, #8
+        emit(0x17fffff3) // 13: b -52 -> 0
+        emit(0xb40000c2) // 14: cbz x2, +24 -> 20
+        emit(0xf8408468) // 15: ldr x8, [x3], #8
+        vec_map_sop(kind,8,5) // 16
+        emit(0xf8008428) // 17: str x8, [x1], #8
+        emit(0xd1000442) // 18: sub x2, x2, #1
+        emit(0x17fffffb) // 19: b -20 -> 14
+        return 0
+    }
+    unsupported()
 }
 fn vec_get_b() {
     ldr(16,0,0)
@@ -956,7 +1172,41 @@ fn line(s: string) {
     if op=="LinSpill" { str64(reg(0),29,num(1)) return 0 }
     if op=="LinReload" { ldr(reg(0),29,num(1)) return 0 }
     if op=="LinArg" { ldr(num(0),29,num(1)) return 0 }
-    if op=="LinFArg" { emit(0xfd400000 | ((num(1)/8)<<10) | (29<<5) | num(0)) return 0 }
+    if op=="LinFArg" { fldr(num(0),29,num(1)) return 0 }
+    if op=="LinFRet" { emit(0x9e670000) return 0 }
+    if op=="LinFRes" { emit(0x9e660000) return 0 }
+    if op=="LinFMove" {
+        fd=reg(0) fs=reg(1)
+        if fd!=fs { emit(0x1e604000 | (fs<<5) | fd) }
+        return 0
+    }
+    if op=="LinFReload" { fldr(reg(0),29,num(1)) return 0 }
+    if op=="LinFSpill" { fstr(reg(0),29,num(1)) return 0 }
+    if op=="LinGtoF" { emit(0x9e670000 | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinFtoG" { emit(0x9e660000 | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinFImm" { fimm(reg(0),num(1)) return 0 }
+    if op=="LinFGload" { addr(16,user_globals+num(1)) emit(0xfd400200 | reg(0)) return 0 }
+    if op=="LinFGstore" { addr(16,user_globals+num(1)) emit(0xfd000200 | reg(0)) return 0 }
+    if op=="LinFRegItof" { emit(0x9e620000 | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinFRegFtoi" { emit(0x9e780000 | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinFRegSqrt" { emit(0x1e61c000 | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinFRegBin" {
+        fop=num(0) fd=reg(1) fl=reg(2) fr=reg(3)
+        if fop==1 { emit(0x1e602800 | (fr<<16) | (fl<<5) | fd) return 0 }
+        if fop==2 { emit(0x1e603800 | (fr<<16) | (fl<<5) | fd) return 0 }
+        if fop==3 { emit(0x1e600800 | (fr<<16) | (fl<<5) | fd) return 0 }
+        if fop==4 { emit(0x1e601800 | (fr<<16) | (fl<<5) | fd) return 0 }
+        emit(0x1e602000 | (fr<<16) | (fl<<5))
+        if fop==5 { cset(fd,0) }
+        else if fop==6 { cset(fd,1) }
+        else if fop==7 { cset(fd,4) }
+        else if fop==8 { cset(fd,9) }
+        else if fop==9 { cset(fd,12) }
+        else { cset(fd,10) }
+        return 0
+    }
+    if op=="LinFMAdd" { emit(0x1f400000 | (reg(2)<<16) | (reg(3)<<10) | (reg(1)<<5) | reg(0)) return 0 }
+    if op=="LinMAdd" { emit(0x9b000000 | (reg(2)<<16) | (reg(3)<<10) | (reg(1)<<5) | reg(0)) return 0 }
     if op=="LinItof" { emit(0x9e620000 | (reg(1)<<5)) emit(0x9e660000 | reg(0)) return 0 }
     if op=="LinFtoi" { emit(0x9e670000 | (reg(1)<<5)) emit(0x9e780000 | reg(0)) return 0 }
     if op=="LinFsqrt" { emit(0x9e670000 | (reg(1)<<5)) emit(0x1e61c000) emit(0x9e660000 | reg(0)) return 0 }
@@ -982,6 +1232,35 @@ fn line(s: string) {
     if op=="LinUBin" { ubin(num(0),reg(1),reg(2),reg(3)) return 0 }
     if op=="LinBinImm" { binimm(num(0),reg(1),reg(2),num(3)) return 0 }
     if op=="LinBranch" { cb(reg(0),numdest(num(1)),num(2)) return 0 }
+    if op=="LinCmpBranch" {
+        cop=num(0) cl=reg(1) cr=reg(2) lbl=num(3) nz=num(4)
+        rr(0xeb000000,31,cl,cr)
+        cc=cond(cop)
+        if nz==0 { cc=cc^1 }
+        bcond(numdest(lbl),cc)
+        return 0
+    }
+    if op=="LinCmpImmBranch" {
+        cop=num(0) cl=reg(1) immv=num(2) lbl=num(3) nz=num(4)
+        emit(0xf100001f | ((immv&4095)<<10) | (cl<<5))
+        cc=cond(cop)
+        if nz==0 { cc=cc^1 }
+        bcond(numdest(lbl),cc)
+        return 0
+    }
+    if op=="LinFCmpBranch" {
+        cop=num(0) cl=reg(1) cr=reg(2) lbl=num(3) nz=num(4)
+        emit(0x1e602000 | (cr<<16) | (cl<<5))
+        cc=10
+        if cop==5 { cc=0 }
+        else if cop==6 { cc=1 }
+        else if cop==7 { cc=4 }
+        else if cop==8 { cc=9 }
+        else if cop==9 { cc=12 }
+        if nz==0 { cc=cc^1 }
+        bcond(numdest(lbl),cc)
+        return 0
+    }
     if op=="Vjump" { branch(numdest(num(0)),0) return 0 }
     if op=="Vcall" {
         named_call(args_line[0] as string)
@@ -1001,6 +1280,61 @@ fn line(s: string) {
     if op=="LinVecGetB" { vec_get_b() return 0 }
     if op=="LinVecSetB" { vec_set_b() return 0 }
     if op=="LinVecPushB" { vec_push_b() return 0 }
+    if op=="LinVecGet1" {
+        ldr(16,0,0)
+        rr(0xeb000000,31,1,16)
+        bcond(here()+8,3)
+        emit(0xd4200020)
+        ldr(16,0,16)
+        emit(0xd346fc31)
+        emit(0xf8717a00)
+        emit(0x9ac12400)
+        emit(0x92400000)
+        return 0
+    }
+    if op=="LinVecSet1" {
+        ldr(16,0,8)
+        rr(0xeb000000,31,1,16)
+        bcond(here()+8,3)
+        emit(0xd4200020)
+        ldr(16,0,0)
+        rr(0xeb000000,31,1,16)
+        bcond(here()+12,3)
+        addi(16,1,1)
+        str64(16,0,0)
+        ldr(16,0,16)
+        emit(0xd346fc31)
+        emit(0xf8717a03)
+        emit(0xd2800024)
+        emit(0x9ac12084)
+        cb(2,here()+12,0)
+        emit(0xaa040063)
+        branch(here()+8,0)
+        emit(0x8a240063)
+        emit(0xf8317a03)
+        return 0
+    }
+    if op=="LinVecPush1" {
+        emit(0xa9404410)
+        rr(0xeb000000,31,16,17)
+        emit(0x540001e0)
+        ldr(17,0,16)
+        emit(0xd346fe03)
+        emit(0xf8637a24)
+        emit(0xd2800025)
+        emit(0x9ad020a5)
+        emit(0xb4000061)
+        emit(0xaa050084)
+        emit(0x14000002)
+        emit(0x8a250084)
+        emit(0xf8237a24)
+        addi(16,16,1)
+        str64(16,0,0)
+        move(0,16)
+        emit(0x14000002)
+        named_call("voidrt_push_u1")
+        return 0
+    }
     if op=="LinVecLength" { ldr(0,0,0) return 0 }
     if op=="LinMemLoad" {
         d=reg(0) p=reg(1) size=num(2)
@@ -1016,18 +1350,153 @@ fn line(s: string) {
     if op=="LinVecCapture" { vmove(num(0),7) return 0 }
     if op=="LinVecShift" { vshift(num(0),num(1),num(2)) return 0 }
     if op=="LinVecBin" { vbin(num(0),num(1),num(2)) return 0 }
+    if op=="LinVecItof" { d=num(0) emit(0x4e61d800|(d<<5)|d) return 0 }
+    if op=="LinVecSqrt" { d=num(0) emit(0x6ee1f800|(d<<5)|d) return 0 }
+    if op=="LinVecRsqrt" {
+        d=num(0)
+        emit(0x6ee1d800 | (d<<5) | 27)
+        emit(0x6e60dc00 | (27<<16) | (d<<5) | 29)
+        emit(0x4ee0fc00 | (27<<16) | (29<<5) | 29)
+        emit(0x6e60dc00 | (29<<16) | (27<<5) | 28)
+        emit(0x6e60dc00 | (28<<16) | (d<<5) | 29)
+        emit(0x4ee0fc00 | (28<<16) | (29<<5) | 29)
+        emit(0x6e60dc00 | (29<<16) | (28<<5) | 28)
+        emit(0x6e60dc00 | (28<<16) | (d<<5) | 29)
+        emit(0x4ee0fc00 | (28<<16) | (29<<5) | 29)
+        emit(0x6e60dc00 | (29<<16) | (28<<5) | 28)
+        emit(0x4ee0d800 | (d<<5) | d)
+        emit(0x6e601c00 | (28<<16) | (27<<5) | d)
+        return 0
+    }
+    if op=="LinVecItof2" { emit(0x4e61d800|(num(1)<<5)|num(0)) return 0 }
+    if op=="LinVecSqrt2" { emit(0x6ee1f800|(num(1)<<5)|num(0)) return 0 }
+    if op=="LinVecBin3" {
+        vop=num(0) vd=num(1) vl=num(2) vr=num(3)
+        if vop==1 { rr(0x4ee08400,vd,vl,vr) return 0 }
+        if vop==2 { rr(0x6ee08400,vd,vl,vr) return 0 }
+        if vop==3 {
+            emit(0x0ea12800|(vl<<5)|28)
+            emit(0x0ea12800|(vr<<5)|29)
+            emit(0x0f208400|(vl<<5)|30)
+            emit(0x0f208400|(vr<<5)|31)
+            rr(0x2ea0c000,26,28,29)
+            rr(0x2ea0c000,27,30,29)
+            rr(0x2ea08000,27,28,31)
+            emit(0x4f005400|(96<<16)|(27<<5)|27)
+            rr(0x4ee08400,vd,26,27)
+            return 0
+        }
+        if vop==12 { rr(0x4e201c00,vd,vl,vr) return 0 }
+        if vop==13 { rr(0x4ea01c00,vd,vl,vr) return 0 }
+        if vop==14 { rr(0x6e201c00,vd,vl,vr) return 0 }
+        if vop==41 { rr(0x4e60d400,vd,vl,vr) return 0 }
+        if vop==42 { rr(0x4ee0d400,vd,vl,vr) return 0 }
+        if vop==43 { rr(0x6e60dc00,vd,vl,vr) return 0 }
+        if vop==44 { rr(0x6e60fc00,vd,vl,vr) return 0 }
+        unsupported()
+        return 0
+    }
+    if op=="LinVecShift3" {
+        sop=num(0) vd=num(1) vs=num(2) vn=num(3)
+        if vn==0 { vmove(vd,vs) return 0 }
+        if sop==15 { emit(0x4f005400|((64+vn)<<16)|(vs<<5)|vd) return 0 }
+        emit(0x4f000400|((128-vn)<<16)|(vs<<5)|vd)
+        return 0
+    }
+    if op=="LinVecFMAdd" {
+        vd=num(0) va=num(1) vb=num(2) vc=num(3)
+        vmove(vd,vc)
+        rr(0x4e60cc00,vd,va,vb)
+        return 0
+    }
+    if op=="LinRedCapReg" { ldr(6,29,num(1)) vdup(num(0),6) return 0 }
+    if op=="LinRedAccReg" { vbin(num(1),16+num(0),num(2)) return 0 }
+    if op=="LinRedTailAccReg" { emit(0x4e083c05|(num(2)<<5)) redscalar(num(0)) addi(1,1,1) rr(0x4ee08400,20,20,21) branch(numdest(num(1)),0) return 0 }
+    if op=="LinVecMove" { vmove(num(0),num(1)) return 0 }
+    if op=="LinSpmdHead" {
+        sb=num(0) ol=num(1) dl=num(2)
+        ldr(1,29,sb)
+        ldr(2,29,sb+8)
+        ldr(3,29,sb+16)
+        ldr(4,29,sb+24)
+        emit(0xf100007f)
+        bcond(numdest(dl),13)
+        numlabel(ol)
+        rr(0xeb000000,31,1,2)
+        bcond(numdest(dl),10)
+        rr(0xcb000000,6,2,1)
+        emit(0xf10010df)
+        bcond(numdest(dl),3)
+        vdup(22,1)
+        addi(6,1,1)
+        emit(0x4e181cd6)
+        addi(6,1,2)
+        vdup(26,6)
+        addi(6,1,3)
+        emit(0x4e181cda)
+        return 0
+    }
+    if op=="LinSpmdInnerInit" {
+        emit(0x4f07e7e0)
+        emit(0x4f07e7e1)
+        emit(0x6f00e402)
+        emit(0x6f00e403)
+        move(5,3)
+        numlabel(num(0))
+        return 0
+    }
+    if op=="LinSpmdBreak" {
+        fop=num(0) la=num(1) ra=num(2) lb=num(3) rb=num(4) exl=num(5)
+        if fop==5 { rr(0x4e60e400,30,la,ra) rr(0x4e60e400,31,lb,rb) }
+        else if fop==6 { rr(0x4e60e400,30,la,ra) emit(0x6e205bde) rr(0x4e60e400,31,lb,rb) emit(0x6e205bff) }
+        else if fop==7 { rr(0x6ee0e400,30,ra,la) rr(0x6ee0e400,31,rb,lb) }
+        else if fop==8 { rr(0x6e60e400,30,ra,la) rr(0x6e60e400,31,rb,lb) }
+        else if fop==9 { rr(0x6ee0e400,30,la,ra) rr(0x6ee0e400,31,lb,rb) }
+        else { rr(0x6e60e400,30,la,ra) rr(0x6e60e400,31,lb,rb) }
+        rr(0x4e601c00,0,0,30)
+        rr(0x4e601c00,1,1,31)
+        rr(0x4ea01c00,30,0,1)
+        rr(0x6ea0a400,30,30,30)
+        emit(0x9e6603c6)
+        cb(6,numdest(exl),0)
+        rr(0x6ee08400,2,2,0)
+        rr(0x6ee08400,3,3,1)
+        return 0
+    }
+    if op=="LinSpmdInnerEnd" {
+        il=num(0) exl=num(1) ol=num(2) dl=num(3) sb=num(4)
+        emit(0xf10004a5)
+        bcond(numdest(il),1)
+        numlabel(exl)
+        rr(0x4ee08400,2,2,3)
+        emit(0x5ef1b842)
+        emit(0x9e660046)
+        rr(0x8b000000,4,4,6)
+        addi(1,1,4)
+        branch(numdest(ol),0)
+        numlabel(dl)
+        str64(1,29,sb)
+        str64(4,29,sb+24)
+        return 0
+    }
+    if op=="LinVecDot" { vec_dot(num(0),num(1)) return 0 }
+    if op=="LinVecMap" { vec_map(num(0),num(1)) return 0 }
     if op=="LinVecLoad" { emit(0x8b030ce6) emit(0x3dc000c0|num(0)) return 0 }
     if op=="LinVecLoadTail" { emit(0xf86378e6) vdup(num(0),6) return 0 }
     if op=="LinRedInit" { redinit(num(0),num(1)) return 0 }
+    if op=="LinStoreInit" { storeinit(num(0)) return 0 }
+    if op=="LinStoreLane" { emit(0x8b030c86) emit(0x3d8000c1) return 0 }
+    if op=="LinStoreTailInit" { numlabel(num(0)) imm(5,1) vdup(21,5) return 0 }
+    if op=="LinStoreTailAcc" { emit(0xfc217881) addi(1,1,1) rr(0x4ee08400,20,20,21) branch(numdest(num(0)),0) return 0 }
     if op=="LinRedArray" { ldr(7,29,num(0)) ldr(7,7,16) return 0 }
     if op=="LinRedCapture" { ldr(6,29,num(0)) vdup(7,6) return 0 }
     if op=="LinRedHead" { redhead(num(0),num(1)) return 0 }
     if op=="LinRedIndex" { redindex(num(0)) return 0 }
     if op=="LinRedAcc" { vbin(num(1),16+num(0),1) return 0 }
-    if op=="LinRedNext" { addi(1,1,8) branch(numdest(num(0)),0) return 0 }
+    if op=="LinRedNext" { addi(1,1,8) rr(0x4ee08400,20,20,22) branch(numdest(num(0)),0) return 0 }
     if op=="LinRedTailInit" { redtail(num(0),num(1)) return 0 }
     if op=="LinRedTailHead" { numlabel(num(0)) rr(0xeb000000,31,1,2) bcond(numdest(num(1)),10) return 0 }
-    if op=="LinRedTailAcc" { emit(0x4e083c25) redscalar(num(0)) addi(1,1,1) branch(numdest(num(1)),0) return 0 }
+    if op=="LinRedTailAcc" { emit(0x4e083c25) redscalar(num(0)) addi(1,1,1) rr(0x4ee08400,20,20,21) branch(numdest(num(1)),0) return 0 }
     if op=="LinRedEnd" { numlabel(num(0)) str64(4,29,num(1)) str64(1,29,num(1)+8) return 0 }
     if op=="LinStridedFill" { strided_fill(num(0)) return 0 }
     if op=="LinVecCountEq" { vec_count_eq(num(0),num(1)) return 0 }
@@ -1628,53 +2097,80 @@ fn state_reloc_merge_cmd(av: vec) {
     for i in 5..len(av) { push(objs,loadobject(av[i] as string)) }
     void_reloc_merge(objs as int,fmt,av[3] as string,name,feed)
 }
-arguments=args()
-if (arguments[1] as string)=="--state-reloc-merge" { state_reloc_merge_cmd(arguments) exit(0) }
-if (arguments[1] as string)=="--raw-elf-executable" { void_raw_elf_executable(arguments[2] as string,arguments[3] as string) chmod(arguments[3] as string,493) exit(0) }
-if (arguments[1] as string)=="--state-config" { state_config_object(arguments) exit(0) }
-if (arguments[1] as string)=="--raw-object" { void_raw_object(arguments[4] as string,arguments[5] as string,arguments[6] as string,arguments[3] as string,(arguments[2] as string)=="elf") exit(0) }
-symbol_arena=vos_map(131072)
-if (arguments[1] as string)=="--object" { object_assemble(arguments) exit(0) }
-if (arguments[1] as string)=="--elf-shared" { shared_assemble(arguments,1) exit(0) }
-if (arguments[1] as string)=="--macho-dylib" { shared_assemble(arguments,0) exit(0) }
-if (arguments[1] as string)=="--reloc-merge" { reloc_merge_cmd(arguments) exit(0) }
-if (arguments[1] as string)=="--macho-objects" || (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--archive" || (arguments[1] as string)=="--elf-dynamic" { void_archive_init() }
-if (arguments[1] as string)=="--archive" { void_archive_write(arguments as int,4,(arguments[2] as string)=="elf",arguments[3] as string) exit(0) }
-if (arguments[1] as string)=="--macho-objects" { mo_object_link(arguments) exit(0) }
-if (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--elf-dynamic" { dyn_mode=(arguments[1] as string)=="--elf-dynamic" elf_object_link(arguments) save_image(arguments[4] as string) exit(0) }
-input=read_file("/dev/stdin")
-elf: int = (arguments[1] as string)=="--elf"
-elfmode=elf
-if elf {
-    // First determine actual program size before assigning the static image.
-    image_base=0x400000
-    payload_va=image_base+4096+32
-} else {
-    get_image(arguments[1] as string)
+fn voidlink_macho_mem(asm_str: string,tpl_path: string,out_path: string) -> int {
+    symbol_arena=vos_map(131072)
+    elfmode=0
+    get_image(tpl_path)
     macho_symbols()
+    lines=fast_split_lines(asm_str)
+    labels=vos_map(65536)
+    pass=1
+    pos=4
+    for i in 0..len(lines) { line(lines[i] as string) }
+    if pos>payload_limit { unsupported() }
+    import_base=payload_va+((pos+15)&-16)
+    pass=2
+    pos=0
+    branch(dest("main"),0)
+    for i in 0..len(lines) { line(lines[i] as string) }
+    link_imports()
+    if pos>payload_limit { unsupported() }
+    patch_thread_stubs()
+    sign_macho()
+    save_image(out_path)
+    return 0
 }
-lines=fast_split_lines(input)
-if !elf && len(arguments)==4 && (arguments[3] as string)=="--completed-stdin" {
-    if len(lines)==0 || (lines[len(lines)-1] as string)!="#voidc_complete" { exit(77) }
-    pop(lines)
+fn voidlink_cli() -> int {
+    arguments=args()
+    if (arguments[1] as string)=="--state-reloc-merge" { state_reloc_merge_cmd(arguments) exit(0) }
+    if (arguments[1] as string)=="--raw-elf-executable" { void_raw_elf_executable(arguments[2] as string,arguments[3] as string) chmod(arguments[3] as string,493) exit(0) }
+    if (arguments[1] as string)=="--state-config" { state_config_object(arguments) exit(0) }
+    if (arguments[1] as string)=="--raw-object" { void_raw_object(arguments[4] as string,arguments[5] as string,arguments[6] as string,arguments[3] as string,(arguments[2] as string)=="elf") exit(0) }
+    symbol_arena=vos_map(131072)
+    if (arguments[1] as string)=="--object" { object_assemble(arguments) exit(0) }
+    if (arguments[1] as string)=="--elf-shared" { shared_assemble(arguments,1) exit(0) }
+    if (arguments[1] as string)=="--macho-dylib" { shared_assemble(arguments,0) exit(0) }
+    if (arguments[1] as string)=="--reloc-merge" { reloc_merge_cmd(arguments) exit(0) }
+    if (arguments[1] as string)=="--macho-objects" || (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--archive" || (arguments[1] as string)=="--elf-dynamic" { void_archive_init() }
+    if (arguments[1] as string)=="--archive" { void_archive_write(arguments as int,4,(arguments[2] as string)=="elf",arguments[3] as string) exit(0) }
+    if (arguments[1] as string)=="--macho-objects" { mo_object_link(arguments) exit(0) }
+    if (arguments[1] as string)=="--elf-objects" || (arguments[1] as string)=="--elf-dynamic" { dyn_mode=(arguments[1] as string)=="--elf-dynamic" elf_object_link(arguments) save_image(arguments[4] as string) exit(0) }
+    input=read_file("/dev/stdin")
+    elf: int = (arguments[1] as string)=="--elf"
+    elfmode=elf
+    if elf {
+        // First determine actual program size before assigning the static image.
+        image_base=0x400000
+        payload_va=image_base+4096+32
+    } else {
+        get_image(arguments[1] as string)
+        macho_symbols()
+    }
+    lines=fast_split_lines(input)
+    if !elf && len(arguments)==4 && (arguments[3] as string)=="--completed-stdin" {
+        if len(lines)==0 || (lines[len(lines)-1] as string)!="#voidc_complete" { exit(77) }
+        pop(lines)
+    }
+    labels=vos_map(65536)
+    pass=1
+    pos=4
+    for i in 0..len(lines) { line(lines[i] as string) }
+    if elf {
+        payload_limit=align4(pos)
+        global_limit=alignpage(global_requested)
+        if global_limit<4096 { global_limit=4096 }
+        entry=symbols["main"]
+        elf_image(loadobject(arguments[2] as string),loadobject(arguments[3] as string))
+        symbols["main"]=entry
+    } else if pos>payload_limit { unsupported() }
+    import_base=payload_va+((pos+15)&-16)
+    pass=2
+    pos=0
+    branch(dest("main"),0)
+    for i in 0..len(lines) { line(lines[i] as string) }
+    if elf { save_image(arguments[4] as string) }
+    else { link_imports() if pos>payload_limit { unsupported() } patch_thread_stubs() sign_macho() save_image(arguments[2] as string) }
+    return 0
 }
-labels=vos_map(65536)
-pass=1
-pos=4
-for i in 0..len(lines) { line(lines[i] as string) }
-if elf {
-    payload_limit=align4(pos)
-    global_limit=alignpage(global_requested)
-    if global_limit<4096 { global_limit=4096 }
-    entry=symbols["main"]
-    elf_image(loadobject(arguments[2] as string),loadobject(arguments[3] as string))
-    symbols["main"]=entry
-} else if pos>payload_limit { unsupported() }
-import_base=payload_va+((pos+15)&-16)
-pass=2
-pos=0
-branch(dest("main"),0)
-for i in 0..len(lines) { line(lines[i] as string) }
-if elf { save_image(arguments[4] as string) }
-else { link_imports() if pos>payload_limit { unsupported() } patch_thread_stubs() sign_macho() save_image(arguments[2] as string) }
+voidlink_cli()
 // @end03

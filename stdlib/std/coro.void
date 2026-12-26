@@ -1,0 +1,556 @@
+// @void03
+/// User-space M:N Coroutine Scheduler, Channels, and Native kqueue/epoll Async I/O Reactor.
+extern fn vos_is_darwin() -> int
+extern fn vos_ctl() -> int
+extern fn vos_map(n: int) -> int
+extern fn vos_unmap(p: int, n: int) -> int
+extern fn vos_word(p: int) -> int
+extern fn vos_store(p: int, v: int) -> int
+extern fn vos_get(p: int) -> int
+extern fn vos_put(p: int, v: int) -> int
+extern fn vos_read(fd: int, buf: int, n: int) -> int
+extern fn vos_write(fd: int, buf: int, n: int) -> int
+extern fn vos_close(fd: int) -> int
+extern fn vos_apply(cb: int, arg: int) -> int
+extern fn vos_fn_ptr(cb: fn(int) -> int) -> int
+extern fn vos_coro_swap(from_ctx: int, to_ctx: int) -> int
+extern fn vos_coro_init(ctx: int, stack_top: int, entry: int, arg: int) -> int
+extern fn vos_nonblock(fd: int) -> int
+extern fn vos_accept_nb(listener: int) -> int
+extern fn vos_connect_nb(fd: int, addr: int, alen: int) -> int
+extern fn vos_poll_new() -> int
+extern fn vos_kevent(kq: int, chg: int, nchg: int, ev: int, nev: int, ts: int) -> int
+extern fn vos_epoll_ctl(ep: int, op: int, fd: int, ev: int) -> int
+extern fn vos_epoll_wait(ep: int, ev: int, maxev: int, ms: int) -> int
+extern fn socket(domain: int, kind: int, proto: int) -> i32
+extern fn setsockopt(fd: int, level: int, opt: int, val: int, vlen: int) -> i32
+extern fn bind(fd: int, addr: int, alen: int) -> i32
+extern fn listen(fd: int, backlog: int) -> i32
+extern fn getsockname(fd: int, addr: int, alen: int) -> i32
+extern fn inet_addr(ip: string) -> u32
+extern fn signal(sig: int, handler: int) -> int
+
+// Scheduler layout (4096 bytes, pointer stored in thread-local vos_ctl()+224):
+//   +0..175 : scheduler hardware context (for vos_coro_swap)
+//   +184    : current running Coro* (0 when in scheduler)
+//   +192    : ready queue head
+//   +200    : ready queue tail
+//   +208    : free Coro* pool head (each is 16384B: 256B header + 16128B stack)
+//   +216    : poll_fd (kqueue / epoll fd, -1 until lazily opened)
+//   +224    : io_waiters count
+//   +232    : live_coros count
+//   +240    : ev_buf (4096B event buffer)
+//   +248    : total_res (accumulated return values)
+//   +256    : entry_fn raw address cache
+//
+// Coro layout (16384 bytes: header at +0..255, stack grows down from +16384):
+//   +0..175 : hardware context
+//   +184    : stack_size (16384)
+//   +192    : cb (closure pointer)
+//   +200    : arg
+//   +208    : result
+//   +216    : state (0=ready, 1=running, 2=parked_io, 3=parked_chan, 4=done)
+//   +224    : next pointer (ready queue / free pool / chan wait queue)
+//   +232    : wait_fd
+//   +240    : wait_val (channel transfer slot)
+
+fn sched_get() -> int {
+    ctl = vos_ctl()
+    s = vos_word(ctl + 224)
+    if s != 0 { return s }
+    s = vos_map(4096)
+    vos_store(s + 184, 0)
+    vos_store(s + 192, 0)
+    vos_store(s + 200, 0)
+    vos_store(s + 208, 0)
+    vos_store(s + 216, -1)
+    vos_store(s + 224, 0)
+    vos_store(s + 232, 0)
+    vos_store(s + 240, vos_map(4096))
+    vos_store(s + 248, 0)
+    vos_store(s + 256, 0)
+    vos_store(ctl + 224, s)
+    return s
+}
+
+fn sched_push_ready(s: int, c: int) -> int {
+    vos_store(c + 216, 0)
+    vos_store(c + 224, 0)
+    tail = vos_word(s + 200)
+    if tail != 0 {
+        vos_store(tail + 224, c)
+    } else {
+        vos_store(s + 192, c)
+    }
+    vos_store(s + 200, c)
+    return 0
+}
+
+fn sched_pop_ready(s: int) -> int {
+    c = vos_word(s + 192)
+    if c == 0 { return 0 }
+    nxt = vos_word(c + 224)
+    vos_store(s + 192, nxt)
+    if nxt == 0 { vos_store(s + 200, 0) }
+    vos_store(c + 224, 0)
+    return c
+}
+
+fn coro_entry_raw(c: int) -> int {
+    res = vos_apply(vos_word(c + 192), vos_word(c + 200))
+    vos_store(c + 208, res)
+    vos_store(c + 216, 4)
+    s = sched_get()
+    vos_store(s + 232, vos_word(s + 232) - 1)
+    vos_store(s + 248, vos_word(s + 248) + res)
+    vos_coro_swap(c, s)
+    return 0
+}
+
+fn coro_entry_addr(s: int) -> int {
+    addr = vos_word(s + 256)
+    if addr == 0 {
+        addr = vos_fn_ptr(coro_entry_raw)
+        vos_store(s + 256, addr)
+    }
+    return addr
+}
+
+/// Spawn a lightweight user-space coroutine (16 KB pooled stack).
+pub fn coro_spawn(cb: fn(int) -> int, arg: int) -> int {
+    s = sched_get()
+    c = vos_word(s + 208)
+    if c != 0 {
+        vos_store(s + 208, vos_word(c + 224))
+    } else {
+        c = vos_map(16384)
+        vos_store(c + 184, 16384)
+    }
+    vos_store(c + 192, cb as int)
+    vos_store(c + 200, arg)
+    vos_store(c + 208, 0)
+    vos_store(c + 232, -1)
+    vos_store(c + 240, 0)
+    vos_coro_init(c, c + 16384, coro_entry_addr(s), c)
+    vos_store(s + 232, vos_word(s + 232) + 1)
+    sched_push_ready(s, c)
+    return c
+}
+
+/// Yield the current coroutine cooperatively in user space (~8 ns).
+pub fn coro_yield() -> int {
+    s = sched_get()
+    cur = vos_word(s + 184)
+    if cur == 0 { return 0 }
+    nxt = sched_pop_ready(s)
+    if nxt == 0 { return 0 }
+    sched_push_ready(s, cur)
+    vos_store(s + 184, nxt)
+    vos_store(nxt + 216, 1)
+    vos_coro_swap(cur, nxt)
+    return 0
+}
+
+fn sched_ensure_poll(s: int) -> int {
+    pfd = vos_word(s + 216)
+    if pfd < 0 {
+        pfd = vos_poll_new()
+        vos_store(s + 216, pfd)
+    }
+    return pfd
+}
+
+fn sched_poll_io(s: int, blocking: int) -> int {
+    if vos_word(s + 224) <= 0 { return 0 }
+    pfd = vos_word(s + 216)
+    if pfd < 0 { return 0 }
+    ev_buf = vos_word(s + 240)
+    if vos_is_darwin() != 0 {
+        ts = 0
+        if blocking == 0 {
+            ts = ev_buf + 4080
+            vos_store(ts, 0)
+            vos_store(ts + 8, 0)
+        }
+        n = vos_kevent(pfd, 0, 0, ev_buf, 120, ts)
+        if n > 0 {
+            for i in 0..n {
+                c = vos_word(ev_buf + i * 32 + 24)
+                if c != 0 {
+                    vos_store(s + 224, vos_word(s + 224) - 1)
+                    sched_push_ready(s, c)
+                }
+            }
+        }
+        return n
+    } else {
+        ms = 0
+        if blocking != 0 { ms = -1 }
+        n = vos_epoll_wait(pfd, ev_buf, 120, ms)
+        if n > 0 {
+            for i in 0..n {
+                c = vos_word(ev_buf + i * 16 + 8)
+                if c != 0 {
+                    vos_store(s + 224, vos_word(s + 224) - 1)
+                    sched_push_ready(s, c)
+                }
+            }
+        }
+        return n
+    }
+}
+
+/// Park the current coroutine until `fd` is readable (want_write=0) or writable (want_write=1).
+pub fn coro_wait_io(fd: int, want_write: int) -> int {
+    s = sched_get()
+    cur = vos_word(s + 184)
+    if cur == 0 { return -1 }
+    pfd = sched_ensure_poll(s)
+    ev = vos_word(s + 240) + 3968
+    if vos_is_darwin() != 0 {
+        vos_store(ev, fd)
+        if want_write != 0 {
+            vos_put(ev + 8, 254)
+            vos_put(ev + 9, 255)
+        } else {
+            vos_put(ev + 8, 255)
+            vos_put(ev + 9, 255)
+        }
+        // EV_ADD (0x0001) | EV_ONESHOT (0x0010) = 0x0011
+        vos_put(ev + 10, 17)
+        vos_put(ev + 11, 0)
+        vos_put(ev + 12, 0)
+        vos_put(ev + 13, 0)
+        vos_put(ev + 14, 0)
+        vos_put(ev + 15, 0)
+        vos_store(ev + 16, 0)
+        vos_store(ev + 24, cur)
+        vos_kevent(pfd, ev, 1, 0, 0, 0)
+    } else {
+        ev_bits = 1
+        if want_write != 0 { ev_bits = 4 }
+        // EPOLLONESHOT = 0x40000000
+        vos_store(ev, ev_bits | 1073741824)
+        vos_store(ev + 8, cur)
+        rc = vos_epoll_ctl(pfd, 3, fd, ev)
+        if rc < 0 { vos_epoll_ctl(pfd, 1, fd, ev) }
+    }
+    vos_store(cur + 216, 2)
+    vos_store(cur + 232, fd)
+    vos_store(s + 224, vos_word(s + 224) + 1)
+    vos_coro_swap(cur, s)
+    return 0
+}
+
+/// Drive the scheduler until all spawned coroutines complete. Returns sum of results.
+pub fn coro_run() -> int {
+    s = sched_get()
+    vos_store(s + 248, 0)
+    ticks = 0
+    while vos_word(s + 232) > 0 {
+        c = sched_pop_ready(s)
+        if c == 0 {
+            if vos_word(s + 224) > 0 {
+                sched_poll_io(s, 1)
+                continue
+            }
+            break
+        }
+        vos_store(s + 184, c)
+        vos_store(c + 216, 1)
+        vos_coro_swap(s, c)
+        done_c = vos_word(s + 184)
+        vos_store(s + 184, 0)
+        if done_c != 0 && vos_word(done_c + 216) == 4 {
+            vos_store(done_c + 224, vos_word(s + 208))
+            vos_store(s + 208, done_c)
+        }
+        ticks += 1
+        if (ticks & 63) == 0 && vos_word(s + 224) > 0 {
+            sched_poll_io(s, 0)
+        }
+    }
+    return vos_word(s + 248)
+}
+
+// --- User-space Channels (Go-style bounded / unbuffered channels, zero OS locks) ---
+// Channel layout (80 bytes + cap*8 ring buffer):
+//   +0  : cap
+//   +8  : len
+//   +16 : head
+//   +24 : tail
+//   +32 : recv_wait_head
+//   +40 : recv_wait_tail
+//   +48 : send_wait_head
+//   +56 : send_wait_tail
+//   +64 : closed
+//   +72 : buf ptr
+
+pub fn chan_new(cap: int) -> int {
+    if cap < 0 { cap = 0 }
+    ch = vos_map(80 + cap * 8)
+    vos_store(ch, cap)
+    vos_store(ch + 8, 0)
+    vos_store(ch + 16, 0)
+    vos_store(ch + 24, 0)
+    vos_store(ch + 32, 0)
+    vos_store(ch + 40, 0)
+    vos_store(ch + 48, 0)
+    vos_store(ch + 56, 0)
+    vos_store(ch + 64, 0)
+    vos_store(ch + 72, ch + 80)
+    return ch
+}
+
+fn chan_q_push(ch: int, head_off: int, tail_off: int, c: int) -> int {
+    vos_store(c + 224, 0)
+    t = vos_word(ch + tail_off)
+    if t != 0 { vos_store(t + 224, c) }
+    else { vos_store(ch + head_off, c) }
+    vos_store(ch + tail_off, c)
+    return 0
+}
+
+fn chan_q_pop(ch: int, head_off: int, tail_off: int) -> int {
+    c = vos_word(ch + head_off)
+    if c == 0 { return 0 }
+    nxt = vos_word(c + 224)
+    vos_store(ch + head_off, nxt)
+    if nxt == 0 { vos_store(ch + tail_off, 0) }
+    vos_store(c + 224, 0)
+    return c
+}
+
+pub fn chan_send(ch: int, val: int) -> int {
+    s = sched_get()
+    // Fast direct handoff to a waiting receiver (zero buffer copy).
+    rc = chan_q_pop(ch, 32, 40)
+    if rc != 0 {
+        vos_store(rc + 240, val)
+        sched_push_ready(s, rc)
+        return 0
+    }
+    cap = vos_word(ch)
+    n = vos_word(ch + 8)
+    if n < cap {
+        tail = vos_word(ch + 24)
+        vos_store(vos_word(ch + 72) + tail * 8, val)
+        tail += 1
+        if tail == cap { tail = 0 }
+        vos_store(ch + 24, tail)
+        vos_store(ch + 8, n + 1)
+        return 0
+    }
+    // Park current coroutine until a receiver wakes us.
+    cur = vos_word(s + 184)
+    if cur == 0 { return -1 }
+    vos_store(cur + 240, val)
+    vos_store(cur + 216, 3)
+    chan_q_push(ch, 48, 56, cur)
+    vos_coro_swap(cur, s)
+    return 0
+}
+
+pub fn chan_recv(ch: int) -> int {
+    s = sched_get()
+    n = vos_word(ch + 8)
+    if n > 0 {
+        cap = vos_word(ch)
+        head = vos_word(ch + 16)
+        val = vos_word(vos_word(ch + 72) + head * 8)
+        head += 1
+        if head == cap { head = 0 }
+        vos_store(ch + 16, head)
+        vos_store(ch + 8, n - 1)
+        // Wake one waiting sender and move its value into the ring.
+        sc = chan_q_pop(ch, 48, 56)
+        if sc != 0 {
+            tail = vos_word(ch + 24)
+            vos_store(vos_word(ch + 72) + tail * 8, vos_word(sc + 240))
+            tail += 1
+            if tail == cap { tail = 0 }
+            vos_store(ch + 24, tail)
+            vos_store(ch + 8, n)
+            sched_push_ready(s, sc)
+        }
+        return val
+    }
+    // Direct handoff from a waiting sender (unbuffered channel fast path).
+    sc = chan_q_pop(ch, 48, 56)
+    if sc != 0 {
+        val = vos_word(sc + 240)
+        sched_push_ready(s, sc)
+        return val
+    }
+    cur = vos_word(s + 184)
+    if cur == 0 { return 0 }
+    vos_store(cur + 216, 3)
+    chan_q_push(ch, 32, 40, cur)
+    vos_coro_swap(cur, s)
+    return vos_word(cur + 240)
+}
+
+pub fn chan_free(ch: int) -> int {
+    return vos_unmap(ch, 80 + vos_word(ch) * 8)
+}
+
+// --- Non-blocking Async TCP I/O (multiplexed by kqueue / epoll) ---
+fn coro_eagain(rc: int) -> int {
+    if vos_is_darwin() != 0 { return rc == -35 }
+    return rc == -11
+}
+
+fn coro_einprogress(rc: int) -> int {
+    if vos_is_darwin() != 0 { return rc == -36 }
+    return rc == -115
+}
+
+fn coro_fill_addr(buf: int, ip: int, port: int) -> int {
+    for i in 0..16 { vos_put(buf + i, 0) }
+    if vos_is_darwin() != 0 {
+        vos_put(buf, 16)
+        vos_put(buf + 1, 2)
+    } else {
+        vos_put(buf, 2)
+        vos_put(buf + 1, 0)
+    }
+    vos_put(buf + 2, (port >> 8) & 255)
+    vos_put(buf + 3, port & 255)
+    vos_put(buf + 4, ip & 255)
+    vos_put(buf + 5, (ip >> 8) & 255)
+    vos_put(buf + 6, (ip >> 16) & 255)
+    vos_put(buf + 7, (ip >> 24) & 255)
+    return 0
+}
+
+pub fn coro_tcp_listen(port: int) -> int {
+    signal(13, 1)
+    fd = socket(2, 1, 0) as int
+    if fd < 0 { return -1 }
+    buf = vos_map(4096)
+    vos_put(buf + 64, 1)
+    vos_put(buf + 65, 0)
+    vos_put(buf + 66, 0)
+    vos_put(buf + 67, 0)
+    if vos_is_darwin() != 0 {
+        setsockopt(fd, 65535, 4, buf + 64, 4)
+    } else {
+        setsockopt(fd, 1, 2, buf + 64, 4)
+    }
+    coro_fill_addr(buf, 0, port)
+    rc = bind(fd, buf, 16) as int
+    vos_unmap(buf, 4096)
+    if rc < 0 { vos_close(fd) return -1 }
+    if (listen(fd, 1024) as int) < 0 { vos_close(fd) return -1 }
+    vos_nonblock(fd)
+    return fd
+}
+
+pub fn coro_tcp_port(listener: int) -> int {
+    buf = vos_map(4096)
+    for i in 0..32 { vos_put(buf + i, 0) }
+    vos_put(buf + 32, 16)
+    rc = getsockname(listener, buf, buf + 32) as int
+    hi = vos_get(buf + 2)
+    lo = vos_get(buf + 3)
+    vos_unmap(buf, 4096)
+    if rc < 0 { return -1 }
+    return (hi << 8) | lo
+}
+
+pub fn coro_tcp_accept(listener: int) -> int {
+    s = sched_get()
+    while 1 {
+        fd = vos_accept_nb(listener)
+        if fd >= 0 {
+            vos_nonblock(fd)
+            if vos_is_darwin() != 0 {
+                opt = s + 264
+                vos_put(opt, 1)
+                vos_put(opt + 1, 0)
+                vos_put(opt + 2, 0)
+                vos_put(opt + 3, 0)
+                setsockopt(fd, 65535, 4130, opt, 4)
+            }
+            return fd
+        }
+        if coro_eagain(fd) {
+            coro_wait_io(listener, 0)
+            continue
+        }
+        return fd
+    }
+    return -1
+}
+
+pub fn coro_tcp_connect(host: string, port: int) -> int {
+    signal(13, 1)
+    s = sched_get()
+    fd = socket(2, 1, 0) as int
+    if fd < 0 { return -1 }
+    vos_nonblock(fd)
+    if vos_is_darwin() != 0 {
+        opt = s + 264
+        vos_put(opt, 1)
+        vos_put(opt + 1, 0)
+        vos_put(opt + 2, 0)
+        vos_put(opt + 3, 0)
+        setsockopt(fd, 65535, 4130, opt, 4)
+    }
+    ip_str = host
+    if host == "localhost" { ip_str = "127.0.0.1" }
+    ip = inet_addr(ip_str) as int
+    buf = s + 272
+    coro_fill_addr(buf, ip, port)
+    rc = vos_connect_nb(fd, buf, 16)
+    if rc == 0 { return fd }
+    if coro_einprogress(rc) {
+        coro_wait_io(fd, 1)
+        return fd
+    }
+    vos_close(fd)
+    return -1
+}
+
+pub fn coro_read(fd: int, buf: int, n: int) -> int {
+    while 1 {
+        r = vos_read(fd, buf, n)
+        if r >= 0 { return r }
+        if coro_eagain(r) {
+            coro_wait_io(fd, 0)
+            continue
+        }
+        return r
+    }
+    return -1
+}
+
+pub fn coro_write(fd: int, buf: int, n: int) -> int {
+    while 1 {
+        r = vos_write(fd, buf, n)
+        if r >= 0 { return r }
+        if coro_eagain(r) {
+            coro_wait_io(fd, 1)
+            continue
+        }
+        return r
+    }
+    return -1
+}
+
+pub fn coro_write_all(fd: int, buf: int, n: int) -> int {
+    sent = 0
+    while sent < n {
+        r = coro_write(fd, buf + sent, n - sent)
+        if r <= 0 { return r }
+        sent += r
+    }
+    return sent
+}
+
+pub fn coro_close(fd: int) -> int => vos_close(fd)
+pub fn coro_alloc(n: int) -> int => vos_map(n)
+pub fn coro_free(p: int, n: int) -> int => vos_unmap(p, n)
+pub fn coro_get_byte(p: int) -> int => vos_get(p)
+pub fn coro_put_byte(p: int, v: int) -> int => vos_put(p, v)
+// @end03

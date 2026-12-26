@@ -129,6 +129,23 @@ jobs:
           pattern: void-*-release
           merge-multiple: true
           path: release-assets
+      - name: Install actual Linux x64 self-extracting release and verify cleanup
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y nasm clang
+          version=${GITHUB_REF_NAME#v}
+          scratch=$(mktemp -d)
+          mkdir -p "$scratch/tmp" "$scratch/home"
+          artifact="$PWD/release-assets/Void-$version-Linux.run"
+          cd "$scratch"
+          HOME="$scratch/home" TMPDIR="$scratch/tmp" bash "$artifact" --yes --prefix "$scratch/installed" --bin-dir "$scratch/bin" --no-path
+          "$scratch/bin/voidc" version
+          "$scratch/bin/voidc" build "$scratch/installed/examples/01_hello.void" -o "$scratch/hello"
+          test "$("$scratch/hello")" = 'hello, void'
+          test -z "$(find "$scratch/tmp" -mindepth 1 -print -quit)"
+          cd "$GITHUB_WORKSPACE"
+          rm -rf "$scratch"
       - name: Publish new release with checksums
         shell: bash
         env:

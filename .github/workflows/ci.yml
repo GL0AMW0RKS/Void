@@ -243,6 +243,7 @@ jobs:
           bash scripts/check_lower_abi.sh arm64 x86_64
           bash scripts/check_unix.sh
           python3 tools/check_u0_u12.py
+          python3 tools/check_perf_native.py
 
       - name: State ARM64 machine code and native runtime regression
         run: bash scripts/check_state_arm64.sh

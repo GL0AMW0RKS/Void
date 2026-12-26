@@ -1,0 +1,30 @@
+fn main() -> int {
+    a: vec = vec(1)
+    for i in 0..137 { push(a, 0) }
+    k: int = 0
+    while k < 137 { a[k] = 1 k = k + 2 }
+    k = 3
+    while k < 137 { a[k] = 0 k = k + 3 }
+    k = 4
+    while k < 137 { a[k] = 1 k = k + 65 }
+    a[63] = 1
+    a[64] = 0
+    a[128] = 1
+    p: int = pop(a)
+    push(a, 1)
+    ones: int = 0
+    zeroes: int = 0
+    other: int = 0
+    weighted: int = 0
+    for i in 0..len(a) { if a[i] == 1 { ones = ones + 1 } }
+    for i in 0..len(a) { if a[i] == 0 { zeroes = zeroes + 1 } }
+    for i in 0..len(a) { if a[i] == 2 { other = other + 1 } }
+    for i in 0..len(a) { weighted = weighted + a[i] * (i + 1) }
+    print(p)
+    print(ones)
+    print(zeroes)
+    print(other)
+    print(weighted)
+    print(a[62], a[63], a[64], a[65], a[127], a[128], a[129])
+    return 0
+}

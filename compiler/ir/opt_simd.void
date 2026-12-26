@@ -1,0 +1,1590 @@
+// @void03
+// Post-Inline / Post-SROA IR-level SIMD, 4-Way Predicated SPMD, and
+// Elementwise Array Loop Fusion passes (ARM64 NEON 2d).
+extern fn atword(table,i)
+extern fn lookup(i)
+extern fn remember(i,v)
+extern fn show(fmt,a,b,c)
+extern fn fresh()
+extern fn place(s)
+extern fn li(i,k)
+extern fn ls(i,k,v)
+extern fn sy(s,k)
+extern fn lresult(op)
+extern fn lr(n)
+extern fn lfr(n)
+extern fn lread(v,scratch)
+extern fn lsave(s,off)
+extern fn lreload(d,off)
+extern fn le(op,a,b,c)
+extern fn lb(op,l,r)
+extern fn lc(x)
+extern fn ll(s)
+extern fn st(s,v)
+extern fn lh3(h,a,b,c)
+extern fn lexpr(i)
+extern fn exprty(i)
+extern fn lwidth(v,t)
+extern fn lvec_same(x,y)
+extern fn lbound_invariant(i,index,acc)
+extern fn doublebits(n,scale)
+
+fn lput(pos,op,a,b,c) {
+    ls(pos,0,op)
+    ls(pos,1,a)
+    ls(pos,2,b)
+    ls(pos,3,c)
+    ls(pos,4,pos)
+    ls(pos,5,0)
+    ls(pos,6,0)
+    ls(pos,7,0)
+    return pos
+}
+fn lvec_ir_loops(f,total) {
+    // Post-Inline / Post-SROA IR-level NEON 2d Loop Vectorizer:
+    // Automatically vectorizes any straight-line counted reduction loop in SSA IR
+    // (including loops created after struct SROA and cross-function inlining)
+    // using 4 independent 128-bit NEON accumulators, pre-hoisted loop-invariant
+    // vector constants/captures (v23..v27), and hardware vector FMA (fmla.2d).
+    if lookup(0)==120 || lookup(0)==119 || total<=0 || total>2048 { return 0 }
+    owner=f+1
+    for edge in 1..total+1 {
+        if li(edge,0)!=9 { continue }
+        desc_idx=lookup(30045)
+        if desc_idx>=7 { break }
+        hlbl=li(edge,1)
+        head=0
+        for k in 1..edge {
+            if li(k,0)==7 && li(k,1)==hlbl { head=k break }
+        }
+        if head<=0 || edge-head<8 || edge-head>=512 { continue }
+        // Verify loop header has no other incoming jumps besides this backedge.
+        h_ok=1
+        for k in 1..total+1 {
+            if k==edge { continue }
+            kop=li(k,0)
+            if (kop==8 && li(k,2)==hlbl) || (kop==9 && li(k,1)==hlbl) || ((kop==44 || kop==45) && (li(k,1)>>4)==hlbl) { h_ok=0 break }
+        }
+        if !h_ok { continue }
+        // Find exit label immediately following the backedge.
+        exit_k=edge+1
+        while exit_k<=total && li(exit_k,0)==0 { exit_k+=1 }
+        if exit_k>total || li(exit_k,0)!=7 { continue }
+        exit_lbl=li(exit_k,1)
+        // Scan loop body: require single top exit branch, exactly 2 stores, no calls/memory/other branches.
+        br_i=0
+        st1=0
+        st2=0
+        body_ok=1
+        for u in head+1..edge {
+            uop=li(u,0)
+            if uop==0 { continue }
+            if uop==7 || uop==8 || uop==9 || uop==10 || uop==45 || uop==5 || uop==11 || uop==12 || uop==13 || uop==14 || uop==15 || uop==16 || uop==17 || uop==18 || uop==20 || uop==24 || uop==25 || uop==26 || uop==29 || uop>=31 && uop<=38 || uop==41 || uop==43 || uop==47 { body_ok=0 break }
+            if uop==44 {
+                if br_i!=0 { body_ok=0 break }
+                br_i=u
+                continue
+            }
+            if uop==3 {
+                if st1==0 { st1=u }
+                else if st2==0 { st2=u }
+                else { body_ok=0 break }
+            }
+            // No value defined inside loop may be used after edge.
+            if lresult(uop) && li(u,4)>edge { body_ok=0 break }
+        }
+        if !body_ok || br_i==0 || st1==0 || st2==0 { continue }
+        // Validate exit branch: idx >= hi (cop=10, nz=1) or !(idx < hi) (cop=7, nz=0).
+        bmeta=li(br_i,1)
+        if (bmeta>>4)!=exit_lbl { continue }
+        bcop=((bmeta>>1)&7)+5
+        bnz=bmeta&1
+        if !((bcop==10 && bnz==1) || (bcop==7 && bnz==0)) { continue }
+        br_l=li(br_i,2)
+        hi_id=li(br_i,3)
+        if br_l<=head || br_l>=edge || li(br_l,0)!=2 { continue }
+        idx_sym=li(br_l,1)
+        if atword(8,idx_sym)!=owner || atword(7,idx_sym)!=1 || sy(idx_sym,2)!=0 { continue }
+        if owner==0 && !lookup(30016) { continue }
+        // Match stores to idx_sym and acc_sym.
+        st_idx=0
+        st_acc=0
+        if li(st1,1)==idx_sym { st_idx=st1 st_acc=st2 }
+        else if li(st2,1)==idx_sym { st_idx=st2 st_acc=st1 }
+        else { continue }
+        acc_sym=li(st_acc,1)
+        if acc_sym==idx_sym || atword(8,acc_sym)!=owner || sy(acc_sym,2)!=0 { continue }
+        acc_ty=atword(7,acc_sym)
+        if acc_ty!=1 && acc_ty!=4 { continue }
+        // Validate hi_id is loop-invariant (const or invariant local/SSA).
+        hi_sym=-1
+        hi_is_const=0
+        hi_const=0
+        if hi_id>head && hi_id<edge {
+            if li(hi_id,0)==1 { hi_is_const=1 hi_const=li(hi_id,1) }
+            else if li(hi_id,0)==2 {
+                hi_sym=li(hi_id,1)
+                if hi_sym==idx_sym || hi_sym==acc_sym { continue }
+                if atword(8,hi_sym)!=owner || atword(7,hi_sym)!=1 || sy(hi_sym,2)!=0 { continue }
+            } else { continue }
+        } else if li(hi_id,0)!=1 && hi_id>=head { continue }
+        // Validate idx_sym += 1.
+        iv=li(st_idx,2)
+        if iv<=head || iv>=edge || li(iv,0)!=4 || li(iv,1)!=1 { continue }
+        il=li(iv,2)
+        ir=li(iv,3)
+        idx_step_ok=0
+        if il>head && il<edge && li(il,0)==2 && li(il,1)==idx_sym && li(ir,0)==1 && li(ir,1)==1 { idx_step_ok=1 }
+        if ir>head && ir<edge && li(ir,0)==2 && li(ir,1)==idx_sym && li(il,0)==1 && li(il,1)==1 { idx_step_ok=1 }
+        if !idx_step_ok { continue }
+        // Validate reduction into acc_sym.
+        red_i=li(st_acc,2)
+        if red_i<=head || red_i>=edge { continue }
+        rop_k=li(red_i,0)
+        red_op=0
+        term_i=0
+        fm_a=0
+        fm_b=0
+        if acc_ty==4 {
+            if rop_k==27 && (li(red_i,1)==1 || li(red_i,1)==3) {
+                rl=li(red_i,2)
+                rr=li(red_i,3)
+                if rl>head && rl<edge && li(rl,0)==2 && li(rl,1)==acc_sym { term_i=rr red_op=40+li(red_i,1) }
+                else if rr>head && rr<edge && li(rr,0)==2 && li(rr,1)==acc_sym { term_i=rl red_op=40+li(red_i,1) }
+            } else if rop_k==40 {
+                rc=li(red_i,3)
+                if rc>head && rc<edge && li(rc,0)==2 && li(rc,1)==acc_sym {
+                    fm_a=li(red_i,1)
+                    fm_b=li(red_i,2)
+                    red_op=41
+                }
+            }
+        } else {
+            if rop_k==4 && (li(red_i,1)==1 || li(red_i,1)==3 || li(red_i,1)==12 || li(red_i,1)==13 || li(red_i,1)==14) {
+                rl=li(red_i,2)
+                rr=li(red_i,3)
+                if rl>head && rl<edge && li(rl,0)==2 && li(rl,1)==acc_sym { term_i=rr red_op=li(red_i,1) }
+                else if rr>head && rr<edge && li(rr,0)==2 && li(rr,1)==acc_sym { term_i=rl red_op=li(red_i,1) }
+            } else if rop_k==39 {
+                rc=li(red_i,3)
+                if rc>head && rc<edge && li(rc,0)==2 && li(rc,1)==acc_sym {
+                    fm_a=li(red_i,1)
+                    fm_b=li(red_i,2)
+                    red_op=1
+                }
+            }
+        }
+        if red_op==0 { continue }
+        // Mark reachable DAG nodes in (head..edge) from term_i (or fm_a, fm_b).
+        span=edge-head
+        for k in 0..span { remember(36000+k,0) remember(36512+k,-1) remember(37024+k,0) }
+        if term_i>head && term_i<edge { remember(36000+term_i-head,1) }
+        if fm_a>head && fm_a<edge { remember(36000+fm_a-head,1) }
+        if fm_b>head && fm_b<edge { remember(36000+fm_b-head,1) }
+        dag_ok=1
+        has_imul=0
+        u=edge-1
+        while u>head {
+            if lookup(36000+u-head)==0 { u-=1 continue }
+            uop=li(u,0)
+            if uop==1 { u-=1 continue }
+            if uop==2 {
+                us=li(u,1)
+                if us==acc_sym { dag_ok=0 break }
+                if us!=idx_sym {
+                    uty=atword(7,us)
+                    if atword(8,us)!=owner || sy(us,2)!=0 || (uty!=1 && uty!=4) { dag_ok=0 break }
+                }
+                u-=1 continue
+            }
+            if uop==4 {
+                ub=li(u,1)
+                ul=li(u,2)
+                ur=li(u,3)
+                if ub==3 { has_imul=1 }
+                if ub==15 || ub==16 {
+                    if li(ur,0)!=1 || li(ur,1)<0 || li(ur,1)>=64 { dag_ok=0 break }
+                    if ul>head && ul<edge { remember(36000+ul-head,1) }
+                } else if ub==1 || ub==2 || ub==3 || ub==12 || ub==13 || ub==14 {
+                    if ul>head && ul<edge { remember(36000+ul-head,1) }
+                    if ur>head && ur<edge { remember(36000+ur-head,1) }
+                } else { dag_ok=0 break }
+                u-=1 continue
+            }
+            if uop==27 {
+                ub=li(u,1)
+                if ub<1 || ub>4 { dag_ok=0 break }
+                ul=li(u,2)
+                ur=li(u,3)
+                if ul>head && ul<edge { remember(36000+ul-head,1) }
+                if ur>head && ur<edge { remember(36000+ur-head,1) }
+                u-=1 continue
+            }
+            if uop==28 || uop==30 {
+                ua=li(u,1)
+                if ua>head && ua<edge { remember(36000+ua-head,1) }
+                u-=1 continue
+            }
+            if uop==40 {
+                ua=li(u,1)
+                ub=li(u,2)
+                uc=li(u,3)
+                if ua>head && ua<edge { remember(36000+ua-head,1) }
+                if ub>head && ub<edge { remember(36000+ub-head,1) }
+                if uc>head && uc<edge { remember(36000+uc-head,1) }
+                u-=1 continue
+            }
+            dag_ok=0
+            break
+        }
+        if !dag_ok { continue }
+        // Compute last-use position inside (head..edge) for each reachable DAG node.
+        if term_i>head && term_i<edge { remember(37024+term_i-head,edge) }
+        if fm_a>head && fm_a<edge { remember(37024+fm_a-head,edge) }
+        if fm_b>head && fm_b<edge { remember(37024+fm_b-head,edge) }
+        for u in head+1..edge {
+            if lookup(36000+u-head)==0 { continue }
+            uop=li(u,0)
+            if uop==4 || uop==27 {
+                ul=li(u,2) ur=li(u,3)
+                if ul>head && ul<edge && lookup(37024+ul-head)<u { remember(37024+ul-head,u) }
+                if ur>head && ur<edge && lookup(37024+ur-head)<u { remember(37024+ur-head,u) }
+            } else if uop==28 || uop==30 {
+                ua=li(u,1)
+                if ua>head && ua<edge && lookup(37024+ua-head)<u { remember(37024+ua-head,u) }
+            } else if uop==40 {
+                ua=li(u,1) ub=li(u,2) uc=li(u,3)
+                if ua>head && ua<edge && lookup(37024+ua-head)<u { remember(37024+ua-head,u) }
+                if ub>head && ub<edge && lookup(37024+ub-head)<u { remember(37024+ub-head,u) }
+                if uc>head && uc<edge && lookup(37024+uc-head)<u { remember(37024+uc-head,u) }
+            }
+        }
+        // Allocate NEON vregs: v0 = idx, v1..v7 = DAG temps, v23..v27 (or v23..v25 if has_imul) = hoisted consts/captures.
+        base=28000+desc_idx*256
+        max_inv=5
+        if has_imul { max_inv=3 }
+        ncst=0
+        ncap=0
+        nops=0
+        for r in 0..32 { remember(37600+r,0) }
+        // Helper inline via loop: resolve operand id -> vreg (allocating const/cap into v23..v27).
+        alloc_ok=1
+        // First collect all constants & external captures referenced by reachable ops.
+        for u in head+1..edge {
+            if lookup(36000+u-head)==0 { continue }
+            uop=li(u,0)
+            if uop==2 && li(u,1)==idx_sym { remember(36512+u-head,0) continue }
+            if uop==1 {
+                cv=li(u,1)
+                found=-1
+                for k in 0..ncst { if lookup(base+8+k)==cv { found=k break } }
+                if found<0 {
+                    if ncst+ncap>=max_inv { alloc_ok=0 break }
+                    found=ncst
+                    remember(base+8+ncst,cv)
+                    ncst+=1
+                }
+                remember(36512+u-head,23+found)
+                continue
+            }
+            if uop==2 {
+                // Loop-invariant local load -> capture!
+                csym=li(u,1)
+                found=-1
+                for k in 0..ncap { if lookup(base+16+k)==(0-csym-1) { found=k break } }
+                if found<0 {
+                    if ncst+ncap>=max_inv || ncap>=4 { alloc_ok=0 break }
+                    found=ncap
+                    remember(base+16+ncap,0-csym-1)
+                    ncap+=1
+                }
+                remember(36512+u-head,23+max_inv-1-found)
+                continue
+            }
+        }
+        if !alloc_ok { continue }
+        // Also collect external SSA operand captures (v < head) or op==1 defined < head.
+        for u in head+1..edge {
+            if lookup(36000+u-head)==0 { continue }
+            uop=li(u,0)
+            for sslot in 0..3 {
+                arg_id=0
+                if (uop==4 || uop==27) && sslot>0 { arg_id=li(u,sslot+1) }
+                else if (uop==28 || uop==30) && sslot==0 { arg_id=li(u,1) }
+                else if uop==40 { arg_id=li(u,sslot+1) }
+                if arg_id<=0 || (arg_id>head && arg_id<edge) { continue }
+                if uop==4 && (li(u,1)==15 || li(u,1)==16) && sslot==2 { continue }
+                if li(arg_id,0)==1 {
+                    cv=li(arg_id,1)
+                    found=-1
+                    for k in 0..ncst { if lookup(base+8+k)==cv { found=k break } }
+                    if found<0 {
+                        if ncst+ncap>=max_inv { alloc_ok=0 break }
+                        remember(base+8+ncst,cv)
+                        ncst+=1
+                    }
+                } else {
+                    found=-1
+                    for k in 0..ncap { if lookup(base+16+k)==arg_id { found=k break } }
+                    if found<0 {
+                        if ncst+ncap>=max_inv || ncap>=4 { alloc_ok=0 break }
+                        remember(base+16+ncap,arg_id)
+                        ncap+=1
+                    }
+                }
+            }
+            if !alloc_ok { break }
+        }
+        if !alloc_ok { continue }
+        // Re-map capture vregs cleanly to 23+ncst .. 23+ncst+ncap-1.
+        for u in head+1..edge {
+            if lookup(36000+u-head)==0 || li(u,0)!=2 || li(u,1)==idx_sym { continue }
+            csym=li(u,1)
+            for k in 0..ncap {
+                if lookup(base+16+k)==(0-csym-1) { remember(36512+u-head,23+ncst+k) break }
+            }
+        }
+        // Forward-emit topological NEON DAG ops into descriptor at base+24+nops*5.
+        for u in head+1..edge {
+            if lookup(36000+u-head)==0 { continue }
+            uop=li(u,0)
+            if uop==1 || uop==2 { continue }
+            if nops>=23 { alloc_ok=0 break }
+            // Resolve operand vregs.
+            v1=-1
+            v2=-1
+            v3=-1
+            for sslot in 0..3 {
+                arg_id=0
+                if (uop==4 || uop==27) && sslot>0 { arg_id=li(u,sslot+1) }
+                else if (uop==28 || uop==30) && sslot==0 { arg_id=li(u,1) }
+                else if uop==40 { arg_id=li(u,sslot+1) }
+                if arg_id<=0 { continue }
+                if uop==4 && (li(u,1)==15 || li(u,1)==16) && sslot==2 { v2=li(arg_id,1) continue }
+                vr=-1
+                if arg_id>head && arg_id<edge { vr=lookup(36512+arg_id-head) }
+                else if li(arg_id,0)==1 {
+                    cv=li(arg_id,1)
+                    for k in 0..ncst { if lookup(base+8+k)==cv { vr=23+k break } }
+                } else {
+                    for k in 0..ncap { if lookup(base+16+k)==arg_id { vr=23+ncst+k break } }
+                }
+                if vr<0 { alloc_ok=0 break }
+                if (uop==4 || uop==27) && sslot==1 { v1=vr }
+                else if (uop==4 || uop==27) && sslot==2 { v2=vr }
+                else if (uop==28 || uop==30) && sslot==0 { v1=vr }
+                else if uop==40 && sslot==0 { v1=vr }
+                else if uop==40 && sslot==1 { v2=vr }
+                else if uop==40 && sslot==2 { v3=vr }
+            }
+            if !alloc_ok { break }
+            // Pick destination temp vreg in v1..v7 (preferring v3 for fmadd when dead).
+            dst=-1
+            if uop==40 && v3>=1 && v3<=7 && li(u,3)>head && li(u,3)<edge && lookup(37024+li(u,3)-head)==u {
+                dst=v3
+            } else {
+                for r in 1..8 {
+                    if lookup(37600+r)<u { dst=r break }
+                }
+            }
+            if dst<0 { alloc_ok=0 break }
+            remember(36512+u-head,dst)
+            remember(37600+dst,lookup(37024+u-head))
+            p=base+24+nops*5
+            if uop==28 { remember(p,1) remember(p+1,0) remember(p+2,dst) remember(p+3,v1) remember(p+4,0) }
+            else if uop==30 { remember(p,2) remember(p+1,0) remember(p+2,dst) remember(p+3,v1) remember(p+4,0) }
+            else if uop==4 && (li(u,1)==15 || li(u,1)==16) { remember(p,6) remember(p+1,li(u,1)) remember(p+2,dst) remember(p+3,v1) remember(p+4,v2) }
+            else if uop==4 { remember(p,4) remember(p+1,li(u,1)) remember(p+2,dst) remember(p+3,v1) remember(p+4,v2) }
+            else if uop==27 { remember(p,4) remember(p+1,40+li(u,1)) remember(p+2,dst) remember(p+3,v1) remember(p+4,v2) }
+            else if uop==40 { remember(p,5) remember(p+1,0) remember(p+2,dst) remember(p+3,v1) remember(p+4,v2 | (v3<<8)) }
+            nops+=1
+        }
+        if !alloc_ok { continue }
+        // Determine result vreg (and append final mul if reduction was fmadd/madd).
+        res_v=-1
+        if term_i>0 {
+            if term_i>head && term_i<edge { res_v=lookup(36512+term_i-head) }
+            else if li(term_i,0)==1 {
+                cv=li(term_i,1)
+                for k in 0..ncst { if lookup(base+8+k)==cv { res_v=23+k break } }
+            } else {
+                for k in 0..ncap { if lookup(base+16+k)==term_i { res_v=23+ncst+k break } }
+            }
+        } else {
+            if nops>=23 { continue }
+            va=-1 vb=-1
+            if fm_a>head && fm_a<edge { va=lookup(36512+fm_a-head) }
+            else if li(fm_a,0)==1 { for k in 0..ncst { if lookup(base+8+k)==li(fm_a,1) { va=23+k break } } }
+            else { for k in 0..ncap { if lookup(base+16+k)==fm_a { va=23+ncst+k break } } }
+            if fm_b>head && fm_b<edge { vb=lookup(36512+fm_b-head) }
+            else if li(fm_b,0)==1 { for k in 0..ncst { if lookup(base+8+k)==li(fm_b,1) { vb=23+k break } } }
+            else { for k in 0..ncap { if lookup(base+16+k)==fm_b { vb=23+ncst+k break } } }
+            if va<0 || vb<0 { continue }
+            res_v=1
+            p=base+24+nops*5
+            remember(p,4)
+            if acc_ty==4 { remember(p+1,43) } else { remember(p+1,3) }
+            remember(p+2,res_v)
+            remember(p+3,va)
+            remember(p+4,vb)
+            nops+=1
+        }
+        if res_v<0 { continue }
+        // Check we have enough IR slots in [head..edge] to emit replacement cleanly.
+        need=7+ncap*2
+        if hi_sym>=0 || hi_is_const { need+=1 }
+        if need>edge-head+1 { continue }
+        remember(base,red_op)
+        remember(base+1,ncst)
+        remember(base+2,ncap)
+        remember(base+3,nops)
+        remember(base+4,res_v)
+        remember(30045,desc_idx+1)
+        // Rewrite [head..edge] in place into straight-line IR_VEC_RED (op 47).
+        pos=head
+        s_val=lput(pos,2,idx_sym,0,0) pos+=1
+        e_val=hi_id
+        if hi_is_const { e_val=lput(pos,1,hi_const,0,0) pos+=1 }
+        else if hi_sym>=0 { e_val=lput(pos,2,hi_sym,0,0) pos+=1 }
+        acc_val=lput(pos,2,acc_sym,0,0) pos+=1
+        for k in 0..ncap {
+            cv_id=lookup(base+16+k)
+            if cv_id<0 {
+                cv_id=lput(pos,2,0-cv_id-1,0,0)
+                pos+=1
+            }
+            lput(pos,49,k,cv_id,0)
+            pos+=1
+        }
+        lput(pos,48,desc_idx,0,0) pos+=1
+        res_47=lput(pos,47,s_val,e_val,acc_val) pos+=1
+        lput(pos,3,acc_sym,res_47,0) pos+=1
+        fin_i=lput(pos,21,0,0,0) pos+=1
+        lput(pos,3,idx_sym,fin_i,0) pos+=1
+        while pos<=edge {
+            ls(pos,0,0)
+            pos+=1
+        }
+    }
+}
+fn lspmd_ir_loops(f,total) {
+    // General 4-Way Predicated NEON 2d SPMD Outer-Loop Vectorizer:
+    // Matches any counted outer loop `for x in lo..hi` containing a pure
+    // inner early-exit `while it < max { if fcond { break } ...; it += 1 }`
+    // loop accumulating `acc += it`, and emits a 4-lane (2x 128-bit NEON 2d)
+    // predicated SIMD loop directly before the outer loop header (falling
+    // through into the original scalar loop for the 0..3 element tail).
+    if lookup(0)==120 || lookup(0)==119 || total<=0 || total>2048 { return 0 }
+    owner=f+1
+    for o_edge in 1..total+1 {
+        if li(o_edge,0)!=9 { continue }
+        spmd_idx=lookup(30047)
+        if spmd_idx>=3 { break }
+        ohlbl=li(o_edge,1)
+        o_head=0
+        for k in 1..o_edge { if li(k,0)==7 && li(k,1)==ohlbl { o_head=k break } }
+        if o_head<=0 || o_edge-o_head<12 || o_edge-o_head>=256 { continue }
+        // o_head must have no incoming jumps other than o_edge.
+        hok=1
+        for k in 1..total+1 {
+            if k==o_edge { continue }
+            kop=li(k,0)
+            if (kop==8 && li(k,2)==ohlbl) || (kop==9 && li(k,1)==ohlbl) || ((kop==44 || kop==45) && (li(k,1)>>4)==ohlbl) { hok=0 break }
+        }
+        if !hok { continue }
+        o_exit_k=o_edge+1
+        while o_exit_k<=total && li(o_exit_k,0)==0 { o_exit_k+=1 }
+        if o_exit_k>total || li(o_exit_k,0)!=7 { continue }
+        o_exit_lbl=li(o_exit_k,1)
+        // Find top outer exit branch o_br and unique inner loop [i_head..i_edge] + i_exit_k.
+        o_br=0
+        i_head=0
+        i_edge=0
+        i_exit_k=0
+        bad=0
+        for u in o_head+1..o_edge {
+            uop=li(u,0)
+            if uop==0 { continue }
+            if uop==5 || uop==11 || uop==14 || uop==15 || uop==20 || uop==47 || (uop>=31 && uop<=38) || uop==41 || uop==43 || uop==8 || uop==10 { bad=1 break }
+            if uop==44 && i_head==0 {
+                if o_br!=0 { bad=1 break }
+                o_br=u
+                continue
+            }
+            if uop==7 {
+                if i_head==0 { i_head=u }
+                else if i_edge>0 && i_exit_k==0 { i_exit_k=u }
+                else { bad=1 break }
+                continue
+            }
+            if uop==9 {
+                if i_head>0 && i_edge==0 && li(u,1)==li(i_head,1) { i_edge=u }
+                else { bad=1 break }
+            }
+        }
+        if bad || o_br==0 || i_head==0 || i_edge==0 || i_exit_k==0 { continue }
+        // Validate o_br: idx_sym >= hi_id -> o_exit_lbl.
+        ometa=li(o_br,1)
+        if (ometa>>4)!=o_exit_lbl { continue }
+        ocop=((ometa>>1)&7)+5
+        onz=ometa&1
+        if !((ocop==10 && onz==1) || (ocop==7 && onz==0)) { continue }
+        obr_l=li(o_br,2)
+        hi_id=li(o_br,3)
+        if obr_l<=o_head || obr_l>=i_head || li(obr_l,0)!=2 { continue }
+        idx_sym=li(obr_l,1)
+        if atword(8,idx_sym)!=owner || atword(7,idx_sym)!=1 || sy(idx_sym,2)!=0 { continue }
+        hi_ref=hi_id
+        if hi_id>o_head && hi_id<o_edge {
+            if li(hi_id,0)==2 {
+                hs=li(hi_id,1)
+                if hs==idx_sym || atword(8,hs)!=owner || atword(7,hs)!=1 || sy(hs,2)!=0 { continue }
+                hi_ref=0-hs-1
+            } else if li(hi_id,0)!=1 { continue }
+        }
+        // Validate post-inner (i_exit_k+1 .. o_edge-1): exactly 2 stores: acc += cnt, idx += 1.
+        post_st1=0 post_st2=0
+        for u in i_exit_k+1..o_edge {
+            uop=li(u,0)
+            if uop==0 { continue }
+            if uop==44 || uop==45 { bad=1 break }
+            if uop==3 {
+                if post_st1==0 { post_st1=u }
+                else if post_st2==0 { post_st2=u }
+                else { bad=1 break }
+            }
+        }
+        if bad || post_st1==0 || post_st2==0 { continue }
+        st_oidx=0 st_acc=0
+        if li(post_st1,1)==idx_sym { st_oidx=post_st1 st_acc=post_st2 }
+        else if li(post_st2,1)==idx_sym { st_oidx=post_st2 st_acc=post_st1 }
+        else { continue }
+        acc_sym=li(st_acc,1)
+        if acc_sym==idx_sym || atword(8,acc_sym)!=owner || atword(7,acc_sym)!=1 || sy(acc_sym,2)!=0 { continue }
+        // Check idx += 1.
+        oiv=li(st_oidx,2)
+        if oiv<=i_exit_k || oiv>=o_edge || li(oiv,0)!=4 || li(oiv,1)!=1 { continue }
+        oil=li(oiv,2) oir=li(oiv,3)
+        if !((oil>i_exit_k && li(oil,0)==2 && li(oil,1)==idx_sym && li(oir,0)==1 && li(oir,1)==1) || (oir>i_exit_k && li(oir,0)==2 && li(oir,1)==idx_sym && li(oil,0)==1 && li(oil,1)==1)) { continue }
+        // Check acc = acc + cnt_sym.
+        av=li(st_acc,2)
+        if av<=i_exit_k || av>=o_edge || li(av,0)!=4 || li(av,1)!=1 { continue }
+        al=li(av,2) ar=li(av,3)
+        cnt_sym=-1
+        if al>i_exit_k && li(al,0)==2 && li(al,1)==acc_sym && ar>i_exit_k && li(ar,0)==2 { cnt_sym=li(ar,1) }
+        else if ar>i_exit_k && li(ar,0)==2 && li(ar,1)==acc_sym && al>i_exit_k && li(al,0)==2 { cnt_sym=li(al,1) }
+        if cnt_sym<0 || cnt_sym==idx_sym || cnt_sym==acc_sym || atword(8,cnt_sym)!=owner || atword(7,cnt_sym)!=1 || sy(cnt_sym,2)!=0 { continue }
+        // Scan inner loop (i_head+1 .. i_edge-1): require i_br (cnt < max), i_brk (op 45 -> i_exit_lbl),
+        // store cnt += 1, and 1..2 float state var stores (s0, s1).
+        i_exit_lbl=li(i_exit_k,1)
+        i_br=0 i_brk=0 st_cnt=0 s0_st=0 s1_st=0
+        for u in i_head+1..i_edge {
+            uop=li(u,0)
+            if uop==0 { continue }
+            if uop==44 {
+                if i_br!=0 { bad=1 break }
+                i_br=u
+                continue
+            }
+            if uop==45 {
+                if i_brk!=0 { bad=1 break }
+                i_brk=u
+                continue
+            }
+            if uop==3 {
+                ssym=li(u,1)
+                if ssym==cnt_sym {
+                    if st_cnt!=0 { bad=1 break }
+                    st_cnt=u
+                } else if atword(8,ssym)==owner && atword(7,ssym)==4 && sy(ssym,2)==0 {
+                    if s0_st==0 { s0_st=u }
+                    else if s1_st==0 && li(s0_st,1)!=ssym { s1_st=u }
+                    else { bad=1 break }
+                } else { bad=1 break }
+            }
+        }
+        if bad || i_br==0 || i_brk==0 || st_cnt==0 || s0_st==0 { continue }
+        // Validate i_br: cnt < max -> !(cnt < max) goto i_exit_lbl.
+        imeta=li(i_br,1)
+        if (imeta>>4)!=i_exit_lbl { continue }
+        icop=((imeta>>1)&7)+5
+        inz=imeta&1
+        if !((icop==7 && inz==0) || (icop==10 && inz==1)) { continue }
+        ibr_l=li(i_br,2) max_id=li(i_br,3)
+        if ibr_l<=i_head || ibr_l>=i_edge || li(ibr_l,0)!=2 || li(ibr_l,1)!=cnt_sym { continue }
+        max_ref=max_id
+        if max_id>o_head && max_id<o_edge {
+            if li(max_id,0)==2 {
+                ms=li(max_id,1)
+                if ms==idx_sym || ms==acc_sym || ms==cnt_sym || atword(8,ms)!=owner || atword(7,ms)!=1 || sy(ms,2)!=0 { continue }
+                max_ref=0-ms-1
+            } else if li(max_id,0)!=1 { continue }
+        }
+        // Validate cnt += 1.
+        civ=li(st_cnt,2)
+        if civ<=i_head || civ>=i_edge || li(civ,0)!=4 || li(civ,1)!=1 { continue }
+        cil=li(civ,2) cir=li(civ,3)
+        if !((cil>i_head && li(cil,0)==2 && li(cil,1)==cnt_sym && li(cir,0)==1 && li(cir,1)==1) || (cir>i_head && li(cir,0)==2 && li(cir,1)==cnt_sym && li(cil,0)==1 && li(cil,1)==1)) { continue }
+        // Validate i_brk -> i_exit_lbl.
+        kmeta=li(i_brk,1)
+        if (kmeta>>4)!=i_exit_lbl { continue }
+        brk_fop=((kmeta>>1)&7)+5
+        if (kmeta&1)==0 {
+            if brk_fop==5 { brk_fop=6 }
+            else if brk_fop==6 { brk_fop=5 }
+            else if brk_fop==7 { brk_fop=10 }
+            else if brk_fop==10 { brk_fop=7 }
+            else if brk_fop==8 { brk_fop=9 }
+            else if brk_fop==9 { brk_fop=8 }
+        }
+        s0_sym=li(s0_st,1)
+        s1_sym=-1
+        if s1_st>0 { s1_sym=li(s1_st,1) }
+        // Verify parallel state update: neither s0 nor s1 is loaded AFTER being stored in inner loop.
+        for u in s0_st+1..i_edge { if li(u,0)==2 && li(u,1)==s0_sym { bad=1 break } }
+        if s1_st>0 { for u in s1_st+1..i_edge { if li(u,0)==2 && li(u,1)==s1_sym { bad=1 break } } }
+        if bad { continue }
+        // Scan pre-inner (o_br+1 .. i_head-1): find init stores for cnt(=0), s0, s1 (must be const 0.0 for now),
+        // and at most 1 per-lane float SSA value p0_id defined in (o_br+1..i_head-1) used inside inner loop.
+        cnt_init_ok=0 s0_init_ok=0 s1_init_ok=1
+        if s1_sym>=0 { s1_init_ok=0 }
+        for u in o_br+1..i_head {
+            uop=li(u,0)
+            if uop==3 {
+                ssym=li(u,1)
+                sv=li(u,2)
+                if ssym==cnt_sym && li(sv,0)==1 && li(sv,1)==0 { cnt_init_ok=1 }
+                else if ssym==s0_sym && li(sv,0)==1 && li(sv,1)==0 { s0_init_ok=1 }
+                else if s1_sym>=0 && ssym==s1_sym && li(sv,0)==1 && li(sv,1)==0 { s1_init_ok=1 }
+                else { bad=1 break }
+            }
+        }
+        if bad || !cnt_init_ok || !s0_init_ok || !s1_init_ok { continue }
+        // Find unique p0_id defined in (o_br+1..i_head-1) and referenced in (i_head+1..i_edge-1).
+        p0_id=0
+        for u in i_head+1..i_edge {
+            uop=li(u,0)
+            if uop!=27 && uop!=40 && uop!=45 { continue }
+            for sl in 0..3 {
+                if (uop==27 || uop==45) && sl==0 { continue }
+                aid=li(u,sl+1)
+                if aid>o_br && aid<i_head && li(aid,0)!=1 {
+                    if p0_id==0 { p0_id=aid }
+                    else if p0_id!=aid { bad=1 break }
+                }
+            }
+            if bad { break }
+        }
+        if bad { continue }
+        // Setup descriptor at sb = 35000 + spmd_idx * 256.
+        sb=35000+spmd_idx*256
+        ncst=0 ncap=0
+        // Mark reachable pre-init DAG (for p0_id) and inner DAG (for brk_l, brk_r, s0_next, s1_next).
+        span=o_edge-o_head
+        for k in 0..span { remember(36000+k,0) remember(36512+k,-1) remember(37024+k,0) }
+        if p0_id>0 { remember(36000+p0_id-o_head,1) }
+        u=i_head-1
+        while u>o_br {
+            if lookup(36000+u-o_head)==0 { u-=1 continue }
+            uop=li(u,0)
+            if uop==1 { u-=1 continue }
+            if uop==2 {
+                us=li(u,1)
+                if us!=idx_sym {
+                    if atword(8,us)!=owner || sy(us,2)!=0 || (atword(7,us)!=1 && atword(7,us)!=4) { bad=1 break }
+                }
+                u-=1 continue
+            }
+            if uop==27 && li(u,1)>=1 && li(u,1)<=4 {
+                ul=li(u,2) ur=li(u,3)
+                if ul>o_br && ul<i_head { remember(36000+ul-o_head,1) }
+                if ur>o_br && ur<i_head { remember(36000+ur-o_head,1) }
+                u-=1 continue
+            }
+            if uop==28 || uop==30 {
+                ua=li(u,1)
+                if ua>o_br && ua<i_head { remember(36000+ua-o_head,1) }
+                u-=1 continue
+            }
+            if uop==40 {
+                ua=li(u,1) ub=li(u,2) uc=li(u,3)
+                if ua>o_br && ua<i_head { remember(36000+ua-o_head,1) }
+                if ub>o_br && ub<i_head { remember(36000+ub-o_head,1) }
+                if uc>o_br && uc<i_head { remember(36000+uc-o_head,1) }
+                u-=1 continue
+            }
+            bad=1 break
+        }
+        if bad { continue }
+        // Mark reachable inner DAG nodes from brk_l, brk_r, s0_val, s1_val.
+        brk_l=li(i_brk,2) brk_r=li(i_brk,3)
+        s0_val=li(s0_st,2) s1_val=0
+        if s1_st>0 { s1_val=li(s1_st,2) }
+        if brk_l>i_head && brk_l<i_edge { remember(36000+brk_l-o_head,1) }
+        if brk_r>i_head && brk_r<i_edge { remember(36000+brk_r-o_head,1) }
+        if s0_val>i_head && s0_val<i_edge { remember(36000+s0_val-o_head,1) }
+        if s1_val>i_head && s1_val<i_edge { remember(36000+s1_val-o_head,1) }
+        u=i_edge-1
+        while u>i_head {
+            if lookup(36000+u-o_head)==0 { u-=1 continue }
+            uop=li(u,0)
+            if uop==1 { u-=1 continue }
+            if uop==2 {
+                us=li(u,1)
+                if us!=s0_sym && us!=s1_sym {
+                    if us==idx_sym || us==acc_sym || us==cnt_sym || atword(8,us)!=owner || sy(us,2)!=0 || atword(7,us)!=4 { bad=1 break }
+                }
+                u-=1 continue
+            }
+            if uop==27 && li(u,1)>=1 && li(u,1)<=4 {
+                ul=li(u,2) ur=li(u,3)
+                if ul>i_head && ul<i_edge { remember(36000+ul-o_head,1) }
+                if ur>i_head && ur<i_edge { remember(36000+ur-o_head,1) }
+                u-=1 continue
+            }
+            if uop==30 {
+                ua=li(u,1)
+                if ua>i_head && ua<i_edge { remember(36000+ua-o_head,1) }
+                u-=1 continue
+            }
+            if uop==40 {
+                ua=li(u,1) ub=li(u,2) uc=li(u,3)
+                if ua>i_head && ua<i_edge { remember(36000+ua-o_head,1) }
+                if ub>i_head && ub<i_edge { remember(36000+ub-o_head,1) }
+                if uc>i_head && uc<i_edge { remember(36000+uc-o_head,1) }
+                u-=1 continue
+            }
+            bad=1 break
+        }
+        if bad { continue }
+        // Collect all constants & outer invariants into v18..v21 (max 4 total).
+        // Pass A: constants & local invariant loads inside (o_head..o_edge).
+        for u in o_br+1..i_edge {
+            if lookup(36000+u-o_head)==0 { continue }
+            uop=li(u,0)
+            if uop==1 {
+                cv=li(u,1)
+                found=-1
+                for k in 0..ncst { if lookup(sb+16+k)==cv { found=k break } }
+                if found<0 {
+                    if ncst+ncap>=4 { bad=1 break }
+                    remember(sb+16+ncst,cv)
+                    ncst+=1
+                }
+            } else if uop==2 {
+                us=li(u,1)
+                if us==idx_sym || us==s0_sym || us==s1_sym { continue }
+                found=-1
+                for k in 0..ncap { if lookup(sb+20+k)==(0-us-1) { found=k break } }
+                if found<0 {
+                    if ncst+ncap>=4 { bad=1 break }
+                    remember(sb+20+ncap,0-us-1)
+                    ncap+=1
+                }
+            }
+        }
+        if bad { continue }
+        // Pass B: external operands (v < o_head) or brk/s0/s1 operands outside inner loop.
+        for u in o_br+1..i_edge {
+            if u!=i_brk && lookup(36000+u-o_head)==0 { continue }
+            uop=li(u,0)
+            for sl in 0..3 {
+                aid=0
+                if (uop==27 || uop==45) && sl>0 { aid=li(u,sl+1) }
+                else if (uop==28 || uop==30) && sl==0 { aid=li(u,1) }
+                else if uop==40 { aid=li(u,sl+1) }
+                if aid<=0 || (aid>o_head && aid<o_edge) { continue }
+                if li(aid,0)==1 {
+                    cv=li(aid,1)
+                    found=-1
+                    for k in 0..ncst { if lookup(sb+16+k)==cv { found=k break } }
+                    if found<0 {
+                        if ncst+ncap>=4 { bad=1 break }
+                        remember(sb+16+ncst,cv)
+                        ncst+=1
+                    }
+                } else {
+                    found=-1
+                    for k in 0..ncap { if lookup(sb+20+k)==aid { found=k break } }
+                    if found<0 {
+                        if ncst+ncap>=4 { bad=1 break }
+                        remember(sb+20+ncap,aid)
+                        ncap+=1
+                    }
+                }
+            }
+            if bad { break }
+        }
+        if bad { continue }
+        // Assign operand codes to leaf loads/consts inside (o_br+1..i_edge).
+        for u in o_br+1..i_edge {
+            if lookup(36000+u-o_head)==0 { continue }
+            uop=li(u,0)
+            if uop==1 {
+                cv=li(u,1)
+                for k in 0..ncst { if lookup(sb+16+k)==cv { remember(36512+u-o_head,10+k) break } }
+            } else if uop==2 {
+                us=li(u,1)
+                if us==idx_sym { remember(36512+u-o_head,0) }
+                else if us==s0_sym { remember(36512+u-o_head,2) }
+                else if s1_sym>=0 && us==s1_sym { remember(36512+u-o_head,3) }
+                else {
+                    for k in 0..ncap { if lookup(sb+20+k)==(0-us-1) { remember(36512+u-o_head,10+ncst+k) break } }
+                }
+            }
+        }
+        // --- Compile pre-init DAG (o_br+1 .. i_head-1) for p0_id using temp slots 20..23 ---
+        pre_nops=0
+        p0_res_code=-1
+        if p0_id>0 {
+            remember(37024+p0_id-o_head,i_head)
+            for u in o_br+1..i_head {
+                if lookup(36000+u-o_head)==0 { continue }
+                uop=li(u,0)
+                if uop==27 {
+                    ul=li(u,2) ur=li(u,3)
+                    if ul>o_br && ul<i_head && lookup(37024+ul-o_head)<u { remember(37024+ul-o_head,u) }
+                    if ur>o_br && ur<i_head && lookup(37024+ur-o_head)<u { remember(37024+ur-o_head,u) }
+                } else if uop==28 || uop==30 {
+                    ua=li(u,1)
+                    if ua>o_br && ua<i_head && lookup(37024+ua-o_head)<u { remember(37024+ua-o_head,u) }
+                } else if uop==40 {
+                    ua=li(u,1) ub=li(u,2) uc=li(u,3)
+                    if ua>o_br && ua<i_head && lookup(37024+ua-o_head)<u { remember(37024+ua-o_head,u) }
+                    if ub>o_br && ub<i_head && lookup(37024+ub-o_head)<u { remember(37024+ub-o_head,u) }
+                    if uc>o_br && uc<i_head && lookup(37024+uc-o_head)<u { remember(37024+uc-o_head,u) }
+                }
+            }
+            // Note: slot 20 (v22/v26) initially holds induction pair v_idx, so reserve slot 20 until idx_sym last use.
+            for r in 0..4 { remember(37600+r,0) }
+            remember(37600,i_head)
+            for u in o_br+1..i_head {
+                if lookup(36000+u-o_head)==0 { continue }
+                uop=li(u,0)
+                if uop==1 || uop==2 { continue }
+                if pre_nops>=10 { bad=1 break }
+                c1=-1 c2=-1 c3=-1
+                for sl in 0..3 {
+                    aid=0
+                    if uop==27 && sl>0 { aid=li(u,sl+1) }
+                    else if (uop==28 || uop==30) && sl==0 { aid=li(u,1) }
+                    else if uop==40 { aid=li(u,sl+1) }
+                    if aid<=0 { continue }
+                    rc=-1
+                    if aid>o_br && aid<i_head { rc=lookup(36512+aid-o_head) }
+                    else if li(aid,0)==1 { for k in 0..ncst { if lookup(sb+16+k)==li(aid,1) { rc=10+k break } } }
+                    else { for k in 0..ncap { if lookup(sb+20+k)==aid { rc=10+ncst+k break } } }
+                    if rc<0 { bad=1 break }
+                    if uop==27 && sl==1 { c1=rc }
+                    else if uop==27 && sl==2 { c2=rc }
+                    else if (uop==28 || uop==30) && sl==0 { c1=rc }
+                    else if uop==40 && sl==0 { c1=rc }
+                    else if uop==40 && sl==1 { c2=rc }
+                    else if uop==40 && sl==2 { c3=rc }
+                }
+                if bad { break }
+                dst=-1
+                if u==p0_id { dst=1 }
+                else {
+                    for r in 1..4 { if lookup(37600+r)<u { dst=20+r break } }
+                }
+                if dst<0 { bad=1 break }
+                remember(36512+u-o_head,dst)
+                if dst>=20 { remember(37600+dst-20,lookup(37024+u-o_head)) }
+                p=sb+32+pre_nops*5
+                if uop==28 { remember(p,1) remember(p+1,0) remember(p+2,dst) remember(p+3,c1) remember(p+4,0) }
+                else if uop==30 { remember(p,2) remember(p+1,0) remember(p+2,dst) remember(p+3,c1) remember(p+4,0) }
+                else if uop==27 { remember(p,4) remember(p+1,40+li(u,1)) remember(p+2,dst) remember(p+3,c1) remember(p+4,c2) }
+                else if uop==40 { remember(p,5) remember(p+1,0) remember(p+2,dst) remember(p+3,c1) remember(p+4,c2 | (c3<<8)) }
+                pre_nops+=1
+            }
+            if bad { continue }
+            p0_res_code=lookup(36512+p0_id-o_head)
+        }
+        // --- Compile inner DAG (i_head+1 .. i_edge-1) split at i_brk into in_pre_nops & in_post_nops ---
+        if brk_l>i_head && brk_l<i_edge && lookup(37024+brk_l-o_head)<i_brk { remember(37024+brk_l-o_head,i_brk) }
+        if brk_r>i_head && brk_r<i_edge && lookup(37024+brk_r-o_head)<i_brk { remember(37024+brk_r-o_head,i_brk) }
+        if s0_val>i_head && s0_val<i_edge { remember(37024+s0_val-o_head,i_edge) }
+        if s1_val>i_head && s1_val<i_edge { remember(37024+s1_val-o_head,i_edge) }
+        for u in i_head+1..i_edge {
+            if lookup(36000+u-o_head)==0 { continue }
+            uop=li(u,0)
+            if uop==27 {
+                ul=li(u,2) ur=li(u,3)
+                if ul>i_head && ul<i_edge && lookup(37024+ul-o_head)<u { remember(37024+ul-o_head,u) }
+                if ur>i_head && ur<i_edge && lookup(37024+ur-o_head)<u { remember(37024+ur-o_head,u) }
+            } else if uop==30 {
+                ua=li(u,1)
+                if ua>i_head && ua<i_edge && lookup(37024+ua-o_head)<u { remember(37024+ua-o_head,u) }
+            } else if uop==40 {
+                ua=li(u,1) ub=li(u,2) uc=li(u,3)
+                if ua>i_head && ua<i_edge && lookup(37024+ua-o_head)<u { remember(37024+ua-o_head,u) }
+                if ub>i_head && ub<i_edge && lookup(37024+ub-o_head)<u { remember(37024+ub-o_head,u) }
+                if uc>i_head && uc<i_edge && lookup(37024+uc-o_head)<u { remember(37024+uc-o_head,u) }
+            }
+        }
+        for r in 0..4 { remember(37600+r,0) }
+        in_pre_nops=0
+        in_post_nops=0
+        for u in i_head+1..i_edge {
+            if lookup(36000+u-o_head)==0 { continue }
+            uop=li(u,0)
+            if uop==1 || uop==2 { continue }
+            is_post=0
+            if u>i_brk { is_post=1 }
+            if (is_post==0 && in_pre_nops>=14) || (is_post==1 && in_post_nops>=14) { bad=1 break }
+            c1=-1 c2=-1 c3=-1
+            for sl in 0..3 {
+                aid=0
+                if uop==27 && sl>0 { aid=li(u,sl+1) }
+                else if uop==30 && sl==0 { aid=li(u,1) }
+                else if uop==40 { aid=li(u,sl+1) }
+                if aid<=0 { continue }
+                rc=-1
+                if aid==p0_id && p0_id>0 { rc=1 }
+                else if aid>i_head && aid<i_edge { rc=lookup(36512+aid-o_head) }
+                else if li(aid,0)==1 { for k in 0..ncst { if lookup(sb+16+k)==li(aid,1) { rc=10+k break } } }
+                else { for k in 0..ncap { if lookup(sb+20+k)==aid { rc=10+ncst+k break } } }
+                if rc<0 { bad=1 break }
+                if uop==27 && sl==1 { c1=rc }
+                else if uop==27 && sl==2 { c2=rc }
+                else if uop==30 && sl==0 { c1=rc }
+                else if uop==40 && sl==0 { c1=rc }
+                else if uop==40 && sl==1 { c2=rc }
+                else if uop==40 && sl==2 { c3=rc }
+            }
+            if bad { break }
+            dst=-1
+            if uop==40 && c3>=20 && c3<=23 && li(u,3)>i_head && li(u,3)<i_edge && lookup(37024+li(u,3)-o_head)==u {
+                dst=c3
+            } else {
+                for r in 0..4 { if lookup(37600+r)<u { dst=20+r break } }
+            }
+            if dst<0 { bad=1 break }
+            remember(36512+u-o_head,dst)
+            remember(37600+dst-20,lookup(37024+u-o_head))
+            p=sb+88+in_pre_nops*5
+            if is_post { p=sb+160+in_post_nops*5 in_post_nops+=1 } else { in_pre_nops+=1 }
+            if uop==30 { remember(p,2) remember(p+1,0) remember(p+2,dst) remember(p+3,c1) remember(p+4,0) }
+            else if uop==27 { remember(p,4) remember(p+1,40+li(u,1)) remember(p+2,dst) remember(p+3,c1) remember(p+4,c2) }
+            else if uop==40 { remember(p,5) remember(p+1,0) remember(p+2,dst) remember(p+3,c1) remember(p+4,c2 | (c3<<8)) }
+        }
+        if bad { continue }
+        // Resolve break operands and next state codes.
+        bl_c=-1 br_c=-1 s0n_c=-1 s1n_c=-1
+        if brk_l==p0_id && p0_id>0 { bl_c=1 }
+        else if brk_l>i_head && brk_l<i_edge { bl_c=lookup(36512+brk_l-o_head) }
+        else if li(brk_l,0)==1 { for k in 0..ncst { if lookup(sb+16+k)==li(brk_l,1) { bl_c=10+k break } } }
+        else { for k in 0..ncap { if lookup(sb+20+k)==brk_l { bl_c=10+ncst+k break } } }
+        if brk_r==p0_id && p0_id>0 { br_c=1 }
+        else if brk_r>i_head && brk_r<i_edge { br_c=lookup(36512+brk_r-o_head) }
+        else if li(brk_r,0)==1 { for k in 0..ncst { if lookup(sb+16+k)==li(brk_r,1) { br_c=10+k break } } }
+        else { for k in 0..ncap { if lookup(sb+20+k)==brk_r { br_c=10+ncst+k break } } }
+        if s0_val>i_head && s0_val<i_edge { s0n_c=lookup(36512+s0_val-o_head) }
+        if s1_val>i_head && s1_val<i_edge { s1n_c=lookup(36512+s1_val-o_head) }
+        if bl_c<0 || br_c<0 || s0n_c<0 || (s1_sym>=0 && s1n_c<0) { continue }
+        remember(sb,o_head)
+        remember(sb+1,idx_sym)
+        remember(sb+2,hi_ref)
+        remember(sb+3,max_ref)
+        remember(sb+4,acc_sym)
+        remember(sb+5,ncst)
+        remember(sb+6,ncap)
+        remember(sb+7,s0_sym)
+        remember(sb+8,s1_sym)
+        remember(sb+9,p0_res_code)
+        remember(sb+10,brk_fop)
+        remember(sb+11,bl_c)
+        remember(sb+12,br_c)
+        remember(sb+13,s0n_c)
+        remember(sb+14,s1n_c)
+        remember(sb+15,pre_nops)
+        remember(sb+24,in_pre_nops)
+        remember(sb+25,in_post_nops)
+        remember(30047,spmd_idx+1)
+    }
+}
+
+fn lvec_ir_emit_body(desc_idx) {
+    base=28000+desc_idx*256
+    nops=lookup(base+3)
+    for n in 0..nops {
+        p=base+24+n*5
+        k=lookup(p)
+        sub=lookup(p+1)
+        dst=lookup(p+2)
+        s1=lookup(p+3)
+        s2=lookup(p+4)
+        if k==1 { show("LinVecItof2 ~,~\n",dst,s1,0) }
+        else if k==2 { show("LinVecSqrt2 ~,~\n",dst,s1,0) }
+        else if k==4 {
+            show("LinVecBin3 ~,~,~,",sub,dst,s1)
+            show("~\n",s2,0,0)
+        } else if k==5 {
+            show("LinVecFMAdd ~,~,~,",dst,s1,s2&255)
+            show("~\n",s2>>8,0,0)
+        } else if k==6 {
+            show("LinVecShift3 ~,~,~,",sub,dst,s1)
+            show("~\n",s2,0,0)
+        }
+    }
+}
+fn lspmd_reg(code,lane) {
+    if code==0 { if lane==0 { return 22 } return 26 }
+    if code==1 { if lane==0 { return 4 } return 5 }
+    if code==2 { if lane==0 { return 6 } return 7 }
+    if code==3 { if lane==0 { return 16 } return 17 }
+    if code>=10 && code<=13 { return 18+(code-10) }
+    if lane==0 { return 22+(code-20) }
+    return 26+(code-20)
+}
+fn lemit_spmd_ops(base_addr,count) {
+    for n in 0..count {
+        p=base_addr+n*5
+        k=lookup(p)
+        sub=lookup(p+1)
+        dc=lookup(p+2)
+        c1=lookup(p+3)
+        c2=lookup(p+4)
+        for lane in 0..2 {
+            dr=lspmd_reg(dc,lane)
+            r1=lspmd_reg(c1,lane)
+            if k==1 { show("LinVecItof2 ~,~\n",dr,r1,0) }
+            else if k==2 { show("LinVecSqrt2 ~,~\n",dr,r1,0) }
+            else if k==4 {
+                r2=lspmd_reg(c2,lane)
+                show("LinVecBin3 ~,~,~,",sub,dr,r1)
+                show("~\n",r2,0,0)
+            } else if k==5 {
+                r2=lspmd_reg(c2&255,lane)
+                r3=lspmd_reg(c2>>8,lane)
+                show("LinVecFMAdd ~,~,~,",dr,r1,r2)
+                show("~\n",r3,0,0)
+            }
+        }
+    }
+}
+fn lread_sym_gpr(sym) {
+    r=sy(sym,1)
+    if r>=101 { show("LinFtoG x1,|\n",lfr(r),0,0) return "x1" }
+    if r>0 { return lr(r) }
+    if atword(8,sym)==0 { show("LinGload x1,~\n",place(sym),0,0) return "x1" }
+    lreload("x1",place(sym))
+    return "x1"
+}
+fn lwrite_sym_gpr(sym,off) {
+    r=sy(sym,1)
+    if r>0 && r<101 { lreload(lr(r),off) }
+    else {
+        lreload("x1",off)
+        if atword(8,sym)==0 { show("LinGstore x1,~\n",place(sym),0,0) }
+        else { lsave("x1",place(sym)) }
+    }
+}
+fn lemit_spmd(spmd_idx) {
+    sb=35000+spmd_idx*256
+    base=lookup(30014)
+    idx_sym=lookup(sb+1)
+    hi_ref=lookup(sb+2)
+    max_ref=lookup(sb+3)
+    acc_sym=lookup(sb+4)
+    ncst=lookup(sb+5)
+    ncap=lookup(sb+6)
+    s1_sym=lookup(sb+8)
+    brk_fop=lookup(sb+10)
+    bl_c=lookup(sb+11)
+    br_c=lookup(sb+12)
+    s0n_c=lookup(sb+13)
+    s1n_c=lookup(sb+14)
+    pre_nops=lookup(sb+15)
+    in_pre_nops=lookup(sb+24)
+    in_post_nops=lookup(sb+25)
+    // Spill idx, hi, max, acc and captures into outgoing arg area `base`.
+    lsave(lread_sym_gpr(idx_sym),base)
+    if hi_ref<0 { lsave(lread_sym_gpr(0-hi_ref-1),base+8) }
+    else { lsave(lread(hi_ref,1),base+8) }
+    if max_ref<0 { lsave(lread_sym_gpr(0-max_ref-1),base+16) }
+    else { lsave(lread(max_ref,1),base+16) }
+    lsave(lread_sym_gpr(acc_sym),base+24)
+    for k in 0..ncap {
+        cref=lookup(sb+20+k)
+        if cref<0 { lsave(lread_sym_gpr(0-cref-1),base+32+k*8) }
+        else { lsave(lread(cref,1),base+32+k*8) }
+    }
+    for k in 0..ncst { show("LinVecImm ~,~\n",18+k,lookup(sb+16+k),0) }
+    for k in 0..ncap { show("LinRedCapReg ~,~\n",18+ncst+k,base+32+k*8,0) }
+    outer_l=fresh()
+    inner_l=fresh()
+    iexit_l=fresh()
+    done_l=fresh()
+    show("LinSpmdHead ~,~,~\n",base,outer_l,done_l)
+    lemit_spmd_ops(sb+32,pre_nops)
+    show("LinVecImm 6,0\n",0,0,0)
+    show("LinVecImm 7,0\n",0,0,0)
+    if s1_sym>=0 {
+        show("LinVecImm 16,0\n",0,0,0)
+        show("LinVecImm 17,0\n",0,0,0)
+    }
+    show("LinSpmdInnerInit ~\n",inner_l,0,0)
+    lemit_spmd_ops(sb+88,in_pre_nops)
+    show("LinSpmdBreak ~,~,~,",brk_fop,lspmd_reg(bl_c,0),lspmd_reg(br_c,0))
+    show("~,~,~\n",lspmd_reg(bl_c,1),lspmd_reg(br_c,1),iexit_l)
+    lemit_spmd_ops(sb+160,in_post_nops)
+    show("LinVecMove 6,~\n",lspmd_reg(s0n_c,0),0,0)
+    show("LinVecMove 7,~\n",lspmd_reg(s0n_c,1),0,0)
+    if s1_sym>=0 {
+        show("LinVecMove 16,~\n",lspmd_reg(s1n_c,0),0,0)
+        show("LinVecMove 17,~\n",lspmd_reg(s1n_c,1),0,0)
+    }
+    show("LinSpmdInnerEnd ~,~,~,",inner_l,iexit_l,outer_l)
+    show("~,~",done_l,base,0)
+    show("\n",0,0,0)
+    lwrite_sym_gpr(idx_sym,base)
+    lwrite_sym_gpr(acc_sym,base+24)
+}
+// --- General Same-Range Elementwise Array Loop Fusion (XLA/Halide-style) ---
+fn lfuse_add_arr(sym,is_write) {
+    narr=lookup(28090)
+    for m in 0..narr {
+        if lookup(28100+m)==sym {
+            if is_write { remember(28110+m,1) }
+            return m
+        }
+    }
+    if narr>=4 { return -1 }
+    remember(28100+narr,sym)
+    remember(28110+narr,is_write)
+    remember(28090,narr+1)
+    return narr
+}
+fn lfuse_pure_let(ex,depth) {
+    if ex<0 || depth>6 { return 0 }
+    k=atword(10,ex*4)
+    a=atword(10,ex*4+1)
+    b=atword(10,ex*4+2)
+    c=atword(10,ex*4+3)
+    if k==1 { return 1 }
+    if k==3 {
+        ty=atword(7,a)
+        if ty!=1 && ty!=4 { return 0 }
+        // Must not read any reduction acc modified in the chain.
+        nred=lookup(28190)
+        for r in 0..nred { if lookup(28200+r)==a { return 0 } }
+        return 1
+    }
+    if k==12 || k==13 || k==14 || k==15 { return lfuse_pure_let(a,depth+1) }
+    if k==4 && (a==1 || a==2 || a==3 || a==12 || a==13 || a==14 || a==15 || a==16) {
+        return lfuse_pure_let(b,depth+1) && lfuse_pure_let(c,depth+1)
+    }
+    return 0
+}
+fn lfuse_check_expr(ex,idx_sym,depth) {
+    if ex<0 || depth>8 { return 0 }
+    k=atword(10,ex*4)
+    a=atword(10,ex*4+1)
+    b=atword(10,ex*4+2)
+    c=atword(10,ex*4+3)
+    if k==1 { return 1 }
+    if k==3 {
+        if a==idx_sym { return 1 }
+        ty=atword(7,a)
+        if (ty!=1 && ty!=4) || sy(a,2)!=0 { return 0 }
+        // Must not read any reduction acc or loop index of another loop.
+        nred=lookup(28190)
+        for r in 0..nred { if lookup(28200+r)==a { return 0 } }
+        return 1
+    }
+    if k==7 {
+        if atword(10,a*4)!=3 || atword(10,b*4)!=3 || atword(10,b*4+1)!=idx_sym { return 0 }
+        asym=atword(10,a*4+1)
+        aty=atword(7,asym)
+        if (aty!=3 && aty!=8) || sy(asym,3)!=0 || sy(asym,2)!=0 { return 0 }
+        if lfuse_add_arr(asym,0)<0 { return 0 }
+        return 1
+    }
+    if k==12 || k==13 || k==14 || k==15 { return lfuse_check_expr(a,idx_sym,depth+1) }
+    if k==4 {
+        if exprty(b)==4 || exprty(c)==4 {
+            if a<1 || a>4 { return 0 }
+            return lfuse_check_expr(b,idx_sym,depth+1) && lfuse_check_expr(c,idx_sym,depth+1)
+        }
+        if a==1 || a==2 || a==3 || a==12 || a==13 || a==14 || a==15 || a==16 {
+            return lfuse_check_expr(b,idx_sym,depth+1) && lfuse_check_expr(c,idx_sym,depth+1)
+        }
+    }
+    return 0
+}
+fn lfuse_expr_uses_sym(ex,sym,depth) {
+    if ex<0 || depth>8 { return 0 }
+    k=atword(10,ex*4)
+    a=atword(10,ex*4+1)
+    b=atword(10,ex*4+2)
+    c=atword(10,ex*4+3)
+    if k==3 { return a==sym }
+    if k==7 { return lfuse_expr_uses_sym(a,sym,depth+1) || lfuse_expr_uses_sym(b,sym,depth+1) }
+    if k==12 || k==13 || k==14 || k==15 { return lfuse_expr_uses_sym(a,sym,depth+1) }
+    if k==4 { return lfuse_expr_uses_sym(b,sym,depth+1) || lfuse_expr_uses_sym(c,sym,depth+1) }
+    return 0
+}
+fn lfuse_check_loop(stmt,start_ex,end_ex) {
+    if atword(9,stmt*5)!=7 { return 0 }
+    idx_sym=atword(9,stmt*5+1)
+    body=atword(9,stmt*5+2)
+    range=atword(9,stmt*5+3)
+    if body<0 || atword(7,idx_sym)!=1 || sy(idx_sym,2)!=0 { return 0 }
+    if !lvec_same(atword(13,range*2),start_ex) || !lvec_same(atword(13,range*2+1),end_ex) { return 0 }
+    // Walk body statements: each must be `arr[idx] = expr` or `acc = acc + expr`.
+    cur=body
+    cnt=0
+    while cur!=-1 {
+        sk=atword(9,cur*5)
+        sa=atword(9,cur*5+1)
+        sb=atword(9,cur*5+2)
+        sc=atword(9,cur*5+3)
+        cur=atword(9,cur*5+4)
+        nops=lookup(28290)
+        if nops>=16 { return 0 }
+        if sk==10 {
+            if atword(10,sa*4)!=3 || atword(10,sb*4)!=3 || atword(10,sb*4+1)!=idx_sym { return 0 }
+            dsym=atword(10,sa*4+1)
+            dty=atword(7,dsym)
+            if (dty!=3 && dty!=8) || sy(dsym,3)!=0 || sy(dsym,2)!=0 { return 0 }
+            if exprty(sc)==4 || exprty(sc)==2 { return 0 }
+            m=lfuse_add_arr(dsym,1)
+            if m<0 || !lfuse_check_expr(sc,idx_sym,0) { return 0 }
+            remember(28300+nops,1)
+            remember(28320+nops,m)
+            remember(28340+nops,sc)
+            remember(28360+nops,idx_sym)
+            remember(28290,nops+1)
+            cnt+=1
+            continue
+        }
+        if sk==1 {
+            // Reduction: acc = acc + term (int or float).
+            acc_ty=atword(7,sa)
+            if sa==idx_sym || (acc_ty!=1 && acc_ty!=4) || sy(sa,2)!=0 { return 0 }
+            if atword(10,sb*4)!=4 || atword(10,sb*4+1)!=1 { return 0 }
+            rl=atword(10,sb*4+2)
+            rr=atword(10,sb*4+3)
+            term=-1
+            if atword(10,rl*4)==3 && atword(10,rl*4+1)==sa { term=rr }
+            else if atword(10,rr*4)==3 && atword(10,rr*4+1)==sa { term=rl }
+            else { return 0 }
+            if !lfuse_check_expr(term,idx_sym,0) { return 0 }
+            if lfuse_expr_uses_sym(term,sa,0) { return 0 }
+            // Register reduction acc (must not already be used by any earlier op).
+            nred=lookup(28190)
+            for r in 0..nred { if lookup(28200+r)==sa { return 0 } }
+            for o in 0..nops {
+                if lfuse_expr_uses_sym(lookup(28340+o),sa,0) { return 0 }
+            }
+            if nred>=4 { return 0 }
+            remember(28200+nred,sa)
+            remember(28210+nred,acc_ty)
+            remember(28190,nred+1)
+            remember(28300+nops,2)
+            remember(28320+nops,nred)
+            remember(28340+nops,term)
+            remember(28360+nops,idx_sym)
+            remember(28290,nops+1)
+            cnt+=1
+            continue
+        }
+        return 0
+    }
+    return cnt>0
+}
+fn lfuse_eval(ex,idx_sym,cur_i,off_v) {
+    k=atword(10,ex*4)
+    a=atword(10,ex*4+1)
+    b=atword(10,ex*4+2)
+    c=atword(10,ex*4+3)
+    if k==1 {
+        if atword(11,ex)==4 { return lc(doublebits(a,b)) }
+        return lc(a)
+    }
+    if k==3 {
+        if a==idx_sym { return cur_i }
+        return ll(a)
+    }
+    if k==7 {
+        asym=atword(10,a*4+1)
+        narr=lookup(28090)
+        for m in 0..narr {
+            if lookup(28100+m)==asym {
+                cached=lookup(28130+m)
+                if cached>0 { return cached }
+                ld=le(14,lb(1,lookup(28120+m),off_v),8,0)
+                remember(28130+m,ld)
+                return ld
+            }
+        }
+        return lc(0)
+    }
+    if k==12 {
+        v=lfuse_eval(a,idx_sym,cur_i,off_v)
+        if exprty(a)!=4 { return le(28,v,0,0) }
+        return v
+    }
+    if k==13 {
+        v=lfuse_eval(a,idx_sym,cur_i,off_v)
+        if exprty(a)==4 { return le(29,v,0,0) }
+        return v
+    }
+    if k==14 {
+        v=lfuse_eval(a,idx_sym,cur_i,off_v)
+        if exprty(a)!=4 { v=le(28,v,0,0) }
+        return le(30,v,0,0)
+    }
+    if k==15 {
+        v=lfuse_eval(a,idx_sym,cur_i,off_v)
+        sh=lb(16,v,lc(63))
+        return lb(2,lb(14,v,sh),sh)
+    }
+    lv=lfuse_eval(b,idx_sym,cur_i,off_v)
+    rv=lfuse_eval(c,idx_sym,cur_i,off_v)
+    if exprty(b)==4 || exprty(c)==4 {
+        if exprty(b)!=4 { lv=le(28,lv,0,0) }
+        if exprty(c)!=4 { rv=le(28,rv,0,0) }
+        return le(27,a,lv,rv)
+    }
+    return lb(a,lv,rv)
+}
+fn lfuse_emit_lane(cur_i,off_v,lane) {
+    narr=lookup(28090)
+    for m in 0..narr { remember(28130+m,0) remember(28140+m,0) }
+    nops=lookup(28290)
+    for o in 0..nops {
+        ok=lookup(28300+o)
+        tgt=lookup(28320+o)
+        rhs=lookup(28340+o)
+        isym=lookup(28360+o)
+        v=lfuse_eval(rhs,isym,cur_i,off_v)
+        if ok==1 {
+            remember(28130+tgt,v)
+            remember(28140+tgt,1)
+        } else {
+            // Save lane term for pairwise tree reduction: slot 28240 + tgt*2 + lane
+            if lookup(28210+tgt)==4 && exprty(rhs)!=4 { v=le(28,v,0,0) }
+            remember(28240+tgt*2+lane,v)
+        }
+    }
+    for m in 0..narr {
+        if lookup(28140+m)==1 {
+            le(15,lb(1,lookup(28120+m),off_v),lookup(28130+m),8)
+        }
+    }
+}
+fn lfuse_array_chain(first_stmt) {
+    // Fuse >= 2 consecutive same-range elementwise `for` loops (plus pure
+    // interleaved scalar initializers) into a single 2x-unrolled register-
+    // forwarded streaming pass with runtime BCE & non-aliasing guards.
+    if lookup(30032)>0 || lookup(30000)>1200 { return -2 }
+    if first_stmt<0 || atword(9,first_stmt*5)!=7 { return -2 }
+    r0=atword(9,first_stmt*5+3)
+    start_ex=atword(13,r0*2)
+    end_ex=atword(13,r0*2+1)
+    idx0=atword(9,first_stmt*5+1)
+    if !lbound_invariant(start_ex,idx0,-1) || !lbound_invariant(end_ex,idx0,-1) { return -2 }
+    remember(28090,0)
+    remember(28190,0)
+    remember(28290,0)
+    nseq=0
+    nloops=0
+    nlets=0
+    cur=first_stmt
+    last_loop_next=-1
+    last_nseq=0
+    last_nops=0
+    last_narr=0
+    last_nred=0
+    while cur!=-1 && nseq<16 {
+        ck=atword(9,cur*5)
+        nxt=atword(9,cur*5+4)
+        if ck==7 {
+            // Snapshot counts in case this loop fails validation.
+            sn_arr=lookup(28090)
+            sn_red=lookup(28190)
+            sn_ops=lookup(28290)
+            if lfuse_check_loop(cur,start_ex,end_ex) {
+                remember(28000+nseq,cur)
+                remember(28020+nseq,1)
+                nseq+=1
+                nloops+=1
+                last_loop_next=nxt
+                last_nseq=nseq
+                last_nops=lookup(28290)
+                last_narr=lookup(28090)
+                last_nred=lookup(28190)
+                cur=nxt
+                continue
+            }
+            remember(28090,sn_arr)
+            remember(28190,sn_red)
+            remember(28290,sn_ops)
+            break
+        }
+        if ck==1 && nloops>=1 && nlets<6 {
+            lsym=atword(9,cur*5+1)
+            lex=atword(9,cur*5+2)
+            lty=atword(7,lsym)
+            // Only hoist pure scalar let not touching bounds or earlier loops.
+            if (lty==1 || lty==4) && sy(lsym,2)==0 && lfuse_pure_let(lex,0) &&
+               !lfuse_expr_uses_sym(start_ex,lsym,0) && !lfuse_expr_uses_sym(end_ex,lsym,0) {
+                used_earlier=0
+                nops_now=lookup(28290)
+                for o in 0..nops_now {
+                    if lookup(28360+o)==lsym || lfuse_expr_uses_sym(lookup(28340+o),lsym,0) { used_earlier=1 break }
+                }
+                nred_now=lookup(28190)
+                for r in 0..nred_now { if lookup(28200+r)==lsym { used_earlier=1 break } }
+                if !used_earlier {
+                    remember(28000+nseq,cur)
+                    remember(28020+nseq,0)
+                    nseq+=1
+                    nlets+=1
+                    cur=nxt
+                    continue
+                }
+            }
+        }
+        break
+    }
+    // Require >= 2 fused loops AND at least 1 array touched.
+    if nloops<2 || last_narr==0 { return -2 }
+    // Trim any trailing hoisted lets after the last fused loop.
+    nseq=last_nseq
+    remember(28090,last_narr)
+    remember(28190,last_nred)
+    remember(28290,last_nops)
+    // Emit hoisted scalar initializers first (valid even if s_val >= e_val).
+    for q in 0..nseq {
+        if lookup(28020+q)==0 {
+            ls_id=lookup(28000+q)
+            lsym=atword(9,ls_id*5+1)
+            lex=atword(9,ls_id*5+2)
+            st(lsym,lwidth(lexpr(lex),atword(7,lsym)))
+        }
+    }
+    // Collect distinct loop index symbols.
+    nidxs=0
+    for q in 0..nseq {
+        if lookup(28020+q)==1 {
+            isym=atword(9,lookup(28000+q)*5+1)
+            seen=0
+            for d in 0..nidxs { if lookup(28400+d)==isym { seen=1 break } }
+            if !seen && nidxs<8 { remember(28400+nidxs,isym) nidxs+=1 }
+        }
+    }
+    s_val=lexpr(start_ex)
+    e_val=lexpr(end_ex)
+    for d in 0..nidxs { st(lookup(28400+d),s_val) }
+    l_done=fresh()
+    l_slow=fresh()
+    le(8,lb(10,s_val,e_val),l_done,1)
+    // Runtime BCE + strict non-aliasing check for all touched arrays.
+    narr=last_narr
+    le(8,lb(7,s_val,lc(0)),l_slow,1)
+    for m in 0..narr {
+        av=ll(lookup(28100+m))
+        alen=le(14,av,8,0)
+        le(8,lb(9,e_val,alen),l_slow,1)
+        remember(28120+m,le(14,lb(1,av,lc(16)),8,0))
+    }
+    cnt=lb(2,e_val,s_val)
+    bytes=lb(15,cnt,lc(3))
+    soff=lb(15,s_val,lc(3))
+    for p in 0..narr {
+        for q in p+1..narr {
+            if lookup(28110+p)==1 || lookup(28110+q)==1 {
+                pp=lb(1,lookup(28120+p),soff)
+                qp=lb(1,lookup(28120+q),soff)
+                l_ok=fresh()
+                le(8,lb(10,qp,lb(1,pp,bytes)),l_ok,1)
+                le(8,lb(10,pp,lb(1,qp,bytes)),l_ok,1)
+                le(9,l_slow,0,0)
+                le(7,l_ok,0,0)
+            }
+        }
+    }
+    // Emit 2x-unrolled fused streaming loop with register forwarding & pairwise reduction.
+    remember(30025,1)
+    remember(30029,1)
+    lim2=lb(2,e_val,lc(1))
+    l_h2=fresh()
+    l_tail=fresh()
+    l_th=fresh()
+    le(7,l_h2,0,0)
+    ci0=ll(idx0)
+    le(8,lb(10,ci0,lim2),l_tail,1)
+    off0=lb(15,ci0,lc(3))
+    lfuse_emit_lane(ci0,off0,0)
+    for r in 0..last_nred {
+        rsym=lookup(28200+r)
+        if lookup(28210+r)==1 { st(rsym,lb(1,ll(rsym),lookup(28240+r*2))) }
+    }
+    ci1=lb(1,ci0,lc(1))
+    off1=lb(1,off0,lc(8))
+    lfuse_emit_lane(ci1,off1,1)
+    for r in 0..last_nred {
+        rsym=lookup(28200+r)
+        rty=lookup(28210+r)
+        t0=lookup(28240+r*2)
+        t1=lookup(28240+r*2+1)
+        if rty==4 { st(rsym,le(27,1,ll(rsym),le(27,1,t0,t1))) }
+        else { st(rsym,lb(1,ll(rsym),t1)) }
+    }
+    st(idx0,lb(1,ci0,lc(2)))
+    le(9,l_h2,0,0)
+    // 1x tail for remaining 0..1 element.
+    le(7,l_tail,0,0)
+    le(7,l_th,0,0)
+    cit=ll(idx0)
+    le(8,lb(10,cit,e_val),l_done,1)
+    offt=lb(15,cit,lc(3))
+    lfuse_emit_lane(cit,offt,0)
+    for r in 0..last_nred {
+        rsym=lookup(28200+r)
+        rty=lookup(28210+r)
+        t0=lookup(28240+r*2)
+        if rty==4 { st(rsym,le(27,1,ll(rsym),t0)) }
+        else { st(rsym,lb(1,ll(rsym),t0)) }
+    }
+    st(idx0,lb(1,cit,lc(1)))
+    le(9,l_th,0,0)
+    // Checked unfused fallback for OOB or aliased arrays.
+    le(7,l_slow,0,0)
+    for q in 0..nseq {
+        if lookup(28020+q)!=1 { continue }
+        ls_id=lookup(28000+q)
+        isym=atword(9,ls_id*5+1)
+        lbody=atword(9,ls_id*5+2)
+        st(isym,s_val)
+        lfh=fresh()
+        lfe=fresh()
+        le(7,lfh,0,0)
+        cf=ll(isym)
+        le(8,lb(10,cf,e_val),lfe,1)
+        bc=lbody
+        while bc!=-1 {
+            bsk=atword(9,bc*5)
+            bsa=atword(9,bc*5+1)
+            bsb=atword(9,bc*5+2)
+            bsc=atword(9,bc*5+3)
+            bc=atword(9,bc*5+4)
+            if bsk==10 { lh3(37,lexpr(bsa),lexpr(bsb),lexpr(bsc)) }
+            else if bsk==1 { st(bsa,lwidth(lexpr(bsb),atword(7,bsa))) }
+        }
+        st(isym,lb(1,cf,lc(1)))
+        le(9,lfh,0,0)
+        le(7,lfe,0,0)
+    }
+    le(7,l_done,0,0)
+    for d in 0..nidxs {
+        ds=lookup(28400+d)
+        if ds!=idx0 { st(ds,ll(idx0)) }
+    }
+    return last_loop_next
+}
+// @end03

@@ -1,11 +1,11 @@
-# Void 1.1.4
+# Void 1.1.5
 
 [![CI](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/GL0AMW0RKS/Void/actions/workflows/ci.yml)
 [![npm version](https://img.shields.io/npm/v/void-lang.svg)](https://www.npmjs.com/package/void-lang)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 [![Targets](https://img.shields.io/badge/targets-macOS%20%7C%20Linux%20%7C%20Windows%20%7C%20Web-purple.svg)](docs/PLATFORMS.md)
 
-**A self-contained, statically typed programming language with a zero-LLVM native compiler built in Void and handwritten assembly, a 22-module batteries-included standard library, and a built-in Structure-of-Arrays (SoA) state engine.**
+**A self-contained, statically typed programming language with a zero-LLVM native compiler built in Void and handwritten assembly, a batteries-included standard library, and a built-in Structure-of-Arrays (SoA) state engine.**
 
 > **No LLVM. Direct native machine-code generation with a self-hosted compiler and linker architecture. Targets include macOS (arm64 / x86_64), Linux (x86_64 / arm64), Windows (PE32+ x64 / PE32 x86), and Web (`--target=web`). Some source-build, bootstrap, and foreign-language linkage paths still require platform tools.**
 
@@ -20,12 +20,12 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 
 **Void is designed for instant native compilation, expressive static typing, and zero-dependency full-stack shipping:**
 
-| Capability | **Void 1.1.4** | Rust | Zig | Go |
+| Capability | **Void 1.1.5** | Rust | Zig | Go |
 |---|---|---|---|---|
 | **Compiler Backend** | **Self-hosted IR + native machine code** (AArch64 / AMD64 / IA-32, zero LLVM) | LLVM (heavy) | Self-hosted / LLVM | Custom (GC) |
 | **Algebraic `enum` + Exhaustive `match` + `Result<T, E>` (`?`)** | **Yes** | Yes | Partial (tagged unions) | No |
 | **Built-in Data-Oriented SoA Engine (`state`/`query`/`each`)** | **Yes (first-class syntax)** | External crate (ECS) | Manual | Manual |
-| **Batteries-Included TLS 1.3 + HTTP + WS + Embedded SQL + UI** | **Yes (22 stdlib modules)** | External crates | External packages | Partial (no SQL/UI) |
+| **Batteries-Included TLS 1.3 + HTTP + WS + Embedded SQL + UI** | **Yes (26 stdlib source modules, including platform variants)** | External crates | External packages | Partial (no SQL/UI) |
 | **Cross-Target Native + Web CLI (`--target=web` / `win`)** | **Built-in single CLI** | Extra targets + wasm-pack | Native only | Native / WASM |
 | **IDE Syntax + File Icons Auto-Setup** | **`voidc setup-ide` (8+ IDEs)** | Manual extension | Manual extension | Manual extension |
 
@@ -34,28 +34,28 @@ Modern systems languages force a hard trade-off: **Rust** brings steep borrow-ch
 ## Benchmarks & Proof (Reproducible)
 
 > Performance limits and benchmark context are documented in [`docs/PERFORMANCE_CEILING.md`](docs/PERFORMANCE_CEILING.md).
-> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · voidc 1.1.3 (native Void), rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using the freshly rebuilt local compiler.
+> **Measured host:** Apple M6 (arm64), macOS-27.2.1-arm64-arm-64bit · voidc 1.1.5 (native Void), rustc 1.100.0 (0ef1bc386 2026-11-09), go version go1.27.4 darwin/arm64. Median wall-clock time over 20 runs, using the freshly rebuilt local compiler.
 
 | Benchmark | Void | Rust | Go |
 |---|---:|---:|---:|
-| Cold compile (hello) | 4.954 ms | 55.404 ms | 29.136 ms |
-| Hot compile (hello) | 5.019 ms | 55.424 ms | 29.295 ms |
-| Process startup (hello) | 0.793 ms | 1.444 ms | 1.251 ms |
-| Primes (N=100) | 0.789 ms | 1.042 ms | 1.206 ms |
-| Prime sieve (N=10M) | 7.057 ms | 39.414 ms | 42.123 ms |
-| Serial sum (20M) | 0.806 ms | 3.068 ms | 6.860 ms |
-| Parallel sum (4×5M) | 0.878 ms | 1.696 ms | 2.829 ms |
-| Empty parallel callback (4 shards) | 0.953 ms | 1.029 ms | 1.250 ms |
-| 1000× empty dispatch (in-process) | 2.433 ms | 28.617 ms | 1.953 ms |
-| Single empty dispatch (net/call) | 1.64 µs | 27.17 µs | 0.70 µs |
-| Stripped hello size | 54224 B | 376208 B | 2330800 B |
+| Cold compile (hello) | 3.338 ms | 58.546 ms | 29.904 ms |
+| Hot compile (hello) | 3.173 ms | 58.145 ms | 29.982 ms |
+| Process startup (hello) | 0.811 ms | 1.636 ms | 1.300 ms |
+| Primes (N=100) | 0.845 ms | 1.080 ms | 1.273 ms |
+| Prime sieve (N=10M) | 4.694 ms | 42.746 ms | 45.165 ms |
+| Serial sum (20M) | 0.855 ms | 3.286 ms | 7.171 ms |
+| Parallel sum (4×5M) | 0.978 ms | 1.835 ms | 2.980 ms |
+| Empty parallel callback (4 shards) | 0.942 ms | 1.039 ms | 1.299 ms |
+| 1000× empty dispatch (in-process) | 1.327 ms | 29.870 ms | 2.209 ms |
+| Single empty dispatch (net/call) | 0.52 µs | 28.23 µs | 0.91 µs |
+| Stripped hello size | 71616 B | 376208 B | 2330800 B |
 
 ```bash
 python3 bench/run.py
 VOIDC=/path/to/installed/voidc python3 bench/run.py
 ```
 
-These are workload-specific v1.1.3 measurements, not a guarantee of performance on every program or platform. The prime sieve compares identical source-level algorithms using 64-bit storage in Rust/Go and compiler-inferred byte storage in Void; the symbolic sum benchmark measures an optimized reduction, not raw memory bandwidth. With explicit byte storage in both Rust and Go, the same sieve measured Void 7.126 ms, Rust 8.417 ms, and Go 12.382 ms (20 runs each). See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
+These are workload-specific v1.1.5 measurements, not a guarantee of performance on every program or platform. The prime sieve compares identical source-level algorithms using 64-bit storage in Rust/Go and compiler-inferred packed one-bit storage in Void; the symbolic sum benchmark measures an optimized reduction, not raw memory bandwidth. In the earlier v1.1.3 byte-storage control, the same sieve measured Void 7.126 ms, Rust 8.417 ms, and Go 12.382 ms (20 runs each). See [`bench/README.md`](bench/README.md) for the reproducible baseline, algorithm definitions, cache behavior, and measurements. See [`docs/PERFORMANCE_IMPLEMENTATION.md`](docs/PERFORMANCE_IMPLEMENTATION.md) for implemented paths and remaining compiler-port limits.
 
 ---
 
@@ -162,9 +162,9 @@ voidc setup-ide
 
 ### Native Installers
 
-- **macOS**: Download `Void-1.1.4-macOS.dmg` or `Void-1.1.4-macOS.pkg`
-- **Linux**: Download and run `Void-1.1.4-Linux.run`
-- **Windows**: Download and run `Void-1.1.4-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
+- **macOS**: Download `Void-1.1.5-macOS.dmg` or `Void-1.1.5-macOS.pkg`
+- **Linux**: Download and run `Void-1.1.5-Linux.run`
+- **Windows**: Download and run `Void-1.1.5-Windows-x64-Setup.exe`, or use the standalone x64 compiler. The PE32 x86 bootstrap compiler is available separately as a preview.
 
 The macOS package includes prebuilt host tools. Normal compiler invocations do not rebuild or write into the installed toolchain. Source installations build once at installation time.
 
@@ -223,8 +223,8 @@ Browse runnable samples in [`examples/`](examples/) (`01_hello.void` through `13
 
 - **Strict static typing**: `int`, fixed-width integers (`i8`..`u64`), `float`, `bool`, `char`, `string`, `[T]`, `[T; N]`, `list`, `vec`, typed maps `{K: V}` with `for k, v in m`, tuples, `Result<T, E>` with `?`.
 - **Expressive abstractions**: `struct`, `union`, `enum` with payloads and exhaustive `match`, `trait` & `impl Trait for Type`, generic functions/structs with trait bounds, operator overloading, closures, `defer`, `unsafe` + raw pointers.
-- **Concurrency & built-in SoA engine**: `async`/`await`, `std.thread` (`parallel_sum`, atomics), and first-class `state`/`query`/`each` Structure-of-Arrays engine.
-- **Batteries-included stdlib (22 modules)**: `std.http`, `std.net`, `std.ws` (WebSocket), `std.db` (embedded SQL + transactions + query builder), `std.tls` / `std.tls_client` (TLS 1.3 + X25519 + AES-128-GCM + HKDF + SHA-256), `std.ui` (desktop widgets), `std.file`, `std.fs`, `std.math`, `std.str`, `std.strx`, `std.maps`.
+- **Concurrency & built-in SoA engine**: `async`/`await`, `std.thread` (`parallel_sum`, atomics), Unix `std.coro` (M:N scheduling, channels, kqueue/epoll), and first-class `state`/`query`/`each` Structure-of-Arrays engine.
+- **Batteries-included stdlib**: `std.http`, `std.net`, `std.ws` (WebSocket), `std.db` (embedded SQL + transactions + query builder), `std.tls` / `std.tls_client` (TLS 1.3 + X25519 + AES-128-GCM + HKDF + SHA-256), `std.ui` (desktop widgets), `std.file`, `std.fs`, `std.math`, `std.str`, `std.strx`, `std.maps`.
 - **Multi-target CLI & FFI**: `voidc build --target=web`, `voidc build --target=win`, C/C++/Rust FFI (`extern fn`, `DLL.load`, `voidc bindings`), `voidc doc`, `voidc pack`.
 
 ---

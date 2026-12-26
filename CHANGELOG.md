@@ -2,6 +2,14 @@
 
 All notable changes to Void are documented in this file.
 
+## [1.1.5] - 2026-12-26
+
+- Add ARM64 SIMD reductions after SROA, predicated SPMD loop vectorization, array-loop fusion, register allocation improvements and floating-point loop optimizations.
+- Compress proven non-escaping boolean vectors to one bit per element; add packed fill and count routines.
+- Embed the native Mach-O linker in the ARM64 compiler for single-process compile, link and signing, including clean source installations.
+- Add coroutine and asynchronous I/O runtime improvements and regression programs.
+- Ensure the Linux self-extracting installer cleans its extraction directory, and test the actual Linux x64 download before release.
+
 ## [1.1.4] - 2026-12-25
 
 - Fix installed CLI rebuilding root-owned native tools after package installation. Keep installed toolchains immutable, including when development-mode environment variables are set.

@@ -47,7 +47,7 @@ chmod +x "$stage/scripts/install_editor_support.sh"
 find "$stage" -name '__pycache__' -type d -prune -exec rm -rf {} +
 find "$stage" -name '.DS_Store' -delete
 cat >"$stage/README.md" <<'DOC'
-# Void 1.1.4
+# Void 1.1.5
 
 ## One-Command Install (Auto-Detects & Installs Dependencies)
 
@@ -106,17 +106,17 @@ cp -R "$stage/." "$dest/"
 
 # Create ready-to-distribute archives alongside dist/
 archive_root="$(dirname "$dest")"
-tar_path="$archive_root/void-1.1.4.tar.gz"
-zip_path="$archive_root/void-1.1.4.zip"
+tar_path="$archive_root/void-1.1.5.tar.gz"
+zip_path="$archive_root/void-1.1.5.zip"
 tmp_arc="$(mktemp -d)"
 trap 'rm -rf "$stage" "$tmp_arc"' EXIT
-cp -R "$dest" "$tmp_arc/void-1.1.4"
-(cd "$tmp_arc" && tar -czf "$tar_path" void-1.1.4)
+cp -R "$dest" "$tmp_arc/void-1.1.5"
+(cd "$tmp_arc" && tar -czf "$tar_path" void-1.1.5)
 if command -v zip >/dev/null 2>&1; then
     rm -f "$zip_path"
-    (cd "$tmp_arc" && zip -qr "$zip_path" void-1.1.4)
+    (cd "$tmp_arc" && zip -qr "$zip_path" void-1.1.5)
 fi
-echo "Void 1.1.4 installer kit ready:"
+echo "Void 1.1.5 installer kit ready:"
 echo "  directory : $dest"
 echo "  tar.gz    : $tar_path"
 [[ -f "$zip_path" ]] && echo "  zip       : $zip_path" || true

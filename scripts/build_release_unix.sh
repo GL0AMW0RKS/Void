@@ -21,4 +21,4 @@ build/native/void-win32 bootstrap build/native/voidc-x86.exe
 scripts/voidc version
 scripts/voidc run examples/01_hello.void
 bash scripts/build_installers.sh "$out"
-cp void-1.1.4.tar.gz void-1.1.4.zip "$out/"
+cp void-1.1.5.tar.gz void-1.1.5.zip "$out/"

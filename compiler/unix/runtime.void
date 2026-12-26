@@ -371,6 +371,44 @@ fn voidrt_pop_u8(s: int) -> int {
     vos_store(s,n-1)
     return v
 }
+fn voidrt_vec_u1(n: int) -> int {
+    if n < 0 || n > 1152921504606846975 { vos_fail() }
+    bytes: int = ((n+63)>>6)*8+8
+    s: int = vrt_alloc(24)
+    vos_store(s+8,n)
+    vos_store(s+16,vrt_alloc(bytes))
+    return s
+}
+fn voidrt_push_u1(s: int, v: int) -> int {
+    n: int = vos_word(s)
+    if n == vos_word(s+8) {
+        cap: int = n*2
+        if n == 0 { cap = 64 }
+        if cap > 1152921504606846975 { vos_fail() }
+        old: int = vos_word(s+16)
+        nbytes: int = ((cap+63)>>6)*8+8
+        obytes: int = ((n+63)>>6)*8
+        p: int = vrt_copy(vrt_alloc(nbytes),old,obytes)
+        vos_store(s+8,cap)
+        vos_store(s+16,p)
+        voidrt_free(old)
+    }
+    wp: int = vos_word(s+16)+((n>>6)*8)
+    mask: int = 1 << (n & 63)
+    w: int = vos_word(wp)
+    if v != 0 { vos_store(wp, w | mask) }
+    else { vos_store(wp, w & (0 - 1 - mask)) }
+    vos_store(s,n+1)
+    return n+1
+}
+fn voidrt_pop_u1(s: int) -> int {
+    n: int = vos_word(s)
+    if n == 0 { return 0 }
+    idx: int = n-1
+    w: int = vos_word(vos_word(s+16)+((idx>>6)*8))
+    vos_store(s,idx)
+    return (w >> (idx & 63)) & 1
+}
 fn voidrt_array(n: int) -> int {
     p: int = voidrt_vec(n)
     vos_store(p,n)

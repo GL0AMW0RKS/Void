@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Void 1.1.4 Installer (macOS & Linux)
+# Void 1.1.5 Installer (macOS & Linux)
 # Automatically detects and installs missing dependencies (cc, nasm, Rosetta 2 on Apple Silicon),
 # builds the native Void compiler, and installs `voidc` into PATH.
 set -euo pipefail
 
-VERSION="1.1.4"
+VERSION="1.1.5"
 PREFIX="${VOID_HOME:-$HOME/.void}"
 BIN_DIR=""
 AUTO_YES=0
@@ -14,7 +14,7 @@ INSTALL_BIN=1
 
 usage() {
     cat <<'EOF'
-Void 1.1.4 Installer
+Void 1.1.5 Installer
 
 Usage:
   ./install.sh [options]

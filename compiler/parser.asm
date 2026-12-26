@@ -542,7 +542,7 @@ global foreign_types
     ; call_arg_pool is the persistent table stored in the program header; arguments
     ; are collected on a scratch stack first so that nested calls cannot interleave
     ; their argument ranges.
-    call_arg_pool resq 8192
+    call_arg_pool resq 32768
     call_arg_count resq 1
     await_finish_fn resq 1
     trait_count resq 1
@@ -693,7 +693,7 @@ global foreign_types
     vec_item_type resq 2048
     annotation_extent resq 1
     in_array_type resq 1
-    expr_type resq 16384
+    expr_type resq 65536
 
     checked_program_kinds resq 1024
     checked_program_values resq 1024
@@ -710,16 +710,16 @@ global foreign_types
     ; [16] b
     ; [24] c
     ; [32] next
-    checked_program_statements resq 16384 * 5
+    checked_program_statements resq 65536 * 5
 
     ; Expression layout (32 bytes / 4 qwords)
     ; [0] kind
     ; [8] value/op
     ; [16] left/index
     ; [24] right
-    checked_program_expr_nodes resq 16384 * 4
+    checked_program_expr_nodes resq 65536 * 4
 
-    checked_program_print_items resq 16384
+    checked_program_print_items resq 65536
     runtime_print_line resb 512
     runtime_number_buffer resb 32
 
@@ -2526,7 +2526,7 @@ link_statements:
 alloc_statement:
     push rbx
     mov rbx, [statement_count]
-    cmp rbx, 16384
+    cmp rbx, 65536
     jge .error
     inc qword [statement_count]
     mov rdi, rbx
@@ -2547,7 +2547,7 @@ alloc_statement:
 alloc_expr_node:
     push rbx
     mov rbx, [expr_count]
-    cmp rbx, 16384
+    cmp rbx, 65536
     jge .error
     inc qword [expr_count]
     mov rdi, rbx
@@ -2578,7 +2578,7 @@ check_int_condition:
 
 ; rdi = expression index, rsi = type
 set_expr_type:
-    cmp rdi, 16384
+    cmp rdi, 65536
     jae .done
     mov [expr_type + rdi*8], rsi
 .done:
@@ -2586,7 +2586,7 @@ set_expr_type:
 
 ; rdi = expression index; returns rax = type
 get_expr_type:
-    cmp rdi, 16384
+    cmp rdi, 65536
     jae .unknown
     mov rax, [expr_type + rdi*8]
     ret
@@ -2977,7 +2977,7 @@ create_binary_expr:
 store_print_item:
     push rbx
     mov rbx, [print_item_count]
-    cmp rbx, 16384
+    cmp rbx, 65536
     jge .error
     mov [checked_program_print_items + rbx*8], rdi
     inc qword [print_item_count]
@@ -8509,7 +8509,7 @@ parse_call_args:
 .copy_to_pool:
     mov r12, [call_arg_count]             ; persistent start index
     lea rax, [r12 + r15]
-    cmp rax, 8192
+    cmp rax, 32768
     ja .error
     xor rbx, rbx
 .copy_loop:
@@ -8692,7 +8692,7 @@ parse_method_call_args:
     ja .m_arity_error
     mov r12, [call_arg_count]
     lea rax, [r12 + r15]
-    cmp rax, 8192
+    cmp rax, 32768
     ja .m_error
     xor rbx, rbx
 .m_copy_loop:
@@ -11487,7 +11487,7 @@ parse_dll_call_args:
     jg .err
     mov r12, [call_arg_count]
     lea rax, [r12 + r15]
-    cmp rax, 8192
+    cmp rax, 32768
     ja .err
     xor rbx, rbx
 .copy:
@@ -11559,7 +11559,7 @@ parse_indirect_call_args:
     jg .err
     mov r12, [call_arg_count]
     lea rax, [r12+r15]
-    cmp rax, 8192
+    cmp rax, 32768
     ja .err
     xor rbx, rbx
 .copy:
@@ -12927,7 +12927,7 @@ parse_anon_object_literal:
     mov [rcx + rbx*8], r12
     mov r13, [array_item_count]           ; pool start
     lea rax, [r13 + r12]
-    cmp rax, 8192
+    cmp rax, 32768
     ja .err_restore
     xor rcx, rcx
 .cp_vals:

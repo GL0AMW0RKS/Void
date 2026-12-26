@@ -1,7 +1,7 @@
 ; Private, versioned transport for the native assembly backends. No host
 ; pointers. Emit only populated pool entries, prefixed by a byte count.
 section .bss
-vir_storage resb 786432
+vir_storage resb 2097152
 section .text
 %macro vir_pool 3
     mov rcx,[%2]

@@ -21,7 +21,7 @@ def run_cli(*args):
 def main():
     checks = []
     r = run_cli("version")
-    checks.append(("voidc version prints 1.1.4", r.returncode == 0 and "1.1.4" in r.stdout))
+    checks.append(("voidc version prints 1.1.5", r.returncode == 0 and "1.1.5" in r.stdout))
 
     with tempfile.TemporaryDirectory() as tmp:
         proj = os.path.join(tmp, "demo_app")

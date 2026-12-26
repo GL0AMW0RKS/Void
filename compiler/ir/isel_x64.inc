@@ -48,6 +48,12 @@ _\name:
 .macro LinFArg n,off
  movsd xmm\n,[rbp-8-\off]
 .endm
+.macro LinFRet
+ movq xmm0,rax
+.endm
+.macro LinFRes
+ movq rax,xmm0
+.endm
 .macro LinItof d,s
  cvtsi2sd xmm0,\s
  movq \d,xmm0

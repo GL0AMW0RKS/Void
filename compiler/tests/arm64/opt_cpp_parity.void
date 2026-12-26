@@ -1,0 +1,99 @@
+struct Vec3 {
+    x: float,
+    y: float,
+    z: float
+}
+
+impl Vec3 {
+    pub fn len2(self) -> float {
+        return self.x * self.x + self.y * self.y + self.z * self.z
+    }
+    pub fn scale(self, k: float) {
+        self.x = self.x * k
+        self.y = self.y * k
+        self.z = self.z * k
+    }
+}
+
+fn sq(x: int) -> int => x * x
+
+fn clamp(v: int, lo: int, hi: int) -> int {
+    if v < lo { return lo }
+    if v > hi { return hi }
+    return v
+}
+
+fn sroa_vec3(n: int) -> int {
+    acc: float = 0.0
+    for i in 0..n {
+        fi: float = i as float
+        p: Vec3 = Vec3 { x: fi, y: fi + 1.0, z: fi + 2.0 }
+        p.scale(0.5)
+        acc = acc + p.len2()
+    }
+    return acc as int
+}
+
+fn mandelbrot(size: int) -> int {
+    total: int = 0
+    inv: float = 2.0 / (size as float)
+    for y in 0..size {
+        ci: float = (y as float) * inv - 1.0
+        for x in 0..size {
+            cr: float = (x as float) * inv - 1.5
+            zr: float = 0.0
+            zi: float = 0.0
+            it: int = 0
+            while it < 64 {
+                zr2: float = zr * zr
+                zi2: float = zi * zi
+                if zr2 + zi2 > 4.0 { break }
+                zi = 2.0 * zr * zi + ci
+                zr = zr2 - zi2 + cr
+                it = it + 1
+            }
+            total = total + it
+        }
+    }
+    return total
+}
+
+fn float_neon_sum(n: int) -> int {
+    acc: float = 0.0
+    for i in 0..n {
+        acc = acc + 1.0 / sqrt((i as float) + 1.0)
+    }
+    return (acc * 1000.0) as int
+}
+
+fn array_simd(n: int) -> int {
+    a: vec = vec(n)
+    b: vec = vec(n)
+    c: vec = vec(n)
+    for i in 0..n { push(a, 0) }
+    for i in 0..n { push(b, 0) }
+    for i in 0..n { push(c, 0) }
+    for i in 0..n {
+        a[i] = (i & 255) + 1
+        b[i] = ((i * 3) & 255) + 2
+    }
+    for i in 0..n { c[i] = a[i] + b[i] }
+    k: int = 3
+    for i in 0..n { c[i] = a[i] * k + c[i] }
+    for i in 0..n { c[i] = c[i] ^ 7 }
+    di: int = 0
+    for i in 0..n { di = di + a[i] * c[i] }
+    df: float = 0.0
+    for i in 0..n { df = df + (a[i] as float) * (b[i] as float) }
+    return di + (df as int)
+}
+
+fn main() -> int {
+    c: int = sq(3) + sq(4) + clamp(sq(7) - 60, 0, 20)
+    print(c)
+    print(sroa_vec3(1000))
+    print(mandelbrot(64))
+    print(float_neon_sum(2000))
+    print(array_simd(137))
+    return 0
+}
