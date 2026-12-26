@@ -15,6 +15,20 @@ else
     root=$(cd "${launcher%/*}/.." && pwd)
 fi
 fail() { echo "voidc: $*" >&2; exit 2; }
+is_standalone_state() {
+    local f=$1
+    grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "$f" 2>/dev/null || return 1
+    # Mixed general-Void programs that embed `state` alongside imports, types,
+    # strings, closures, or helper functions compile through the general Void
+    # compiler instead of the standalone State DSL frontend.
+    if sed -E 's|//.*$||' "$f" 2>/dev/null | grep -Eq '^[[:space:]]*(import|pub|struct|union|enum|trait|impl|extern|component|type|async)[[:space:]]|["]|fn[[:space:]]*\('; then
+        return 1
+    fi
+    if sed -E 's|//.*$||' "$f" 2>/dev/null | grep -E '^[[:space:]]*fn[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(' | grep -Evq '^[[:space:]]*fn[[:space:]]+main[[:space:]]*\('; then
+        return 1
+    fi
+    return 0
+}
 if [[ ${1:-} == setup-ide ]]; then exec bash "$root/scripts/install_editor_support.sh"; fi
 if [[ ${1:-} == state-ir ]]; then
     shift
@@ -97,7 +111,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.5 (native Void)'
+    echo 'voidc 1.1.6 (native Void)'
     exit 0
 fi
 tmp=
@@ -141,7 +155,7 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
         void|v|vd|vo)
             IFS= read -r -d '' fast_text < "$fast_src" || true
             state_pattern='(^|[[:space:]])state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]'
-            if { [[ $fast_text != *state* ]] || [[ ! $fast_text =~ $state_pattern ]]; } && { [[ $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ]]; } &&
+            if { [[ $fast_text != *state* ]] || [[ ! $fast_text =~ $state_pattern ]] || ! is_standalone_state "$fast_src"; } && { [[ $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ]]; } &&
                   [[ $fast_arch == arm64 || $fast_arch == x86_64 ]]; then
                 fast_rt="$root/build/native/runtime-$fast_arch.o"
                 fast_threads="$root/build/native/runtime-$fast_arch-threads.o"
@@ -404,7 +418,7 @@ esac
 # E09 & E14: Native pure-Void x86-64 backend (macOS Intel Mach-O x64 & Linux x64 ELF64) without cc/clang!
 if [[ $kind == exe && $count == 1 && $arch == x86_64 && ( $target == mac || $target == linux ) &&
       ${sources[0]} == *.void && ${VOID_SYSTEM_LINK:-0} != 1 && -x $arm_host && -x "$root/build/native/void-x64" ]]; then
-    if ! grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z]' "${sources[0]}" 2>/dev/null; then
+    if ! is_standalone_state "${sources[0]}"; then
         set +e
         (cd "$root" && "$arm_host" --emit=asm "x$opt_suffix" "${infer_flags[@]}" "${sources[0]}") > "$tmp/x64.S"
         x64_rc=$?
@@ -459,7 +473,7 @@ if [[ -z $native_state ]]; then
 fi
 if [[ $arch == arm64 && $count == 1 && $cmd != bindings ]] &&
    [[ $native_state == 1 || ${VOID_EXPERIMENTAL_ARM64_STATE:-0} == 1 ]] &&
-   grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "${sources[0]}"; then
+   is_standalone_state "${sources[0]}"; then
     [[ -z $entry && -z $proofs && ( $kind == exe || $kind == object ) ]] ||
         fail 'ARM64 state supports standalone executable or state ABI object only'
     [[ ! $cross || $kind == object || $target == linux ]] || fail 'foreign state target requires object output'
@@ -554,7 +568,7 @@ if [[ $arch == arm64 && $count == 1 && $cmd != bindings ]] &&
     exit
 fi
 if [[ $arch == x86_64 && $count == 1 && $cmd != bindings && -z $proofs && ( $kind == exe || $kind == object ) ]] &&
-   { [[ $cross && $kind == exe ]] || [[ $anyfree ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "${sources[0]}"; }; then
+   { [[ $cross && $kind == exe ]] || [[ $anyfree ]] || is_standalone_state "${sources[0]}"; }; then
     compile_void "--target=$target" "${sources[0]}" "$tmp/image$suffix" >&2
     cp "$tmp/image$suffix" "$out"
     if [[ $cmd == run ]]; then "$out" "${runargs[@]}"; fi
@@ -607,7 +621,7 @@ for ((i=0;i<count;i++)); do
         void|v|vd|vo)
             if [[ $cmd == bindings ]]; then
                 compile_void "$src" "$stem.vir" >"$tmp/log" || fail "bad source $src"
-            elif [[ $arch == x86_64 ]] && { [[ -e "$tmp/free$i" ]] || grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "$src"; }; then
+            elif [[ $arch == x86_64 ]] && { [[ -e "$tmp/free$i" ]] || is_standalone_state "$src"; }; then
                 compile_void "--target=$target" "$src" "$obj" >&2
                 objects+=("$obj"); continue
             else

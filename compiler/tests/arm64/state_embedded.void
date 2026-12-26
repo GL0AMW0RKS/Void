@@ -1,0 +1,61 @@
+// @void03
+// Regression test: embedded State tables/queries inside general-purpose Void
+// with helper functions, closures, strings, put/set/get/each/delete/dump,
+// groups beyond declared count, and auto-growing capacity.
+state players(group, id, score, delta)
+query top = max(score) by group[3] tie id
+query low = min(score) by group[3] tie id
+
+state mini(g, id, v)
+query best_mini = max(v) by g[2] tie id
+
+fn seed() {
+    for i in 0..10000 {
+        put players[i] = (i % 64, i, (i * 3) % 1000, 0)
+    }
+}
+
+fn call_query(q: fn(int) -> int, g: int) -> int {
+    return q(g)
+}
+
+fn main() -> int {
+    seed()
+    print("top0=" + int_to_str(top(0)))
+    print("top5=" + int_to_str(top(5)))
+    print("low0=" + int_to_str(low(0)))
+
+    // Closure reading embedded State query via global table handle
+    reader = fn(g: int) -> int { return top(g) }
+    print("closure5=" + int_to_str(call_query(reader, 5)))
+
+    // put table[slot].field = val + each + reset
+    put players[0].delta = 5000
+    each players.score += delta
+    put players[0].delta = 0
+    print("after_award0=" + int_to_str(top(0)))
+    print("score0=" + int_to_str(players[0].score))
+
+    // Direct field assign without `put` and compound assign
+    players[0].score -= 4500
+    print("after_sub0=" + int_to_str(top(0)))
+
+    // Delete current winner (1664) and verify recompute
+    delete players[1664]
+    print("after_del0=" + int_to_str(top(0)))
+
+    // Auto-grow capacity past initial 16384 and group past cache_groups (256)
+    put players[20000] = (300, 20000, 777, 0)
+    print("far_group=" + int_to_str(top(300)))
+    print("empty_group=" + int_to_str(top(999)))
+
+    // Second table + dump
+    put mini[0] = (1, 10, 50)
+    put mini[1] = (1, 11, 50)
+    print("tie=" + int_to_str(best_mini(1)))
+    delete mini[0]
+    print("after_tie_del=" + int_to_str(best_mini(1)))
+    dump mini
+    return 0
+}
+// @end03

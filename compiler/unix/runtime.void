@@ -673,4 +673,398 @@ fn voidrt_args() -> int {
 }
 fn voidrt_copy(s: int) -> int => voidrt_slice(s,0,voidrt_length(s))
 fn voidrt_strdup(s: int) -> int => voidrt_substr(s,0,voidrt_strlen(s))
+
+// --- Embedded State table runtime (general Void + State DSL) ---
+// Table header (64 bytes):
+//   +0:  cap (row capacity)
+//   +8:  fields (column count)
+//   +16: nqueries (registered query count)
+//   +24: high_water (1 + max written slot)
+//   +32: live_ptr (cap bytes, 0=dead, 1=live)
+//   +40: cols_ptr (fields * 8 bytes of column pointers, each cap * 8 bytes)
+//   +48: qdescs_ptr (qcap * 64 bytes)
+//   +56: qcap (allocated query descriptor slots)
+// Query descriptor (64 bytes):
+//   +0:  gcol, +8: scol, +16: tcol, +24: is_max, +32: cache_groups, +40: cache_ptr
+// Cache entry per group (32 bytes):
+//   +0: state (0=dirty, 1=valid non-empty, 2=valid empty)
+//   +8: win_slot, +16: win_score, +24: win_tie
+
+fn vrt_state_better(is_max: int, s1: int, t1: int, s2: int, t2: int) -> int {
+    if is_max != 0 {
+        if s1 > s2 { return 1 }
+        if s1 == s2 && t1 < t2 { return 1 }
+        return 0
+    }
+    if s1 < s2 { return 1 }
+    if s1 == s2 && t1 < t2 { return 1 }
+    return 0
+}
+fn vrt_state_grow(t: int, need: int) -> int {
+    old_cap: int = vos_word(t)
+    new_cap: int = old_cap
+    if new_cap < 16 { new_cap = 16 }
+    while new_cap <= need { new_cap = new_cap * 2 }
+    fields: int = vos_word(t + 8)
+    old_live: int = vos_word(t + 32)
+    new_live: int = vrt_alloc(new_cap)
+    vrt_copy(new_live, old_live, old_cap)
+    voidrt_free(old_live)
+    vos_store(t + 32, new_live)
+    cols: int = vos_word(t + 40)
+    for c in 0..fields {
+        old_col: int = vos_word(cols + c*8)
+        new_col: int = vrt_alloc(new_cap * 8)
+        vrt_copy(new_col, old_col, old_cap * 8)
+        voidrt_free(old_col)
+        vos_store(cols + c*8, new_col)
+    }
+    vos_store(t, new_cap)
+    return new_cap
+}
+fn voidrt_state_new(cap: int, fields: int, qcap: int) -> int {
+    c: int = cap
+    if c < 16 { c = 16 }
+    f: int = fields
+    if f < 1 || f > 255 { vos_fail() }
+    qc: int = qcap
+    if qc < 1 { qc = 16 }
+    t: int = vrt_alloc(64)
+    vos_store(t, c)
+    vos_store(t + 8, f)
+    vos_store(t + 16, 0)
+    vos_store(t + 24, 0)
+    vos_store(t + 32, vrt_alloc(c))
+    cols: int = vrt_alloc(f * 8)
+    for i in 0..f {
+        vos_store(cols + i*8, vrt_alloc(c * 8))
+    }
+    vos_store(t + 40, cols)
+    vos_store(t + 48, vrt_alloc(qc * 64))
+    vos_store(t + 56, qc)
+    return t
+}
+fn voidrt_state_qdef(t: int, qidx: int, spec: int, groups: int) -> int {
+    if t == 0 || qidx < 0 || qidx >= vos_word(t + 56) { vos_fail() }
+    gcol: int = spec & 255
+    scol: int = (spec >> 8) & 255
+    tcol: int = (spec >> 16) & 255
+    is_max: int = (spec >> 24) & 1
+    fields: int = vos_word(t + 8)
+    if gcol >= fields || scol >= fields || tcol >= fields { vos_fail() }
+    cg: int = groups
+    if cg < 256 { cg = 256 }
+    cache: int = vrt_alloc(cg * 32)
+    init_st: int = 2
+    if vos_word(t + 24) > 0 { init_st = 0 }
+    for g in 0..cg {
+        vos_store(cache + g*32, init_st)
+    }
+    qd: int = vos_word(t + 48) + qidx*64
+    vos_store(qd, gcol)
+    vos_store(qd + 8, scol)
+    vos_store(qd + 16, tcol)
+    vos_store(qd + 24, is_max)
+    vos_store(qd + 32, cg)
+    vos_store(qd + 40, cache)
+    if qidx + 1 > vos_word(t + 16) {
+        vos_store(t + 16, qidx + 1)
+    }
+    return 0
+}
+fn voidrt_state_put(t: int, slot: int, vals: int) -> int {
+    if t == 0 || slot < 0 {
+        voidrt_destroy(vals)
+        return -1
+    }
+    cap: int = vos_word(t)
+    if slot >= cap { vrt_state_grow(t, slot) }
+    fields: int = vos_word(t + 8)
+    live: int = vos_word(t + 32)
+    cols: int = vos_word(t + 40)
+    nq: int = vos_word(t + 16)
+    qdescs: int = vos_word(t + 48)
+    was_live: int = vos_get(live + slot)
+    if was_live != 0 {
+        for q in 0..nq {
+            qd: int = qdescs + q*64
+            gcol: int = vos_word(qd)
+            cg: int = vos_word(qd + 32)
+            cache: int = vos_word(qd + 40)
+            old_g: int = vos_word(vos_word(cols + gcol*8) + slot*8)
+            if old_g >= 0 && old_g < cg {
+                ent: int = cache + old_g*32
+                if vos_word(ent) == 1 && vos_word(ent + 8) == slot {
+                    vos_store(ent, 0)
+                }
+            }
+        }
+    }
+    vlen: int = vos_word(vals)
+    vdata: int = vos_word(vals + 16)
+    limit: int = fields
+    if vlen < limit { limit = vlen }
+    for c in 0..limit {
+        vos_store(vos_word(cols + c*8) + slot*8, vos_word(vdata + c*8))
+    }
+    voidrt_destroy(vals)
+    vos_put(live + slot, 1)
+    if slot + 1 > vos_word(t + 24) {
+        vos_store(t + 24, slot + 1)
+    }
+    for q in 0..nq {
+        qd2: int = qdescs + q*64
+        gcol2: int = vos_word(qd2)
+        scol2: int = vos_word(qd2 + 8)
+        tcol2: int = vos_word(qd2 + 16)
+        is_max2: int = vos_word(qd2 + 24)
+        cg2: int = vos_word(qd2 + 32)
+        cache2: int = vos_word(qd2 + 40)
+        ng: int = vos_word(vos_word(cols + gcol2*8) + slot*8)
+        if ng >= 0 && ng < cg2 {
+            ns: int = vos_word(vos_word(cols + scol2*8) + slot*8)
+            nt: int = vos_word(vos_word(cols + tcol2*8) + slot*8)
+            ent2: int = cache2 + ng*32
+            st2: int = vos_word(ent2)
+            if st2 == 2 {
+                vos_store(ent2, 1)
+                vos_store(ent2 + 8, slot)
+                vos_store(ent2 + 16, ns)
+                vos_store(ent2 + 24, nt)
+            } else if st2 == 1 {
+                if vrt_state_better(is_max2, ns, nt, vos_word(ent2 + 16), vos_word(ent2 + 24)) != 0 {
+                    vos_store(ent2 + 8, slot)
+                    vos_store(ent2 + 16, ns)
+                    vos_store(ent2 + 24, nt)
+                }
+            }
+        }
+    }
+    return 0
+}
+fn voidrt_state_set(t: int, slot: int, col: int, val: int) -> int {
+    if t == 0 || slot < 0 || slot >= vos_word(t) { return -1 }
+    fields: int = vos_word(t + 8)
+    if col < 0 || col >= fields { return -1 }
+    live: int = vos_word(t + 32)
+    if vos_get(live + slot) == 0 { return -1 }
+    cols: int = vos_word(t + 40)
+    nq: int = vos_word(t + 16)
+    qdescs: int = vos_word(t + 48)
+    old_val: int = vos_word(vos_word(cols + col*8) + slot*8)
+    for q in 0..nq {
+        qd: int = qdescs + q*64
+        if col == vos_word(qd) {
+            cg: int = vos_word(qd + 32)
+            if old_val >= 0 && old_val < cg {
+                ent: int = vos_word(qd + 40) + old_val*32
+                if vos_word(ent) == 1 && vos_word(ent + 8) == slot {
+                    vos_store(ent, 0)
+                }
+            }
+        }
+    }
+    vos_store(vos_word(cols + col*8) + slot*8, val)
+    for q in 0..nq {
+        qd2: int = qdescs + q*64
+        gcol: int = vos_word(qd2)
+        scol: int = vos_word(qd2 + 8)
+        tcol: int = vos_word(qd2 + 16)
+        if col == gcol || col == scol || col == tcol {
+            is_max: int = vos_word(qd2 + 24)
+            cg2: int = vos_word(qd2 + 32)
+            g: int = vos_word(vos_word(cols + gcol*8) + slot*8)
+            if g >= 0 && g < cg2 {
+                s: int = vos_word(vos_word(cols + scol*8) + slot*8)
+                tv: int = vos_word(vos_word(cols + tcol*8) + slot*8)
+                ent2: int = vos_word(qd2 + 40) + g*32
+                st: int = vos_word(ent2)
+                if st == 1 {
+                    if vos_word(ent2 + 8) == slot {
+                        if col == scol && ((is_max != 0 && s >= old_val) || (is_max == 0 && s <= old_val)) {
+                            vos_store(ent2 + 16, s)
+                        } else {
+                            vos_store(ent2, 0)
+                        }
+                    } else if vrt_state_better(is_max, s, tv, vos_word(ent2 + 16), vos_word(ent2 + 24)) != 0 {
+                        vos_store(ent2 + 8, slot)
+                        vos_store(ent2 + 16, s)
+                        vos_store(ent2 + 24, tv)
+                    }
+                } else if st == 2 {
+                    vos_store(ent2, 1)
+                    vos_store(ent2 + 8, slot)
+                    vos_store(ent2 + 16, s)
+                    vos_store(ent2 + 24, tv)
+                }
+            }
+        }
+    }
+    return 0
+}
+fn voidrt_state_get(t: int, slot: int, col: int) -> int {
+    if t == 0 || slot < 0 || slot >= vos_word(t) { return 0 }
+    if col < 0 || col >= vos_word(t + 8) { return 0 }
+    if vos_get(vos_word(t + 32) + slot) == 0 { return 0 }
+    return vos_word(vos_word(vos_word(t + 40) + col*8) + slot*8)
+}
+fn voidrt_state_delete(t: int, slot: int) -> int {
+    if t == 0 || slot < 0 || slot >= vos_word(t) { return -1 }
+    live: int = vos_word(t + 32)
+    if vos_get(live + slot) == 0 { return 0 }
+    cols: int = vos_word(t + 40)
+    nq: int = vos_word(t + 16)
+    qdescs: int = vos_word(t + 48)
+    for q in 0..nq {
+        qd: int = qdescs + q*64
+        gcol: int = vos_word(qd)
+        cg: int = vos_word(qd + 32)
+        g: int = vos_word(vos_word(cols + gcol*8) + slot*8)
+        if g >= 0 && g < cg {
+            ent: int = vos_word(qd + 40) + g*32
+            if vos_word(ent) == 1 && vos_word(ent + 8) == slot {
+                vos_store(ent, 0)
+            }
+        }
+    }
+    vos_put(live + slot, 0)
+    return 0
+}
+fn voidrt_state_each(t: int, dst_col: int, src_col: int) -> int {
+    if t == 0 { return -1 }
+    fields: int = vos_word(t + 8)
+    if dst_col < 0 || dst_col >= fields || src_col < 0 || src_col >= fields { return -1 }
+    hw: int = vos_word(t + 24)
+    live: int = vos_word(t + 32)
+    cols: int = vos_word(t + 40)
+    darr: int = vos_word(cols + dst_col*8)
+    sarr: int = vos_word(cols + src_col*8)
+    nq: int = vos_word(t + 16)
+    qdescs: int = vos_word(t + 48)
+    for i in 0..hw {
+        if vos_get(live + i) == 0 { continue }
+        d: int = vos_word(sarr + i*8)
+        if d == 0 { continue }
+        old_v: int = vos_word(darr + i*8)
+        new_v: int = old_v + d
+        for q in 0..nq {
+            qd: int = qdescs + q*64
+            if dst_col == vos_word(qd) {
+                cg: int = vos_word(qd + 32)
+                if old_v >= 0 && old_v < cg {
+                    ent: int = vos_word(qd + 40) + old_v*32
+                    if vos_word(ent) == 1 && vos_word(ent + 8) == i {
+                        vos_store(ent, 0)
+                    }
+                }
+            }
+        }
+        vos_store(darr + i*8, new_v)
+        for q in 0..nq {
+            qd2: int = qdescs + q*64
+            gcol: int = vos_word(qd2)
+            scol: int = vos_word(qd2 + 8)
+            tcol: int = vos_word(qd2 + 16)
+            if dst_col == gcol || dst_col == scol || dst_col == tcol {
+                is_max: int = vos_word(qd2 + 24)
+                cg2: int = vos_word(qd2 + 32)
+                g: int = vos_word(vos_word(cols + gcol*8) + i*8)
+                if g >= 0 && g < cg2 {
+                    s: int = vos_word(vos_word(cols + scol*8) + i*8)
+                    tv: int = vos_word(vos_word(cols + tcol*8) + i*8)
+                    ent2: int = vos_word(qd2 + 40) + g*32
+                    st: int = vos_word(ent2)
+                    if st == 1 {
+                        if vos_word(ent2 + 8) == i {
+                            if dst_col == scol && ((is_max != 0 && d > 0) || (is_max == 0 && d < 0)) {
+                                vos_store(ent2 + 16, s)
+                            } else {
+                                vos_store(ent2, 0)
+                            }
+                        } else if vrt_state_better(is_max, s, tv, vos_word(ent2 + 16), vos_word(ent2 + 24)) != 0 {
+                            vos_store(ent2 + 8, i)
+                            vos_store(ent2 + 16, s)
+                            vos_store(ent2 + 24, tv)
+                        }
+                    } else if st == 2 {
+                        vos_store(ent2, 1)
+                        vos_store(ent2 + 8, i)
+                        vos_store(ent2 + 16, s)
+                        vos_store(ent2 + 24, tv)
+                    }
+                }
+            }
+        }
+    }
+    return 0
+}
+fn voidrt_state_query(t: int, qidx: int, group: int) -> int {
+    if t == 0 || qidx < 0 || qidx >= vos_word(t + 16) { return 4294967295 }
+    qd: int = vos_word(t + 48) + qidx*64
+    cg: int = vos_word(qd + 32)
+    cache: int = vos_word(qd + 40)
+    in_cache: int = 0
+    if group >= 0 && group < cg {
+        in_cache = 1
+        ent: int = cache + group*32
+        st: int = vos_word(ent)
+        if st == 1 { return vos_word(ent + 24) }
+        if st == 2 { return 4294967295 }
+    }
+    gcol: int = vos_word(qd)
+    scol: int = vos_word(qd + 8)
+    tcol: int = vos_word(qd + 16)
+    is_max: int = vos_word(qd + 24)
+    hw: int = vos_word(t + 24)
+    live: int = vos_word(t + 32)
+    cols: int = vos_word(t + 40)
+    garr: int = vos_word(cols + gcol*8)
+    sarr: int = vos_word(cols + scol*8)
+    tarr: int = vos_word(cols + tcol*8)
+    found: int = 0
+    best_slot: int = 0
+    best_score: int = 0
+    best_tie: int = 0
+    for i in 0..hw {
+        if vos_get(live + i) != 0 && vos_word(garr + i*8) == group {
+            sv: int = vos_word(sarr + i*8)
+            tv: int = vos_word(tarr + i*8)
+            if found == 0 || vrt_state_better(is_max, sv, tv, best_score, best_tie) != 0 {
+                found = 1
+                best_slot = i
+                best_score = sv
+                best_tie = tv
+            }
+        }
+    }
+    if in_cache != 0 {
+        ent2: int = cache + group*32
+        if found != 0 {
+            vos_store(ent2, 1)
+            vos_store(ent2 + 8, best_slot)
+            vos_store(ent2 + 16, best_score)
+            vos_store(ent2 + 24, best_tie)
+            return best_tie
+        }
+        vos_store(ent2, 2)
+        return 4294967295
+    }
+    if found != 0 { return best_tie }
+    return 4294967295
+}
+fn voidrt_state_dump(t: int) -> int {
+    if t == 0 { return -1 }
+    hw: int = vos_word(t + 24)
+    fields: int = vos_word(t + 8)
+    live: int = vos_word(t + 32)
+    cols: int = vos_word(t + 40)
+    for i in 0..hw {
+        if vos_get(live + i) == 0 { continue }
+        for c in 0..fields {
+            voidrt_int(vos_word(vos_word(cols + c*8) + i*8))
+            voidrt_newline()
+        }
+    }
+    return 0
+}
 // @end03

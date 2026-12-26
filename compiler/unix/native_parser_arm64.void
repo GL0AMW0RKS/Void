@@ -108,6 +108,15 @@ np_prints: vec = vec()
 np_strings: vec = vec()
 np_components: vec=vec()
 np_templates: vec=vec()
+np_state_names: vec=vec()
+np_state_slots: vec=vec()
+np_state_fstart: vec=vec()
+np_state_fcount: vec=vec()
+np_state_qcount: vec=vec()
+np_state_fields: vec=vec()
+np_state_qnames: vec=vec()
+np_state_qtables: vec=vec()
+np_state_qids: vec=vec()
 np_out: int = 0
 
 fn np_unsupported() { exit(77) }
@@ -973,6 +982,50 @@ fn np_string_expr(s: string) -> int {
     push(np_strings,0)
     return np_node(2,off,0,0,2)
 }
+fn np_find_state_table(name: string) -> int {
+    for i in 0..len(np_state_names) {
+        if (np_state_names[i] as string)==name { return i }
+    }
+    return -1
+}
+fn np_find_state_field(tid: int, fname: string) -> int {
+    start=np_state_fstart[tid]
+    count=np_state_fcount[tid]
+    for i in 0..count {
+        if (np_state_fields[start+i] as string)==fname { return i }
+    }
+    return -1
+}
+fn np_find_state_query(name: string) -> int {
+    for i in 0..len(np_state_qnames) {
+        if (np_state_qnames[i] as string)==name { return i }
+    }
+    return -1
+}
+fn np_ensure_state_extern(name: string, argc: int) -> int {
+    for i in 0..len(np_names) {
+        if np_external[i] && (np_names[i] as string)==name { return i }
+    }
+    f=len(np_names)
+    push(np_names,name) push(np_external,1) push(np_body,-1)
+    push(np_fn_module,0) push(np_fn_public,1)
+    push(np_paramstart,len(np_params)) push(np_paramcount,argc) push(np_rettype,1)
+    push(np_fn_varargs,0) push(np_fn_inferret,0)
+    saved_owner=np_owner
+    np_owner=f+1
+    for i in 0..argc {
+        push(np_params,np_slot("",1))
+        push(np_paramdefaults,-1)
+    }
+    np_owner=saved_owner
+    return f
+}
+fn np_state_call(fname: string, argv: vec) -> int {
+    f=np_ensure_state_extern(fname,len(argv))
+    begin=len(np_calls)
+    for i in 0..len(argv) { push(np_calls,argv[i]) }
+    return np_node(5,f,begin,len(argv),1)
+}
 fn np_component_def() {
     np_next()
     name: string=np_name()
@@ -1345,6 +1398,36 @@ fn np_expr(minprec: int) -> int {
             }
             value=np_node(5,f,begin,len(actual),np_rettype[f])
             free(actual)
+        }
+        else if qualifier<0 && np_tok=="[" && len(np_state_names)>0 && np_find_state_table(name)>=0 {
+            stid=np_find_state_table(name)
+            np_next()
+            ssl=np_convert(np_expr(1),1)
+            np_take("]")
+            np_take(".")
+            sfname: string = np_name()
+            scol=np_find_state_field(stid,sfname)
+            if scol<0 { np_invalid("unknown state field") }
+            sargv=vec(3)
+            push(sargv,np_node(3,np_state_slots[stid],0,0,1))
+            push(sargv,ssl)
+            push(sargv,np_node(1,scol,0,0,1))
+            value=np_state_call("voidrt_state_get",sargv)
+            free(sargv)
+        }
+        else if qualifier<0 && np_tok=="(" && len(np_state_qnames)>0 && np_find_state_query(name)>=0 {
+            sqi=np_find_state_query(name)
+            stid=np_state_qtables[sqi]
+            sqidx=np_state_qids[sqi]
+            np_next()
+            sg=np_convert(np_expr(1),1)
+            np_take(")")
+            sargv=vec(3)
+            push(sargv,np_node(3,np_state_slots[stid],0,0,1))
+            push(sargv,np_node(1,sqidx,0,0,1))
+            push(sargv,sg)
+            value=np_state_call("voidrt_state_query",sargv)
+            free(sargv)
         }
         else if np_tok=="(" {
             f=np_findfn(name)
@@ -1842,6 +1925,204 @@ fn np_store_index(lhs: int,rhs: int,assignop: string) -> int {
     third=np_stmt(10,oref,iref,value)
     np_stmts[first*5+4]=second np_stmts[second*5+4]=third
     return first
+}
+fn np_parse_state_decl(tname: string) -> int {
+    np_take("(")
+    fstart=len(np_state_fields)
+    fcount=0
+    while np_tok!=")" {
+        fname: string = np_name()
+        push(np_state_fields,fname)
+        fcount+=1
+        if np_tok!="," { break }
+        np_next()
+    }
+    np_take(")")
+    if fcount==0 || fcount>255 { np_unsupported() }
+    tslot=np_var(tname,1)
+    push(np_state_names,tname)
+    push(np_state_slots,tslot)
+    push(np_state_fstart,fstart)
+    push(np_state_fcount,fcount)
+    push(np_state_qcount,0)
+    argv=vec(3)
+    push(argv,np_node(1,16384,0,0,1))
+    push(argv,np_node(1,fcount,0,0,1))
+    push(argv,np_node(1,32,0,0,1))
+    c=np_state_call("voidrt_state_new",argv)
+    free(argv)
+    return np_stmt(1,tslot,c,0)
+}
+fn np_parse_state_query() -> int {
+    qname: string = np_name()
+    np_take("=")
+    is_max=0
+    if np_tok=="max" { is_max=1 np_next() }
+    else if np_tok=="min" { is_max=0 np_next() }
+    else { np_unsupported() }
+    np_take("(")
+    sname: string = np_name()
+    np_take(")")
+    np_take("by")
+    gname: string = np_name()
+    np_take("[")
+    if np_kind!=2 { np_unsupported() }
+    gcount=np_value
+    np_next()
+    np_take("]")
+    np_take("tie")
+    tname: string = np_name()
+    if np_tok=="plan" { np_next() ignored_plan: string = np_name() }
+    tid=-1 gcol=-1 scol=-1 tcol=-1
+    i=len(np_state_names)-1
+    while i>=0 {
+        gc=np_find_state_field(i,gname)
+        sc=np_find_state_field(i,sname)
+        tc=np_find_state_field(i,tname)
+        if gc>=0 && sc>=0 && tc>=0 {
+            tid=i gcol=gc scol=sc tcol=tc
+            break
+        }
+        i-=1
+    }
+    if tid<0 { np_invalid("state query references unknown fields") }
+    qidx=np_state_qcount[tid]
+    np_state_qcount[tid]=qidx+1
+    push(np_state_qnames,qname)
+    push(np_state_qtables,tid)
+    push(np_state_qids,qidx)
+    spec=gcol|(scol<<8)|(tcol<<16)|(is_max<<24)
+    argv=vec(4)
+    push(argv,np_node(3,np_state_slots[tid],0,0,1))
+    push(argv,np_node(1,qidx,0,0,1))
+    push(argv,np_node(1,spec,0,0,1))
+    push(argv,np_node(1,gcount,0,0,1))
+    c=np_state_call("voidrt_state_qdef",argv)
+    free(argv)
+    return np_stmt(12,c,0,0)
+}
+fn np_parse_state_field_assign_after_slot(tid: int, slot_expr: int) -> int {
+    np_take(".")
+    fname: string = np_name()
+    col=np_find_state_field(tid,fname)
+    if col<0 { np_invalid("unknown state field") }
+    op: string = np_tok
+    if !np_assignop(op) { np_unsupported() }
+    np_next()
+    rhs=np_convert(np_expr(1),1)
+    tslot=np_state_slots[tid]
+    if op=="=" {
+        argv=vec(4)
+        push(argv,np_node(3,tslot,0,0,1))
+        push(argv,slot_expr)
+        push(argv,np_node(1,col,0,0,1))
+        push(argv,rhs)
+        c=np_state_call("voidrt_state_set",argv)
+        free(argv)
+        return np_stmt(12,c,0,0)
+    }
+    tmp=np_slot("",1)
+    first=np_stmt(1,tmp,slot_expr,0)
+    gargv=vec(3)
+    push(gargv,np_node(3,tslot,0,0,1))
+    push(gargv,np_node(3,tmp,0,0,1))
+    push(gargv,np_node(1,col,0,0,1))
+    cur=np_state_call("voidrt_state_get",gargv)
+    free(gargv)
+    opid=np_binary(op[0..len(op)-1])
+    nv=np_convert(np_bin_node(opid,cur,rhs),1)
+    sargv=vec(4)
+    push(sargv,np_node(3,tslot,0,0,1))
+    push(sargv,np_node(3,tmp,0,0,1))
+    push(sargv,np_node(1,col,0,0,1))
+    push(sargv,nv)
+    sc=np_state_call("voidrt_state_set",sargv)
+    free(sargv)
+    np_stmts[first*5+4]=np_stmt(12,sc,0,0)
+    return first
+}
+fn np_parse_state_field_assign(tid: int) -> int {
+    np_take("[")
+    slot_expr=np_convert(np_expr(1),1)
+    np_take("]")
+    return np_parse_state_field_assign_after_slot(tid,slot_expr)
+}
+fn np_parse_state_put() -> int {
+    tname: string = np_name()
+    tid=np_find_state_table(tname)
+    if tid<0 { np_invalid("unknown state table") }
+    np_take("[")
+    slot_expr=np_convert(np_expr(1),1)
+    np_take("]")
+    if np_tok=="." {
+        return np_parse_state_field_assign_after_slot(tid,slot_expr)
+    }
+    np_take("=")
+    np_take("(")
+    elems=vec(8)
+    while np_tok!=")" {
+        push(elems,np_convert(np_expr(1),1))
+        if np_tok!="," { break }
+        np_next()
+    }
+    np_take(")")
+    if len(elems)!=np_state_fcount[tid] { np_invalid("wrong number of fields in state put") }
+    begin=len(np_arrays)
+    for j in 0..len(elems) { push(np_arrays,elems[j]) }
+    arr=np_node(6,begin,len(elems),0,3)
+    free(elems)
+    arr_ptr=np_node(45,arr,0,0,1)
+    argv=vec(3)
+    push(argv,np_node(3,np_state_slots[tid],0,0,1))
+    push(argv,slot_expr)
+    push(argv,arr_ptr)
+    c=np_state_call("voidrt_state_put",argv)
+    free(argv)
+    return np_stmt(12,c,0,0)
+}
+fn np_parse_state_each() -> int {
+    tname: string = np_name()
+    tid=np_find_state_table(tname)
+    if tid<0 { np_invalid("unknown state table") }
+    np_take(".")
+    dname: string = np_name()
+    dcol=np_find_state_field(tid,dname)
+    if dcol<0 { np_invalid("unknown state field") }
+    np_take("+=")
+    sname: string = np_name()
+    scol=np_find_state_field(tid,sname)
+    if scol<0 { np_invalid("unknown state field") }
+    argv=vec(3)
+    push(argv,np_node(3,np_state_slots[tid],0,0,1))
+    push(argv,np_node(1,dcol,0,0,1))
+    push(argv,np_node(1,scol,0,0,1))
+    c=np_state_call("voidrt_state_each",argv)
+    free(argv)
+    return np_stmt(12,c,0,0)
+}
+fn np_parse_state_delete() -> int {
+    tname: string = np_name()
+    tid=np_find_state_table(tname)
+    if tid<0 { np_invalid("unknown state table") }
+    np_take("[")
+    slot_expr=np_convert(np_expr(1),1)
+    np_take("]")
+    argv=vec(2)
+    push(argv,np_node(3,np_state_slots[tid],0,0,1))
+    push(argv,slot_expr)
+    c=np_state_call("voidrt_state_delete",argv)
+    free(argv)
+    return np_stmt(12,c,0,0)
+}
+fn np_parse_state_dump() -> int {
+    tname: string = np_name()
+    tid=np_find_state_table(tname)
+    if tid<0 { np_invalid("unknown state table") }
+    argv=vec(1)
+    push(argv,np_node(3,np_state_slots[tid],0,0,1))
+    c=np_state_call("voidrt_state_dump",argv)
+    free(argv)
+    return np_stmt(12,c,0,0)
 }
 fn np_shortfn() -> int {
     if !np_infer || np_kind!=1 { return 0 }
@@ -2341,6 +2622,43 @@ fn np_block(nested: int) -> int {
             name: string = np_tok
             cursor=np_pos
             np_next()
+            stid=-1
+            if !nested && np_owner==0 && name=="state" && np_kind==1 {
+                st_tok: string = np_tok
+                st_pos=np_pos
+                np_next()
+                if np_tok=="(" {
+                    stmt=np_parse_state_decl(st_tok)
+                    stid=1
+                } else {
+                    np_tok=st_tok np_kind=1 np_pos=st_pos
+                }
+            }
+            if stid<0 && !nested && np_owner==0 && name=="query" && len(np_state_names)>0 && np_kind==1 {
+                stmt=np_parse_state_query()
+                stid=1
+            }
+            if stid<0 && name=="put" && len(np_state_names)>0 && np_kind==1 && np_find_state_table(np_tok)>=0 {
+                stmt=np_parse_state_put()
+                stid=1
+            }
+            if stid<0 && name=="each" && len(np_state_names)>0 && np_kind==1 && np_find_state_table(np_tok)>=0 {
+                stmt=np_parse_state_each()
+                stid=1
+            }
+            if stid<0 && name=="delete" && len(np_state_names)>0 && np_kind==1 && np_find_state_table(np_tok)>=0 {
+                stmt=np_parse_state_delete()
+                stid=1
+            }
+            if stid<0 && name=="dump" && len(np_state_names)>0 && np_kind==1 && np_find_state_table(np_tok)>=0 {
+                stmt=np_parse_state_dump()
+                stid=1
+            }
+            if stid<0 && len(np_state_names)>0 && np_tok=="[" && np_find_state_table(name)>=0 {
+                stmt=np_parse_state_field_assign(np_find_state_table(name))
+                stid=1
+            }
+            if stid<0 {
             declared=0
             ty=0
             arrlen=-1
@@ -2404,6 +2722,7 @@ fn np_block(nested: int) -> int {
                     rhs=np_expr(1)
                     stmt=np_store_index(v,rhs,assignop)
                 } else { stmt=np_stmt(12,v,0,0) }
+            }
             }
         } else { np_unsupported() }
         if first<0 { first=stmt }
