@@ -1,0 +1,261 @@
+// @void03
+// Exhaustive AST node & syntax coverage test (every expression & statement kind
+// supported by the native Void frontend, tested under VOID_ZERO_LEGACY=1 across
+// arm64 opt, arm64 --O0, system link, and x86_64).
+
+const MAGIC: int = 42
+type Pair3 = [int; 3]
+
+trait Scorable {
+    fn score(self) -> int
+}
+
+struct Player {
+    name: string,
+    hp: int,
+    bonus: int
+}
+
+impl Scorable for Player {
+    fn score(self) -> int {
+        return self.hp + self.bonus
+    }
+}
+
+impl Player {
+    fn describe(self) -> string {
+        return "${self.name}:${self.hp}"
+    }
+}
+
+union Word {
+    a: int,
+    b: int
+}
+
+struct Boxed<T> {
+    val: T
+}
+
+fn eval_score<T: Scorable>(item: T) -> int {
+    return item.score()
+}
+
+fn identity<T>(x: T) -> T {
+    return x
+}
+
+enum Msg {
+    Empty,
+    Num(int),
+    Pair(int, int)
+}
+
+enum Color {
+    Red = 10,
+    Green = 20,
+    Blue = 30
+}
+
+// Short function, default & named args, variadics
+sq(x) = x * x
+fn mix(a: int, b: int = 10, c: int = 100) -> int {
+    return a + b * 2 + c * 3
+}
+fn sum_var(...) -> int {
+    tot = 0
+    for i in 0..va_count() {
+        tot += va_arg(i)
+    }
+    return tot
+}
+
+// Result + ? operator
+fn safe_div(a: int, b: int) -> Result<int, int> {
+    if b == 0 { return err(9) }
+    return ok(a / b)
+}
+fn chained_div(a: int, b: int, c: int) -> Result<int, int> {
+    q = safe_div(a, b)?
+    r = safe_div(q, c)?
+    return ok(r + 1)
+}
+
+// Defer LIFO order on early return
+defer_acc = 0
+fn test_defer(flag: int) -> int {
+    defer { defer_acc = defer_acc * 10 + 1 }
+    defer defer_acc = defer_acc * 10 + 2
+    if flag != 0 {
+        defer_acc = 5
+        return 77
+    }
+    return 0
+}
+
+// Embedded State table + query
+state board(grp, uid, pts, delta)
+query leader = max(pts) by grp[4] tie uid
+
+fn main() -> int {
+    // 1. Literals: dec, hex, bin, oct, char, float, string, multiline, interpolation
+    hex_v = 0x1A
+    bin_v = 0b1010
+    oct_v = 0o17
+    ch_v = 'A'
+    f_v = 2.5 + to_float(3)
+    s_interp = "hex=${hex_v},bin=${bin_v},oct=${oct_v},ch=${ch_v}"
+    ml = """line1
+line2"""
+    print(s_interp)
+    print(to_int(f_v * 2.0))
+    print(to_int(sqrt(81.0)))
+    print(abs(-19))
+    print(len(ml))
+
+    // 2. Fixed-width integer casts & bitwise/logic/ternary
+    b8: u8 = 260 as u8
+    s8: i8 = 128 as i8
+    print(b8 as int)
+    print(s8 as int)
+    print((1 << 5) | (3 ^ 1))
+    print((~0) + 2)
+    print((1 && 0) || (1 && !0))
+    print(hex_v > 20 ? "big" : "small")
+
+    // 3. Anonymous object literal & json literal
+    anon = { x: 7, tag: "ok" }
+    print(anon.x)
+    print(anon.tag)
+    jstr = json { "id": 12, name: "void" }
+    print(jstr)
+
+    // 4. Struct, impl, trait, generic struct & generic fn with trait bound, union
+    p = Player { name: "Neo", hp: 80, bonus: 20 }
+    print(p.describe())
+    print(eval_score(p))
+    bx = Boxed<int> { val: 314 }
+    print(bx.val)
+    print(identity(MAGIC))
+    u = Word { a: 99 }
+    print(u.b)
+
+    // 5. Enum (unit + payload) & exhaustive match (stmt + assign + return)
+    c_val = Color.Green
+    print(c_val)
+    m1 = Msg.Empty
+    m2 = Msg.Num(15)
+    m3 = Msg.Pair(4, 9)
+    r1 = match m1 {
+        Msg.Empty => 100
+        Msg.Num(n) => n
+        Msg.Pair(x, y) => x + y
+    }
+    r2 = match m2 {
+        Msg.Empty => 0
+        Msg.Num(n) => n * 2
+        Msg.Pair(x, y) => x + y
+    }
+    r3 = match m3 {
+        Msg.Empty => 0
+        Msg.Num(n) => n
+        Msg.Pair(x, y) => x * y
+    }
+    print(r1 + r2 + r3)
+
+    // 6. Collections: fixed array, slice, vec, map<int,int>, map<string,string>, tuple
+    arr: Pair3 = [10, 20, 30]
+    sl = arr[1..3]
+    print(sl[0] + sl[1])
+    v = vec()
+    push(v, 3)
+    push(v, 6)
+    push(v, 9)
+    vsum = 0
+    for idx, val in v {
+        vsum += idx * 10 + val
+    }
+    print(vsum)
+    print(pop(v))
+
+    im: {int: int} = map()
+    im[1] = 11
+    im[2] = 22
+    im_sum = 0
+    for k, val in im {
+        im_sum += k * 100 + val
+    }
+    print(has(im, 2))
+    print(im_sum)
+
+    sm: {string: string} = map()
+    sm["lang"] = "Void"
+    print(has(sm, "lang"))
+    print(sm["lang"])
+
+    tup = (7, 8, 9)
+    print(tup[0] + tup[2])
+
+    // 7. Functions: pipe |>, short fn, default/named args, variadic, closure capture
+    piped = 5 |> sq |> mix(c: 1)
+    print(piped)
+    print(sum_var(1, 2, 3, 4, 5))
+    factor = 3
+    cl = fn(x: int) -> int { return x * factor + 1 }
+    print(cl(7))
+
+    // 8. Result & ?
+    ok_r = chained_div(40, 4, 2)
+    bad_r = chained_div(40, 0, 2)
+    print(is_ok(ok_r))
+    print(err_code(bad_r))
+    rv = match ok_r {
+        ok(v) => v
+        err(e) => -e
+    }
+    print(rv)
+
+    // 9. Labeled nested loops, break/continue, colon-if, elif, loop N
+    hits = 0
+    outer: for i in 0..5 {
+        for j in 0..5 {
+            if j == 2 { continue }
+            if i == 3 && j == 1 { break outer }
+            hits += 1
+        }
+    }
+    print(hits)
+    cnt = 0
+    loop 4 { cnt += 2 }
+    if cnt == 8: print("colon_ok")
+    elif cnt == 4: print("no")
+    else: print("no2")
+
+    // 10. Defer LIFO
+    dr = test_defer(1)
+    print(dr)
+    print(defer_acc)
+
+    // 11. Unsafe raw pointer, deref assign, sizeof, alignof
+    target = 123
+    unsafe {
+        ptr = &target
+        *ptr = 456
+    }
+    print(target)
+    print(sizeof(Player))
+    print(alignof(u16))
+
+    // 12. Embedded State table + query + put/set/each/delete
+    put board[0] = (0, 10, 50, 0)
+    put board[1] = (0, 11, 80, 0)
+    put board[0].delta = 60
+    each board.pts += delta
+    put board[0].delta = 0
+    print(leader(0))
+    print(board[0].pts)
+    delete board[0]
+    print(leader(0))
+    return 0
+}
+// @end03
