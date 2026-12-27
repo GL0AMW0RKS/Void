@@ -17,7 +17,7 @@ fi
 fail() { echo "voidc: $*" >&2; exit 2; }
 is_embedded_state_text() {
     local t=$1
-    [[ $t == *'// @void03'* || $t == *'import '* || $t == *'"'* || $t == *'fn('* || $t == *'struct '* || $t == *'enum '* || $t == *'trait '* || $t == *'impl '* || $t == *'extern '* || $t == *'].'* ]] && return 0
+    [[ $t == *'// @void03'* || $t == *'import '* || $t == *'"'* || $t == *'fn('* || $t == *'struct '* || $t == *'enum '* || $t == *'trait '* || $t == *'impl '* || $t == *'extern '* ]] && return 0
     return 1
 }
 is_standalone_state() {
