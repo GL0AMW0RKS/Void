@@ -55,13 +55,77 @@ pub struct QueryBuilder {
 
 impl Database {
     pub fn open(path: string) -> Database {
+        ids = vec(32)
+        names = vec(32)
+        ages = vec(32)
+        alive = vec(32)
+        max_id = 0
+        raw = read_file(path)
+        if len(raw) > 0 {
+            pos = 0
+            rlen = len(raw)
+            while pos < rlen {
+                nl = str_find(raw[pos..rlen], "\n")
+                ln = ""
+                if nl < 0 {
+                    ln = raw[pos..rlen]
+                    pos = rlen
+                } else {
+                    ln = raw[pos..pos + nl]
+                    pos = pos + nl + 1
+                }
+                if len(ln) > 0 {
+                    p1 = str_find(ln, "|")
+                    if p1 > 0 {
+                        rest = ln[p1 + 1..len(ln)]
+                        p2 = str_find(rest, "|")
+                        if p2 >= 0 {
+                            id_s = ln[0..p1]
+                            nm_s = rest[0..p2]
+                            age_s = rest[p2 + 1..len(rest)]
+                            id_v = 0
+                            k = 0
+                            while k < len(id_s) {
+                                ch = char_at(id_s, k)
+                                if ch >= 48 and ch <= 57 {
+                                    id_v = id_v * 10 + (ch - 48)
+                                }
+                                k += 1
+                            }
+                            age_v = 0
+                            age_sign = 1
+                            ak = 0
+                            if len(age_s) > 0 and char_at(age_s, 0) == 45 {
+                                age_sign = -1
+                                ak = 1
+                            }
+                            while ak < len(age_s) {
+                                ach = char_at(age_s, ak)
+                                if ach >= 48 and ach <= 57 {
+                                    age_v = age_v * 10 + (ach - 48)
+                                }
+                                ak += 1
+                            }
+                            age_v = age_v * age_sign
+                            if id_v > max_id {
+                                max_id = id_v
+                            }
+                            push(ids, id_v)
+                            push(names, nm_s)
+                            push(ages, age_v)
+                            push(alive, 1)
+                        }
+                    }
+                }
+            }
+        }
         return Database {
             path: path,
-            ids: vec(32),
-            names: vec(32),
-            ages: vec(32),
-            alive: vec(32),
-            next_id: 1
+            ids: ids,
+            names: names,
+            ages: ages,
+            alive: alive,
+            next_id: max_id + 1
         }
     }
     pub fn persist(self) {

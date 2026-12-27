@@ -4,7 +4,7 @@ import std.str
 import std.fs
 
 pub fn voidc_version() -> string {
-    return "voidc 1.1.6 (native Void)"
+    return "voidc 1.1.7 (native Void)"
 }
 
 pub fn voidc_new_project(dir: string, name: string) {
@@ -196,7 +196,15 @@ fn vc_expr_scope(s: string, names: string, propNames: string, locals: string) ->
                     continue
                 }
                 prefix = ""
-                if !str_contains(locals," "+word+" ") {
+                is_obj_key = 0
+                if k < len(s) && char_at(s, k) == 58 {
+                    p = i - 1
+                    while p >= 0 && char_at(s, p) <= 32 { p -= 1 }
+                    if p >= 0 && (char_at(s, p) == 123 || char_at(s, p) == 44) {
+                        is_obj_key = 1
+                    }
+                }
+                if !is_obj_key && !str_contains(locals," "+word+" ") {
                     if str_contains(names, " " + word + " ") { prefix = "state." }
                     elif str_contains(propNames, " " + word + " ") { prefix = "props." }
                 }
@@ -357,6 +365,7 @@ fn vc_render(tpl: string, names: string, propNames: string, components: string) 
     html = ""
     events = ""
     children = ""
+    vforVars = " "
     slot = 0
     i = 0
     while i < len(tpl) {
@@ -378,7 +387,7 @@ fn vc_render(tpl: string, names: string, propNames: string, components: string) 
             key = vc_trim(tpl[i+9..i+9+endq])
             attr = "data-vmodel-${i}"
             html += "value=\"\${escapeHTML(state." + key + ")}\" " + attr
-            events += "root.querySelectorAll('[${attr}]').forEach(el => el.addEventListener('input', e => { state." + key + " = e.target.value; render(); }));\n"
+            events += "root.querySelectorAll('[${attr}]').forEach(el => { if (el.tagName === 'TEXTAREA') el.value = state." + key + "; el.addEventListener('input', e => { state." + key + " = e.target.value; render(); }); });\n"
             i = i + 9 + endq + 1
         } elif i+6 < len(tpl) && tpl[i..i+6] == "v-if=\"" {
             endq = str_find(tpl[i+6..len(tpl)], "\"")
@@ -395,10 +404,11 @@ fn vc_render(tpl: string, names: string, propNames: string, components: string) 
             inpos = str_find(spec, " in ")
             if inpos < 1 { return "" }
             vname = vc_trim(spec[0..inpos])
+            vforVars += vname + " "
             listExpr = vc_expr(vc_trim(spec[inpos+4..len(spec)]), names, propNames)
             attr = "data-vfor-${i}"
             html += attr
-            events += "root.querySelectorAll('[${attr}]').forEach(el => { const row = el.innerHTML; el.innerHTML = (" + listExpr + ").map(" + vname + " => row.replaceAll('{" + vname + "}', escapeHTML(" + vname + "))).join(''); });\n"
+            events += "root.querySelectorAll('[${attr}]').forEach(el => { const _vrow = el.innerHTML; el.innerHTML = (" + listExpr + ").map(" + vname + " => _vrow.replace(/\\{" + vname + "(?:\\.([A-Za-z0-9_]+))?\\}/g, (_, k) => escapeHTML(k ? (" + vname + " && " + vname + "[k] != null ? " + vname + "[k] : '') : " + vname + "))).join(''); });\n"
             i = i + 7 + endq + 1
         } elif c == 60 && i+1 < len(tpl) && vc_upper(char_at(tpl,i+1)) {
             j = vc_word(tpl,i+1)
@@ -419,7 +429,10 @@ fn vc_render(tpl: string, names: string, propNames: string, components: string) 
             endpos = vc_brace(tpl,i+1)
             if endpos < 0 { return "" }
             inner = vc_trim(tpl[i+1..endpos])
-            if str_find(names, " " + inner + " ") >= 0 || str_find(propNames, " " + inner + " ") >= 0 || str_find(inner, " ") >= 0 || str_find(inner, ".") >= 0 || str_find(inner, "(") >= 0 {
+            rw = inner[0..vc_word(inner, 0)]
+            if str_find(vforVars, " " + rw + " ") >= 0 {
+                html += "{" + inner + "}"
+            } elif str_find(names, " " + inner + " ") >= 0 || str_find(propNames, " " + inner + " ") >= 0 || str_find(inner, " ") >= 0 || str_find(inner, ".") >= 0 || str_find(inner, "(") >= 0 {
                 html += "\${escapeHTML(" + vc_expr(inner,names,propNames) + ")}"
             } else {
                 html += "{" + inner + "}"
@@ -431,7 +444,7 @@ fn vc_render(tpl: string, names: string, propNames: string, components: string) 
             i += 1
         }
     }
-    return "function render() { root.innerHTML = `" + html + "`;\n" + events + children + "}\nrender();\n"
+    return "function render() { const _ae = document.activeElement; const _vm = _ae && Array.from(_ae.attributes || []).find(a => a.name.startsWith('data-vmodel-')); const _vmn = _vm ? _vm.name : null; const _ss = _vm && _ae.selectionStart; const _se = _vm && _ae.selectionEnd; root.innerHTML = `" + html + "`;\n" + events + children + "if (_vmn) { const _el = root.querySelector('[' + _vmn + ']'); if (_el) { _el.focus(); if (typeof _ss === 'number' && _el.setSelectionRange) { try { _el.setSelectionRange(_ss, _se); } catch (_) {} } } }\n}\nrender();\n"
 }
 
 fn vc_component(body: string, name: string, components: string) -> string {

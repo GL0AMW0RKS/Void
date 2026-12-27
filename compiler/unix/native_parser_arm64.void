@@ -1224,8 +1224,10 @@ fn np_expr(minprec: int) -> int {
         value=np_node(5,finish,begin,3,1)
     }
     else if np_tok=="fn" {
-        if np_closure_parent>=0 { np_unsupported() }
         np_next()
+        saved_cp=np_closure_parent
+        saved_ce=np_closure_env
+        saved_cc=np_captures
         parent=np_owner
         f=len(np_names)
         push(np_names,"__clnative"+int_to_str(f)) push(np_external,0) push(np_body,-1)
@@ -1265,8 +1267,10 @@ fn np_expr(minprec: int) -> int {
             push(np_arrays,np_node(3,sc,0,0,np_types[sc]))
         }
         value=np_node(33,f,begin,len(np_captures),11)
-        np_closure_parent=-1
-        np_closure_env=-1
+        free(np_captures)
+        np_closure_parent=saved_cp
+        np_closure_env=saved_ce
+        np_captures=saved_cc
     }
     else if np_tok=="*" {
         np_next()
@@ -2067,6 +2071,26 @@ fn np_parse_state_put() -> int {
     }
     np_take(")")
     if len(elems)!=np_state_fcount[tid] { np_invalid("wrong number of fields in state put") }
+    if len(elems)==3 {
+        argv3=vec(5)
+        push(argv3,np_node(3,np_state_slots[tid],0,0,1))
+        push(argv3,slot_expr)
+        push(argv3,elems[0]) push(argv3,elems[1]) push(argv3,elems[2])
+        free(elems)
+        c3=np_state_call("voidrt_state_put3",argv3)
+        free(argv3)
+        return np_stmt(12,c3,0,0)
+    }
+    if len(elems)==4 {
+        argv4=vec(6)
+        push(argv4,np_node(3,np_state_slots[tid],0,0,1))
+        push(argv4,slot_expr)
+        push(argv4,elems[0]) push(argv4,elems[1]) push(argv4,elems[2]) push(argv4,elems[3])
+        free(elems)
+        c4=np_state_call("voidrt_state_put4",argv4)
+        free(argv4)
+        return np_stmt(12,c4,0,0)
+    }
     begin=len(np_arrays)
     for j in 0..len(elems) { push(np_arrays,elems[j]) }
     arr=np_node(6,begin,len(elems),0,3)
@@ -2578,7 +2602,16 @@ fn np_block(nested: int) -> int {
         } else if np_tok=="return" {
             if np_owner==0 { np_unsupported() }
             np_next()
-            if np_tok=="match" { stmt=np_match(1,"",-1,0,0) }
+            if (np_tok=="}" || np_tok==";") && np_rettype[np_owner-1]==0 {
+                stmt=np_append_defers(-1)
+                ret0=np_stmt(6,-1,0,0)
+                if stmt<0 { stmt=ret0 }
+                else {
+                    rtail=stmt
+                    while np_stmts[rtail*5+4]>=0 { rtail=np_stmts[rtail*5+4] }
+                    np_stmts[rtail*5+4]=ret0
+                }
+            } else if np_tok=="match" { stmt=np_match(1,"",-1,0,0) }
             else {
                 v=np_expr(1)
                 stmt=np_return_stmt(v)

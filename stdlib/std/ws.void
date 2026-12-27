@@ -186,7 +186,11 @@ pub fn ws_header(req: string, field: string) -> string {
 
 /// 101 response for a received upgrade request.
 pub fn ws_upgrade_response(req: string) -> string {
-    acc = ws_accept_key(ws_header(req, "Sec-WebSocket-Key:"))
+    key = ws_header(req, "Sec-WebSocket-Key:")
+    if len(key) == 0 {
+        key = ws_header(req, "sec-websocket-key:")
+    }
+    acc = ws_accept_key(key)
     return "HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + acc + "\r\n\r\n"
 }
 
@@ -307,6 +311,26 @@ pub fn ws_send_text(sock: int, text: string) -> int {
         off = off + take
     }
     return sent
+}
+
+/// Send an unmasked RFC 6455 server text frame (up to 65535 bytes, NUL-safe).
+pub fn ws_send_server_text(sock: int, text: string) -> int {
+    n = len(text)
+    if n > 65535 { n = 65535 }
+    hdr = vec(4)
+    push(hdr, 129)
+    if n <= 125 {
+        push(hdr, n)
+    } else {
+        push(hdr, 126)
+        push(hdr, (n >> 8) & 255)
+        push(hdr, n & 255)
+    }
+    sent = tcp_send_vec(sock, hdr)
+    free(hdr)
+    if sent <= 0 { return sent }
+    if n == 0 { return sent }
+    return tcp_send(sock, text)
 }
 
 /// Receive one frame and return its text payload.

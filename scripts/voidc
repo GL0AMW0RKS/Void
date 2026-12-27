@@ -15,13 +15,21 @@ else
     root=$(cd "${launcher%/*}/.." && pwd)
 fi
 fail() { echo "voidc: $*" >&2; exit 2; }
+is_embedded_state_text() {
+    local t=$1
+    [[ $t == *'// @void03'* || $t == *'import '* || $t == *'"'* || $t == *'fn('* || $t == *'struct '* || $t == *'enum '* || $t == *'trait '* || $t == *'impl '* || $t == *'extern '* || $t == *'].'* ]] && return 0
+    return 1
+}
 is_standalone_state() {
     local f=$1
     grep -Eq '^[[:space:]]*state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]' "$f" 2>/dev/null || return 1
-    # Mixed general-Void programs that embed `state` alongside imports, types,
-    # strings, closures, or helper functions compile through the general Void
-    # compiler instead of the standalone State DSL frontend.
-    if sed -E 's|//.*$||' "$f" 2>/dev/null | grep -Eq '^[[:space:]]*(import|pub|struct|union|enum|trait|impl|extern|component|type|async)[[:space:]]|["]|fn[[:space:]]*\('; then
+    # Mixed general-Void programs that embed `state` alongside @void03, imports,
+    # types, strings, closures, helper functions, or `put t[i].f = v` compile
+    # through the general Void compiler instead of the standalone State DSL host.
+    if grep -Eq '^[[:space:]]*//[[:space:]]*@void03' "$f" 2>/dev/null; then
+        return 1
+    fi
+    if sed -E 's|//.*$||' "$f" 2>/dev/null | grep -Eq '^[[:space:]]*(import|pub|struct|union|enum|trait|impl|extern|component|type|async)[[:space:]]|["]|fn[[:space:]]*\(|put[[:space:]]+[A-Za-z_][A-Za-z0-9_]*\[[^]]+\]\.'; then
         return 1
     fi
     if sed -E 's|//.*$||' "$f" 2>/dev/null | grep -E '^[[:space:]]*fn[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*\(' | grep -Evq '^[[:space:]]*fn[[:space:]]+main[[:space:]]*\('; then
@@ -111,7 +119,7 @@ native_cli() {
 cmd=$1
 shift
 if [[ $native_only == 1 && ( $cmd == version || $cmd == --version ) ]]; then
-    echo 'voidc 1.1.6 (native Void)'
+    echo 'voidc 1.1.7 (native Void)'
     exit 0
 fi
 tmp=
@@ -155,7 +163,7 @@ if [[ $cmd == build && ${#paths[@]} == 1 && -f ${paths[0]} && -x $fused &&
         void|v|vd|vo)
             IFS= read -r -d '' fast_text < "$fast_src" || true
             state_pattern='(^|[[:space:]])state[[:space:]]+[A-Za-z_][A-Za-z0-9_]*[[:space:]]*[(]'
-            if { [[ $fast_text != *state* ]] || [[ ! $fast_text =~ $state_pattern ]] || ! is_standalone_state "$fast_src"; } && { [[ $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ]]; } &&
+            if { [[ $fast_text != *'state '* ]] || is_embedded_state_text "$fast_text" || ! is_standalone_state "$fast_src"; } && { [[ $fast_arch == "$cpu" || $host == mac || ( $fast_target == linux && $fast_arch == arm64 ) ]]; } &&
                   [[ $fast_arch == arm64 || $fast_arch == x86_64 ]]; then
                 fast_rt="$root/build/native/runtime-$fast_arch.o"
                 fast_threads="$root/build/native/runtime-$fast_arch-threads.o"

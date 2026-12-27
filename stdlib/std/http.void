@@ -13,6 +13,9 @@ impl HttpResponse {
     pub fn ok(body: string) -> HttpResponse {
         return HttpResponse { status: 200, body: body, location: "" }
     }
+    pub fn ok_json(body: string) -> HttpResponse {
+        return HttpResponse { status: 200, body: body, location: "" }
+    }
     pub fn not_found(body: string) -> HttpResponse {
         return HttpResponse { status: 404, body: body, location: "" }
     }
@@ -24,10 +27,17 @@ impl HttpResponse {
     }
     pub fn to_wire(self) -> string {
         if self.status == 302 {
-            return "HTTP/1.1 302 Found\r\nLocation: " + self.location + "\r\nContent-Length: 0\r\n\r\n"
+            return "HTTP/1.1 302 Found\r\nLocation: " + self.location + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
         }
         status_line = "HTTP/1.1 " + int_to_str(self.status) + " OK\r\n"
-        return status_line + "Content-Length: " + int_to_str(len(self.body)) + "\r\n\r\n" + self.body
+        ctype = "text/plain; charset=utf-8"
+        if len(self.body) > 0 {
+            c0 = char_at(self.body, 0)
+            if c0 == 123 or c0 == 91 {
+                ctype = "application/json; charset=utf-8"
+            }
+        }
+        return status_line + "Content-Type: " + ctype + "\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: " + int_to_str(len(self.body)) + "\r\n\r\n" + self.body
     }
 }
 
@@ -76,6 +86,10 @@ pub fn parse_http_request(raw: string) -> HttpRequest {
     if sp2 >= 0 {
         path = rest[0..sp2]
     }
+    qmark = str_find(path, "?")
+    if qmark >= 0 {
+        path = path[0..qmark]
+    }
     body = ""
     sep = str_find(raw, "\r\n\r\n")
     if sep >= 0 {
@@ -84,20 +98,46 @@ pub fn parse_http_request(raw: string) -> HttpRequest {
     return HttpRequest { method: method, path: path, param: "", body: body }
 }
 
-// Minimal JSON field extractor for `{"key":"val"}`
+// JSON field extractor supporting both {"key":"val"} and {"key": 123}
 pub fn json_get_str(raw_json: string, key: string) -> string {
-    needle = "\"" + key + "\":\""
+    needle = "\"" + key + "\""
     pos = str_find(raw_json, needle)
     if pos < 0 {
         return ""
     }
-    start = pos + len(needle)
-    tail = raw_json[start..len(raw_json)]
-    end = str_find(tail, "\"")
-    if end < 0 {
-        return tail
+    i = pos + len(needle)
+    n = len(raw_json)
+    while i < n and (char_at(raw_json, i) == 32 or char_at(raw_json, i) == 9) {
+        i += 1
     }
-    return tail[0..end]
+    if i >= n or char_at(raw_json, i) != 58 {
+        return ""
+    }
+    i += 1
+    while i < n and (char_at(raw_json, i) == 32 or char_at(raw_json, i) == 9) {
+        i += 1
+    }
+    if i >= n {
+        return ""
+    }
+    if char_at(raw_json, i) == 34 {
+        start = i + 1
+        tail = raw_json[start..n]
+        end = str_find(tail, "\"")
+        if end < 0 {
+            return tail
+        }
+        return tail[0..end]
+    }
+    start = i
+    while i < n {
+        c = char_at(raw_json, i)
+        if c == 44 or c == 125 or c == 93 or c == 32 or c == 9 or c == 10 or c == 13 {
+            break
+        }
+        i += 1
+    }
+    return raw_json[start..i]
 }
 
 pub fn http_mime_for_path(path: string) -> string {
@@ -196,6 +236,18 @@ impl HttpServer {
         sent = 0
         if len(raw) > 0 {
             req = parse_http_request(raw)
+            if len(req.body) == 0 and (req.method == "POST" or req.method == "PUT" or req.method == "PATCH") {
+                cl_pos = str_find(raw, "Content-Length:")
+                if cl_pos < 0 {
+                    cl_pos = str_find(raw, "content-length:")
+                }
+                if cl_pos >= 0 {
+                    extra = tcp_recv(conn, 8192)
+                    if len(extra) > 0 {
+                        req.body = extra
+                    }
+                }
+            }
             matched = 0
             i = 0
             while i < len(self.patterns) {
