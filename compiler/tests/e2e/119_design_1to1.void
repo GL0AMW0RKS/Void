@@ -27,6 +27,7 @@ print(sub[0] as string)
 print(sub[1] as string)
 
 // 3. std.db: QueryBuilder.where(col, op, val)
+write_file("/tmp/void_119.db", "")
 db: Database = Database.open("/tmp/void_119.db")
 db.execute("CREATE TABLE IF NOT EXISTS users (id INTEGER PRIMARY KEY, name TEXT, age INTEGER)")
 db.execute("INSERT INTO users (name, age) VALUES (?, ?)", "A", 18)
